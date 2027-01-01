@@ -1,3 +1,4 @@
+import type { ListedSubscription } from "@sowuu/core/core";
 import { visibleName } from "@sowuu/core/names";
 import type { Client } from "@sowuu/core/ipc";
 import { inactive, PROBLEMS, refusalsByReason, TROUBLES } from "@sowuu/core/messages";
@@ -22,6 +23,15 @@ export const textOf = ({ kind, message, since, lastSeen }: Trouble): string =>
 export const staleness = (trouble: Trouble): string =>
   [...(inactive(trouble.kind) ? [] : [t("May be old")]), textOf(trouble)].join(" · ");
 
+const hasOffer = (trouble: Trouble | null | undefined) =>
+  Boolean(trouble?.offer && Object.keys(trouble.offer).length > 0);
+
+/** With what a source could go on, and why it does not. The user only has to approve it. */
+export const offerOf = ({ enabled, collectors }: ListedSubscription) =>
+  enabled
+    ? collectors.find(({ leaving, trouble }) => !leaving && hasOffer(trouble))?.trouble
+    : null;
+
 /** Something that Sowuu cannot settle alone. */
 export interface Unsettled {
   id: string;
@@ -32,6 +42,8 @@ export interface Unsettled {
   /** Its files are saved as soon as it has a first page, which the person can write here. */
   folder?: string;
   action?: { label: string; run: () => void };
+  /** A source that only waits for approval. */
+  approves?: string;
 }
 
 /** More than this are one thing, or a folder that was copied here would hide everything else. */
@@ -65,6 +77,7 @@ export function troublesOf({
         id: `${subject} ${id} ${device}`,
         title: nameOf({ title, values }),
         detail: device === null ? text : t("On {device}: {text}", { device, text }),
+        ...(hasOffer(trouble) && { approves: id }),
         // What is wrong with the process itself is repaired in a terminal. The text has the command.
         ...(subject !== "device" && {
           action: { label: t("Show"), run: () => navigation.go({ name: "settings", section }) },

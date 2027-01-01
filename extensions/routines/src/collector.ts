@@ -10,7 +10,7 @@ import type {
   Values,
 } from "@sowuu/sdk";
 import { ACCESS, check, contextOf, isChinese, MINUTES, work } from "./agent.ts";
-import { day, isApproved, MINUTE, QUIET, schedule } from "./schedule.ts";
+import { day, isApproved, MINUTE, QUIET, schedule, wordsOf } from "./schedule.ts";
 import { changes, sowuu, subscription } from "./sowuu.ts";
 import { FAILURES, REASONS, say } from "./words.ts";
 
@@ -101,8 +101,9 @@ function checkWish(wish: Resource | null, params: Values, id: string): asserts w
   if (!wish || wish.conflicted) throw new Unavailable(REASONS.missing);
   if (!isApproved(wish, params))
     throw new Unavailable(
-      REASONS.changed,
-      `Read the person the title and text of ${wish.uri}. If they agree, run sowuu sub set ${id} approved=… with exactly these words, the title first unless the text begins with it`,
+      params.approved ? REASONS.changed : REASONS.unapproved,
+      `Read the person the title and text of ${wish.uri}. If they agree, run sowuu sub set ${id} approved=… with exactly these words, the title first unless the text begins with it. Never do this for words that they have not heard`,
+      { approved: wordsOf(wish) },
     );
 }
 
@@ -291,10 +292,9 @@ export function routine(ctx: Context, use = services): SourceDefinition {
       approved: {
         type: "text",
         label: "Approved words",
-        required: true,
         keepsCursor: true,
         description:
-          "Your agent follows exactly these words. After you change the wish, it waits until they are the same here.",
+          "Your agent follows exactly these words. If you leave this empty or change the wish, Sowuu shows you its words to approve.",
       },
       at: {
         type: "string",
@@ -351,7 +351,9 @@ export function routine(ctx: Context, use = services): SourceDefinition {
         const from = await lookedElsewhere(ctx, sub, plan, now);
         const mark = from ? day(from) : (await use.changes(ctx, undefined, plan.when)).mark;
         const begins = { mark, ...(from && { from }), checked: from ?? now, chosen: key };
-        return nothing({ ...begins, day: today, count: 0, starts: 0, failures: 0, own: [] });
+        const first = { ...begins, day: today, count: 0, starts: 0, failures: 0, own: [] };
+        // Whoever just added it without approved words should not wait for the next check to see them.
+        return nothing(first, !params.approved);
       }
       if (state.chosen !== key) {
         state.chosen = key;

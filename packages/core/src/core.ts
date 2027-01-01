@@ -25,6 +25,7 @@ import { byPath, changedFiles, type ChangedFile } from "./history.ts";
 import type { Changes, FileChange, FileVersion, Version } from "./history.ts";
 import { isWanted, wasDeletedAs } from "./model.ts";
 import type { FileEntry, Revision } from "./model.ts";
+import { sameJson } from "./document.ts";
 import { mergeDocument } from "./merge.ts";
 import {
   fold,
@@ -2089,6 +2090,12 @@ export class Core {
       if (!here && this.#present(device) === NOBODY) return [];
       const report = others.get(device);
       const quiet = report?.quiet[id];
+      const told = report?.subscriptions[id];
+      // It has not heard yet that somebody approved what it offers.
+      const entries = told?.offer ? Object.entries(told.offer) : [];
+      const isApproved =
+        entries.length > 0 && entries.every(([name, v]) => sameJson(subscription.params[name], v));
+      const theirs = isApproved ? undefined : told;
       // It has not heard yet that somebody resumed the source.
       const isBehind = quiet?.kind === "paused" && subscription.enabled;
       const lastSeen = this.#spaces
@@ -2105,10 +2112,10 @@ export class Core {
           params,
           values: this.#inWords(subscription, params),
           leaving: devices !== "all" && !devices.includes(device),
-          trouble: here ? this.#troubleOf(subscription) : (report?.subscriptions[id] ?? null),
+          trouble: here ? this.#troubleOf(subscription) : (theirs ?? null),
           stopped: here
             ? this.#stoppedHere(subscription)
-            : (report?.subscriptions[id] ??
+            : (theirs ??
               (isBehind ? undefined : quiet) ??
               (lastSeen ? { kind: "unseen", lastSeen } : null)),
         },
@@ -2261,7 +2268,8 @@ export class Core {
     if (blocked) return { kind: blocked, ...since };
     if (state.error === null || !hasFailed(state)) return null;
     const kind = state.unavailable ? "unavailable" : "error";
-    return { kind, message: state.error, ...since, ...(state.hint && { hint: state.hint }) };
+    const { error, hint, offer } = state;
+    return { kind, message: error, ...since, ...(hint && { hint }), ...(offer && { offer }) };
   }
 
   /** The same, if only the user can repair it. */

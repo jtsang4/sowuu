@@ -7,8 +7,8 @@ import zh from "../zh.json" with { type: "json" };
  */
 export const REASONS = {
   missing: "The wish is missing or has two versions. Restore it, or settle the conflict first",
-  changed:
-    "The words of the wish changed. To approve them, put them into “Approved words” in its settings",
+  changed: "The words of the wish changed. Nothing starts until you approve them",
+  unapproved: "Nothing starts until you approve the words of the wish",
   device: "Choose one device for this routine in Sources",
   windows: "Routines do not work on Windows yet. Choose another device",
   command: "The background process did not find the command sowuu in its PATH",

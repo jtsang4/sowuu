@@ -663,7 +663,10 @@ Most differences between devices then need no rules at all:
   only for what it collects itself. Other devices can still send content. The pause syncs if sending is turned on.
   An item that two subscriptions list stays with the one that brought it in. When that one is paused or removed,
   the other takes the item over as soon as it lists it again.
-- `Unavailable` says that a device cannot do something. This is no failure. Each device writes a report as
+- `Unavailable` says that a device cannot do something. This is no failure. A source can name parameters with which it
+  could go on. They travel with the report, and on every device the app shows them beside the present ones with one
+  button. It approves exactly what was shown, also if the source offers something else by then. There is no
+  command for it, because an agent could then approve its own change before the person has read it. Each device writes a report as
   a system resource: its name, its short name in addresses, system, version, and what does not work. The others show it. Reports do not
   count as unsent changes, and repeated errors do not create new versions. What nobody has to repair, such as
   a first failure or a paused source, is in a field of its own (`quiet`), because Sowuu 0.9.1 would ask the user to act on it. A device
@@ -921,7 +924,7 @@ place. The choice and the samples for repairs stay on this device, also after th
 A wish can be any text of the person, but nothing that a source brought in. The optional extension `routines` keeps
 the time or directory to watch and the approved words in a subscription, where no file can change them and the person
 can read them. A direct edit names no author, so changed words wait for approval even when the person may have written
-them. One chosen device checks the time and its changes. It starts with the next change, waits for five quiet minutes after an edit, and catches up once
+them. The app shows the old and the new words with one button, so nobody copies them. One chosen device checks the time and its changes. It starts with the next change, waits for five quiet minutes after an edit, and catches up once
 after sleep.
 
 Only news starts a fresh agent, always with limited rights. The device chooses the agent independently of the

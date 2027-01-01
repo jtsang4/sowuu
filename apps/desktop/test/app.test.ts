@@ -6,6 +6,7 @@ import type { ElectronApplication, Locator, Page } from "playwright";
 import { afterAll, beforeAll, expect, test, vi } from "vite-plus/test";
 import { writeBees } from "./bees.ts";
 import { Demo } from "./demo.ts";
+import { writeSign } from "./sign.ts";
 import { writeWeather } from "./weather.ts";
 
 // The real window over the real background process, server and files.
@@ -1045,6 +1046,57 @@ test("sessions of two devices, each from its own directory, say which device the
   await page.getByRole("tab", { name: "This device", exact: true }).click();
   await page.getByText("Search index and records").waitFor();
   await page.getByText(/^http:/).waitFor();
+});
+
+test("a source waits for changed words, which are approved where they are shown", async () => {
+  const cli = (...args: string[]) => demo.cli("devbox", ...args);
+  const sign = writeSign(demo.dir);
+  await cli("ext", "add", sign.source, "--yes");
+  sign.says("Feed the hens.\n\nOne.\nTwo.\nThree.\nFour.\nFive.\nClose the gate. Then rest.");
+  await cli("sub", "add", "sign/words");
+  const main = page.getByRole("main");
+  const dialog = page.getByRole("dialog");
+  const mark = dialog.locator("pre span span[class*=accent]");
+  const marked = () => mark.allTextContents();
+  const approved = async () =>
+    (
+      JSON.parse(await cli("--json", "sub", "ls")) as {
+        source: string;
+        params: { words?: string };
+      }[]
+    ).find(({ source }) => source === "words")?.params.words;
+  // Without approved words, there is nothing to compare.
+  await cli("sub", "run").catch(() => {});
+  await sidebar("Overview").click();
+  await main.getByText("On Attic: The sign says something else").waitFor();
+  await button("Approve…").click();
+  await dialog.getByText("Words on the sign").waitFor();
+  await dialog.getByText("Feed the hens.").waitFor();
+  expect(await marked()).toEqual([]);
+  // What is approved is what was shown, and not what the sign says by then.
+  sign.says("Feed the hens.\n\nOne.\nTwo.\nThree.\nFour.\nFive.\nClose the gate. Sell the hens.");
+  await cli("sub", "run").catch(() => {});
+  await dialog.getByRole("button", { name: "Approve", exact: true }).click();
+  await dialog.waitFor({ state: "detached" });
+  await eventually(async () => expect(await approved()).toMatch(/Then rest\.$/));
+
+  // One sentence of a paragraph, without what is far from it.
+  await cli("sub", "run").catch(() => {});
+  await sidebar("Settings").click();
+  await page.getByRole("tab", { name: "Sources", exact: true }).click();
+  await button("Approve…").click();
+  await eventually(async () => expect(await marked()).toEqual(["Then rest.", "Sell the hens."]));
+  expect(await dialog.textContent()).not.toContain("Feed the hens.");
+  await dialog.getByRole("button", { name: "Show all of it" }).click();
+  expect(await dialog.textContent()).toContain("Feed the hens.");
+  await dialog.getByRole("button", { name: "Cancel" }).click();
+  await dialog.waitFor({ state: "detached" });
+  expect(await approved()).toMatch(/Then rest\.$/);
+  await button("Approve…").click();
+  await dialog.getByRole("button", { name: "Approve", exact: true }).click();
+  await dialog.waitFor({ state: "detached" });
+  await eventually(async () => expect(await approved()).toMatch(/Sell the hens\.$/));
+  await button("Approve…").waitFor({ state: "detached" });
 });
 
 test("says what is gone at its source, and that content can be old when its source fails", async () => {

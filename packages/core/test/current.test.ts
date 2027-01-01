@@ -225,6 +225,92 @@ test("a next step for a login that is missing is told only on that device", asyn
   );
 });
 
+test("every device hears with what a source could go on, and approving it there is enough", async () => {
+  const dir = tempDir();
+  says(dir, "laptop", { a: "41 kg" }, "forest");
+  const { laptop: core, server, join: connect } = await twoDevices(dir);
+  const collector = COLLECTOR.replace(
+    "{ defineCollector",
+    "{ Unavailable, defineCollector",
+  ).replace(
+    'new Error("The scale did not answer")',
+    `new Unavailable("The scale was moved", undefined, {
+        place: readFileSync(join(DIR, "sign"), "utf8") })`,
+  );
+  const sign = (text: string) => fs.writeFileSync(join(dir, "sign"), text);
+  sign("river");
+  await install(core, publish(dir, { collector }));
+  await connect();
+  await met(core, server);
+  const { id } = await core.subscribe(SCALE);
+  const moved = { id, kind: "unavailable", message: "The scale was moved" };
+  await expect(core.runSubscription({ id })).rejects.toThrow("The scale was moved");
+  expect(core.status()).toMatchObject({ needs: [{ ...moved, offer: { place: "river" } }] });
+  await eventually(() =>
+    expect(server.status()).toMatchObject({ needs: [{ ...moved, offer: { place: "river" } }] }),
+  );
+  // Nothing else is new then, and the others must not show the old one.
+  sign("forest");
+  await expect(core.runSubscription({ id })).rejects.toThrow("The scale was moved");
+  await eventually(() =>
+    expect(server.status()).toMatchObject({ needs: [{ ...moved, offer: { place: "forest" } }] }),
+  );
+  // Nothing is taken over before somebody approves it.
+  expect(core.listSubscriptions()).toMatchObject([{ params: { place: "meadow" } }]);
+  server.updateSubscription({ id, params: { place: "forest" } });
+  // The other device has not heard of it yet, and the person has nothing left to do.
+  expect(server.status().needs).toEqual([]);
+  await eventually(() => expect(core.status().needs).toEqual([]));
+  expect(stateOf(core, id).offer).toBeUndefined();
+  await eventually(() => expect(server.status().needs).toEqual([]));
+  expect(core.read({ uri: "sowuu://personal/mail/a" })?.body).toContain("41 kg");
+});
+
+test("invalid, empty or per-device offers are ignored without hiding the message on other devices", async () => {
+  const dir = tempDir();
+  const { laptop: core, server, join: connect } = await twoDevices(dir);
+  const collector = COLLECTOR.replace("{ defineCollector", "{ Unavailable, defineCollector")
+    .replace(
+      'params: { place: { type: "string", default: "meadow" } },',
+      'params: { place: { type: "string", default: "meadow" }, count: { type: "number" }, local: { type: "string", perDevice: true } },',
+    )
+    .replace(
+      'new Error("The scale did not answer")',
+      'new Unavailable("Needs a look", undefined, JSON.parse(readFileSync(join(DIR, "offer"), "utf8")))',
+    );
+  const offer = (value: unknown) => fs.writeFileSync(join(dir, "offer"), JSON.stringify(value));
+  await install(core, publish(dir, { collector }));
+  await connect();
+  await met(core, server);
+  const { id } = await core.subscribe(SCALE);
+
+  // Empty, unknown, or perDevice offers must never hide the trouble or offer broken approvals.
+  for (const bad of [{}, { bogus: "x" }, { local: "here" }, { count: "not-a-number" }]) {
+    offer(bad);
+    await expect(core.runSubscription({ id })).rejects.toThrow("Needs a look");
+    expect(core.status().needs[0]).toMatchObject({
+      id,
+      kind: "unavailable",
+      message: "Needs a look",
+    });
+    expect(core.status().needs[0]?.offer).toBeUndefined();
+  }
+  await eventually(() =>
+    expect(server.status().needs).toMatchObject([
+      { id, kind: "unavailable", message: "Needs a look" },
+    ]),
+  );
+  expect(server.status().needs[0]?.offer).toBeUndefined();
+
+  // A valid offer is normalized so approving it clears the trouble on the approving device at once.
+  offer({ count: "5" });
+  await expect(core.runSubscription({ id })).rejects.toThrow("Needs a look");
+  expect(core.status().needs[0]?.offer).toEqual({ count: 5 });
+  await eventually(() => expect(server.status().needs[0]?.offer).toEqual({ count: 5 }));
+  server.updateSubscription({ id, params: server.status().needs[0]!.offer });
+  expect(server.status().needs).toEqual([]);
+});
+
 test("the repair hint stays on the collecting device and clears on recovery", async () => {
   const dir = tempDir();
   says(dir, "laptop", { a: "41 kg" });

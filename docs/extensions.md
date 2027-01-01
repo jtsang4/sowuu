@@ -550,6 +550,11 @@ throw new Unavailable("Nobody is logged in to Mail. Open the app and log in");
 
 For a source, a second argument is a [next step for agents](#pull-only-what-is-new), as in `SourceError`.
 
+A source that could go on with other parameters can offer them as a third argument, such as the new name of a folder or a
+text that changed since the user agreed to it: `new Unavailable("The folder was renamed", undefined, { folder: "Receipts" })`.
+The app shows the present and the offered values side by side, and nothing changes until the user approves them with one
+button. Only parameters without `perDevice` can be offered.
+
 It works in `changes`, `fetch`, `run` of a processor, and [actions of the collector](#actions-that-need-the-device). Do
 not throw it at the top of `defineCollector`, because Sowuu runs that during the installation to learn what the
 extension offers. For the same reason, register the same sources, processors, and actions on every device.
@@ -1618,6 +1623,8 @@ means to start again when the cursor has an old form.
 - Sowuu 0.6.0 and earlier ignore `perDevice` in `params`. There, all devices share the value. They also do not note the field
   `device`.
 - Sowuu 0.9.1 and earlier ignore `keepsCursor`. There, every change of a parameter starts without a cursor.
+- Sowuu 0.9.1 and earlier show only the message of `Unavailable`, and not what it offers. The user can change the parameter
+  in the settings there.
 - `ctx.settings` and `host.settings` do not exist in Sowuu 0.6.0 and earlier. There, an extension that reads them fails
   when it does so.
 - Sowuu 0.6.1 and earlier ignore `overview`. There, what waits is only in the list of its type.

@@ -4,6 +4,7 @@
   import type { Setting, Values } from "@sowuu/sdk";
   import { Button, Dialog, FieldsForm, Problem, Row, Rows, Section, Switch, t } from "@sowuu/ui";
   import { call, live, Task } from "./core.svelte.ts";
+  import Approve from "./Approve.svelte";
   import Configure from "./Configure.svelte";
   import { isIncomplete } from "./configure.ts";
   import { DeviceFields } from "./deviceFields.ts";
@@ -11,7 +12,7 @@
   import Collectors from "./Collectors.svelte";
   import EditSource from "./EditSource.svelte";
   import RemoveSource from "./RemoveSource.svelte";
-  import { nameOf } from "./troubles.ts";
+  import { nameOf, offerOf } from "./troubles.ts";
 
   type Source = Awaited<ReturnType<Client["sources"]>>[number];
   type Subscription = Awaited<ReturnType<Client["listSubscriptions"]>>[number];
@@ -27,6 +28,7 @@
   let adding = $state.raw<Source | null>(null);
   let moving = $state.raw<Subscription | null>(null);
   let removing = $state.raw<Subscription | null>(null);
+  let approving = $state.raw<Subscription | null>(null);
   /** The subscription whose parameters are open. */
   let editing = $state.raw<Subscription | null>(null);
   /** IDs of the devices in the open dialog. */
@@ -103,6 +105,9 @@
         {#each subscriptions.data as item (item.id)}
           <Row title={nameOf(item)}>
             {#snippet detail()}<Collectors {item} named={devices.length > 1} />{/snippet}
+            {#if offerOf(item)}
+              <Button onclick={() => (approving = item)}>{t("Approve…")}</Button>
+            {/if}
             {#if item.here && item.enabled && !item.blocked && !item.notifies}
               <Button kind="ghost" disabled={item.state.running} onclick={() => run.run(item.id)}>
                 {t("Check now")}
@@ -152,6 +157,9 @@
 
 {#if configuring}
   <Configure extension={configuring} onclose={() => (configuring = null)} />
+{/if}
+{#if approving}
+  <Approve item={approving} onclose={() => (approving = null)} />
 {/if}
 {#if removing}
   <RemoveSource id={removing.id} name={nameOf(removing)} onclose={() => (removing = null)} />

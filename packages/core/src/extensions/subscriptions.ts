@@ -11,7 +11,7 @@ import type { Store } from "../store.ts";
 import { checkChanges, checkSourceContent } from "./answers.ts";
 import { checkOwn, DeviceParams, ownValues, sharedFields, split } from "./device-params.ts";
 import type { SourceFields } from "./device-params.ts";
-import { amend, rejectUnknown, validate } from "./fields.ts";
+import { amend, checkChange, rejectUnknown, validate } from "./fields.ts";
 import type { Extension } from "./extension.ts";
 import type { ExtensionManager, NotReady } from "./manager.ts";
 import type { ExtensionProcess } from "./process.ts";
@@ -59,6 +59,8 @@ export interface SubscriptionState {
   stored: number;
   error: string | null;
   hint?: string;
+  /** Parameters with which the source could go on, if the user approves them. */
+  offer?: Values;
   /** The error is not a failure: this device cannot do it, for example because nobody is logged in. */
   unavailable: boolean;
   /** Attempts that failed since the last one that worked. */
@@ -643,6 +645,7 @@ export class Subscriptions {
         lastSuccess: null,
         error: null,
         hint: undefined,
+        offer: undefined,
         failures: 0,
         unavailable: false,
       });
@@ -785,7 +788,13 @@ export class Subscriptions {
         } while (job.again && !manual);
         job.failures = 0;
         const now = Date.now();
-        const fine = { error: null, hint: undefined, unavailable: false, failures: 0 };
+        const fine = {
+          error: null,
+          hint: undefined,
+          offer: undefined,
+          unavailable: false,
+          failures: 0,
+        };
         this.#save(id, { lastRun: now, lastSuccess: now, ...fine });
         this.#takeOver(id);
         // The process may have ended in between.
@@ -798,10 +807,12 @@ export class Subscriptions {
         const unavailable = error instanceof Unavailable;
         // It costs little to ask again, and the user may log in at any time.
         job.failures = unavailable ? 0 : job.failures + 1;
+        const fields = this.fieldsOf(job.subscription);
         this.#save(id, {
           lastRun: Date.now(),
           error: (error as Error).message,
           hint: unavailable || error instanceof SourceError ? error.hint : undefined,
+          offer: unavailable ? validOffer(fields, error.offer) : undefined,
           unavailable,
           failures: job.failures,
         });
@@ -1003,6 +1014,19 @@ function withKept(files: Record<string, FileContent>, stored: FileEntry[]) {
 }
 
 const command = (rest: string) => `sowuu ${process.env.SOWUU_DEV ? "dev " : ""}${rest}`;
+
+/** Only declared parameters that apply to all devices can be offered for one-click approval. */
+function validOffer(fields: SourceFields, offer: unknown): Values | undefined {
+  if (!offer || typeof offer !== "object" || Array.isArray(offer)) return undefined;
+  const entries = Object.entries(offer as Values);
+  if (entries.length === 0) return undefined;
+  try {
+    const checked = checkChange(sharedFields(fields), offer as Values);
+    return Object.values(checked).some((v) => v === null) ? undefined : checked;
+  } catch {
+    return undefined;
+  }
+}
 
 /** Which values count for all devices and which for single ones. It checks the latter. */
 function sort(

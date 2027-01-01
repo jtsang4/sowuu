@@ -519,6 +519,22 @@ test("a check by hand during a run neither ends it nor starts another", async ()
   expect(work).toHaveBeenCalledOnce();
 });
 
+test("without approved words it shows them at once, and starts nothing", async () => {
+  const { device, edit, work, wish } = example();
+  const added = device()({ ...evening, approved: null });
+  const waits = { message: REASONS.unapproved, offer: { approved: wordsOf(wish) } };
+  await expect(added.poll()).rejects.toMatchObject(waits);
+  edit("note/diary");
+  later(today);
+  await expect(added.poll()).rejects.toMatchObject(waits);
+  expect(work).not.toHaveBeenCalled();
+  // What came meanwhile is still new.
+  const approved = device()({ ...evening, approved: wordsOf(wish) }, added.cursor());
+  await approved.poll();
+  await approved.finish();
+  expect(work).toHaveBeenCalledOnce();
+});
+
 test("a changed wish needs fresh approval, also on the first check after losing a cursor", async () => {
   const { device, edit, work, wish } = example();
   const a = device()(evening);
@@ -532,6 +548,7 @@ test("a changed wish needs fresh approval, also on the first check after losing 
     name: "Unavailable",
     message: REASONS.changed,
     hint: expect.stringContaining("sowuu sub set daily approved="),
+    offer: { approved: wordsOf(wish) },
   });
   const b = device()(evening);
   await b.poll();

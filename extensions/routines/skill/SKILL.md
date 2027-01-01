@@ -24,8 +24,9 @@ sowuu run <directory of this skill>/scripts/add.ts --when card --text "Check rel
 
 - `--text` makes an ordinary note. `--wish` takes any existing text of the person, not what a source brought in. Before
   using it, show its title and text for approval, unless the person just gave or approved those words. The routine
-  follows only approved words. If they change, it waits. Show the new ones, and when the person agrees or just gave
-  them, run the command that `sowuu sub ls` names.
+  follows only approved words. If they change, it waits. The person can compare and approve the new ones in the app.
+  Or show them, and when the person agrees or just gave them, run the command that `sowuu sub ls` names. Never approve
+  words that you changed and the person has not seen.
 - `--at` is the person's local time. It looks at new changes to the person's own content. `--when` takes a type,
   a directory below it or its full path, including content from a source. It waits for five quiet minutes.
   Both start from now. After sleep there is one check. Without news there is no agent. Without anything to tell, there is no report.

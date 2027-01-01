@@ -578,6 +578,10 @@ export default {
   "Your agents will read the updated “{title}” in their next session.":
     "下次会话开始时，Agent 会读到更新后的“{title}”。",
   "Approve changes": "确认改动",
+  "Approve…": "查看并确认",
+  Approve: "确认",
+  "Until now": "原来",
+  "From now on": "今后",
   Seen: "知道了",
   Before: "原来",
   "Show the page": "打开页面",

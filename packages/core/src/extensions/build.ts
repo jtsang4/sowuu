@@ -15,7 +15,7 @@ export class SourceError extends Error {
 }
 export class Unavailable extends Error {
   name = "Unavailable";
-  constructor(message, hint) { super(message); this.hint = hint; }
+  constructor(message, hint, offer) { super(message); this.hint = hint; this.offer = offer; }
 }`,
   "@sowuu/sdk/ui": "export const defineUi = (setup) => setup;",
   "@sowuu/sdk/script": "export const defineScript = (script) => script;",

@@ -111,7 +111,14 @@ export interface HostApi {
 export type Message =
   | { type: "call"; id: number; method: string; params: unknown }
   | { type: "result"; id: number; value: unknown }
-  | { type: "error"; id: number; message: string; unavailable?: boolean; hint?: string }
+  | {
+      type: "error";
+      id: number;
+      message: string;
+      unavailable?: boolean;
+      hint?: string;
+      offer?: Values;
+    }
   | { type: "cancel"; id: number };
 
 /** `fetch failed` says nothing. The reason is in the cause. */
@@ -175,12 +182,19 @@ export class Peer {
       } catch (error) {
         const text = describeError(error);
         // Each side has its own copy of the class.
-        const { name, hint: said } = (error ?? {}) as Partial<SourceError>;
+        const { name, hint: said, offer } = (error ?? {}) as Partial<Unavailable>;
         const unavailable = name === "Unavailable";
         const hint =
           (unavailable || name === "SourceError") && typeof said === "string" ? said : undefined;
         if (!controller.signal.aborted)
-          this.#send({ type: "error", id, message: text, unavailable, hint });
+          this.#send({
+            type: "error",
+            id,
+            message: text,
+            unavailable,
+            hint,
+            ...(unavailable && offer !== undefined && { offer }),
+          });
       } finally {
         this.#running.delete(id);
       }
@@ -189,10 +203,10 @@ export class Peer {
       this.#waiting.delete(message.id);
       if (message.type === "result") waiting?.resolve(message.value);
       else {
-        const { message: text, unavailable, hint } = message;
+        const { message: text, unavailable, hint, offer } = message;
         waiting?.reject(
           unavailable
-            ? new Unavailable(text, hint)
+            ? new Unavailable(text, hint, offer)
             : hint
               ? new SourceError(text, hint)
               : new Error(text),

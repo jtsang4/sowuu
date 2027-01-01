@@ -1,15 +1,23 @@
 <!-- What Sowuu cannot settle alone. -->
 <script lang="ts">
+  import type { ListedSubscription } from "@sowuu/core/core";
   import { Button, Glyph, Row, Rows, t } from "@sowuu/ui";
+  import Approve from "./Approve.svelte";
+  import { call, Task } from "./core.svelte.ts";
   import SaveFolder from "./SaveFolder.svelte";
-  import type { Unsettled } from "./troubles.ts";
+  import { offerOf, type Unsettled } from "./troubles.ts";
 
   const { items }: { items: Unsettled[] } = $props();
   let saving = $state<string | null>(null);
+  let approving = $state.raw<ListedSubscription | null>(null);
+  const approve = new Task(async (id: string) => {
+    const found = (await call("listSubscriptions")).find((s) => s.id === id);
+    approving = found && offerOf(found) ? found : null;
+  });
 </script>
 
 <Rows>
-  {#each items as { id, title, detail, type, folder, action } (id)}
+  {#each items as { id, title, detail, type, folder, action, approves } (id)}
     <Row {title} {detail}>
       {#snippet icon()}
         {#if type}<Glyph kind={type} />{:else}<span class="dot"></span>{/if}
@@ -17,12 +25,17 @@
       {#if folder}
         <Button onclick={() => (saving = folder)}>{t("Save this folder…")}</Button>
       {/if}
-      {#if action}<Button onclick={action.run}>{action.label}</Button>{/if}
+      {#if approves}
+        <Button onclick={() => approve.run(approves)}>{t("Approve…")}</Button>
+      {:else if action}
+        <Button onclick={action.run}>{action.label}</Button>
+      {/if}
     </Row>
   {/each}
 </Rows>
 
 {#if saving}<SaveFolder folder={saving} onclose={() => (saving = null)} />{/if}
+{#if approving}<Approve item={approving} onclose={() => (approving = null)} />{/if}
 
 <style>
   .dot {
