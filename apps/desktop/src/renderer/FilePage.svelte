@@ -70,7 +70,7 @@
     if (navigation.arrived(uri, file)) heading.focus();
   });
   const bringBack = new Task(async (revision: string) => {
-    await call("restoreFile", { uri, file, revision, actor: "desktop" });
+    await call("restoreFile", { uri, file, revision, base: now.data?.revision, actor: "desktop" });
     toast(t("{file} is back", { file: name }));
   });
   const download = new Task(() => call("fetch", { uri }));

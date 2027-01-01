@@ -3,7 +3,16 @@ import { join } from "node:path";
 import { expect, onTestFinished, test, vi } from "vite-plus/test";
 import type { Core } from "../src/core.ts";
 import { Store } from "../src/store.ts";
-import { openStore, read, savedEdits, startCore, tempDir, write } from "./helpers.ts";
+import {
+  eventually,
+  openStore,
+  read,
+  savedEdits,
+  startCore,
+  startServer,
+  tempDir,
+  write,
+} from "./helpers.ts";
 import { World } from "./sync-helpers.ts";
 
 const HOUSE = "personal/archive/house";
@@ -108,13 +117,18 @@ test("a version in between brings back a file that it did not change itself", as
   expect(await core.compare({ uri, file: GATE, from: between!.id })).toMatchObject({ files: [] });
 });
 
-test("an edit from a moment ago is a version of its own before a file is restored", async () => {
+test("a new edit is saved and the restore waits for a fresh choice", async () => {
   const core = await house();
   const [first] = await core.history({ uri });
   put(core.store, { [GATE]: "typed just now\n", "Mill/18 Wheel.md": "and here\n" });
-  await core.restoreFile({ uri, file: GATE, revision: first!.id });
+  const request = { uri, file: GATE, revision: first!.id };
+  await expect(core.restoreFile(request)).rejects.toThrow("changed");
+  expect(now(core.store, GATE)).toBe("typed just now\n");
+  const [seen] = await steps(core, GATE);
+  put(core.store, { "Mill/18 Wheel.md": "only here\n" });
+  await core.restoreFile({ ...request, base: seen!.id });
   expect(now(core.store, GATE)).toBe(CARDS[GATE]);
-  expect(now(core.store, "Mill/18 Wheel.md")).toBe("and here\n");
+  expect(now(core.store, "Mill/18 Wheel.md")).toBe("only here\n");
   const [, edit] = await steps(core, GATE);
   const old = await core.readFile({ uri, file: GATE, revision: edit!.id });
   expect(old).toMatchObject({ text: "typed just now\n" });
@@ -165,9 +179,8 @@ test("the history of a file goes on through a move, and an old version gets the 
   expect(result).toMatchObject({ file: "Old/Gate.md", was: GATE });
   expect(now(core.store, "Old/Gate.md")).toBe(CARDS[GATE]);
   expect(now(core.store, GATE)).toBeNull();
-  // Whoever names the old place gets the file there, and the other one stays.
-  await core.restoreFile({ uri, file: GATE, revision: first!.id });
-  expect(now(core.store, GATE)).toBe(CARDS[GATE]);
+  await expect(core.restoreFile({ uri, file: GATE, revision: first!.id })).rejects.toThrow("moved");
+  expect(now(core.store, GATE)).toBeNull();
   expect(now(core.store, "Old/Gate.md")).toBe(CARDS[GATE]);
 });
 
@@ -363,8 +376,10 @@ test("a name that two files had one after the other means each in its time", asy
   };
   expect(await text(both!.id)).toBe("old plan\n");
   expect(await text(between!.id)).toBe("new plan, longer\n");
-  await core.restoreFile({ uri, file: "plan.md", revision: both!.id });
-  expect(now(core.store, "plan.md")).toBe("old plan\n");
+  await expect(core.restoreFile({ uri, file: "plan.md", revision: both!.id })).rejects.toThrow(
+    "another file",
+  );
+  expect(now(core.store, "plan.md")).toBe("new plan, longer\n");
 });
 
 test("each device is named only for what it changed itself", async () => {
@@ -476,4 +491,62 @@ test("a list goes on until a version that it must have", async () => {
   expect(await core.history({ uri, limit: 2, until })).toHaveLength(7);
   expect((await core.history({ uri, file: GATE, limit: 2, until })).at(-1)!.id).toBe(until);
   expect(await core.history({ uri, file: GATE, limit: 2 })).toHaveLength(2);
+});
+
+test("restoring stops if another file took the name or the chosen file changed during the request", async () => {
+  const core = await house();
+  const [first] = await steps(core, GATE);
+  const request = { uri, file: GATE, revision: first!.id };
+  await change(core, { [GATE]: "bad" });
+  const [seen] = await steps(core, GATE);
+  await change(core, { [GATE]: "before restoring" });
+  await expect(core.restoreFile({ ...request, base: seen!.id })).rejects.toThrow("changed");
+  expect(now(core.store, GATE)).toBe("before restoring");
+  const restore = core.restoreFile(request);
+  put(core.store, { [GATE]: "while restoring" });
+  await expect(restore).rejects.toThrow("changed");
+  expect(now(core.store, GATE)).toBe("while restoring");
+  await change(core, { [GATE]: null });
+  await change(core, { [GATE]: "different" });
+  await expect(core.restoreFile(request)).rejects.toThrow("another file");
+  expect(now(core.store, GATE)).toBe("different");
+});
+
+test("a damaged old piece cannot become the current version", async () => {
+  const core = await house();
+  const [first] = await versionsOf(core.store, GATE);
+  await change(core, { [GATE]: "keep me" });
+  const hash = first!.entry!.hash;
+  fs.writeFileSync(join(core.store.home, "blobs", hash.slice(0, 2), hash), "broken");
+  await expect(core.restoreFile({ uri, file: GATE, revision: first!.id })).rejects.toThrow(
+    "not on this device",
+  );
+  expect(now(core.store, GATE)).toBe("keep me");
+});
+
+test("a skipped old version is fetched by itself and a newer edit from sync wins", async () => {
+  const dir = tempDir();
+  const server = await startServer(dir);
+  const a = await startCore(dir, "desk");
+  const b = await startCore(dir, "laptop");
+  const long = "oak".repeat(1000);
+  await change(a, { ...CARDS, [GATE]: long, "other.txt": "pine".repeat(1000) });
+  await a.connect(server);
+  b.configure({ policy: { maxFileSize: 1000 } });
+  await b.join({ invite: await a.invite() });
+  await eventually(() => expect(now(b.store, "index.md")).toBe(CARDS["index.md"]));
+  const [first] = await steps(b, GATE);
+  expect(first!.available).toBe(false);
+  await change(a, { [GATE]: "bad" });
+  await eventually(() => expect(now(b.store, GATE)).toBe("bad"));
+  const request = { uri, file: GATE, revision: first!.id };
+  const [seen] = await steps(b, GATE);
+  await change(a, { [GATE]: "fresh" });
+  await eventually(() => expect(now(b.store, GATE)).toBe("fresh"));
+  await expect(b.restoreFile({ ...request, base: seen!.id })).rejects.toThrow("changed");
+  expect(now(b.store, GATE)).toBe("fresh");
+  await b.restoreFile(request);
+  await eventually(() => expect(now(a.store, GATE)).toBe(long));
+  expect(now(b.store, GATE)).toBe(long);
+  expect(now(b.store, "other.txt")).toBeNull();
 });

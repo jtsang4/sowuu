@@ -399,8 +399,8 @@ export class SpaceSync {
    */
   async fetchContent(
     revision: Revision,
+    wanted = allFiles(revision).filter((f) => this.#store.wantsContent(revision.path, f)),
   ): Promise<{ fetched: number; lacking: FileEntry[]; newer?: boolean }> {
-    const wanted = allFiles(revision).filter((f) => this.#store.wantsContent(revision.path, f));
     const missing = new Set(wanted.flatMap((f) => this.#store.blobs.missing(f)));
     let fetched = 0;
     let newer = false;

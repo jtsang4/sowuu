@@ -127,7 +127,8 @@ sowuu restore <path> <version>        # bring it back. Other files stay as they 
 ```
 
 In a resource with several files, restore the one file that is wrong. Restoring the whole resource also takes back what was
-written in all others since then.
+written in all others since then. Pass `--if-current <latest>` to `restore` with the first ID from the history you checked.
+If the file changed meanwhile, review it again. If another file took its name, use `read` to recover the old text.
 
 ## Hand over
 

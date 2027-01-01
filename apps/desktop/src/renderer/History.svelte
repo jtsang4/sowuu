@@ -16,6 +16,7 @@
   }
   const { resource, file, ondone }: Props = $props();
   const uri = $derived(resource.uri);
+  const base = untrack(() => resource.revision);
   /** The one file that is looked at. In the versions of a whole resource, a click on a name chooses it. */
   let only = $state(untrack(() => file));
   const PAGE = 50;
@@ -85,9 +86,9 @@
 
   const restore = new Task(async (revision: string) => {
     if (only === undefined) {
-      await call("restore", { uri, revision, actor: "desktop" });
+      await call("restore", { uri, revision, base, actor: "desktop" });
     } else {
-      const done = await call("restoreFile", { uri, file: only, revision, actor: "desktop" });
+      const done = await call("restoreFile", { uri, file: only, revision, base, actor: "desktop" });
       const values = { file: done.file, time: exactTime(done.time) };
       toast(
         done.changed
@@ -99,7 +100,9 @@
   });
   const canRestore = $derived.by(() => {
     if (!selected || at === 0 || selected.deleted) return false;
-    return selected.file ? selected.file.available : compared?.to?.available === true;
+    return only === undefined
+      ? selected.file === undefined && compared?.to?.available === true
+      : selected.file?.size != null && shown?.size != null;
   });
 
   const CHANGES = {

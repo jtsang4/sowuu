@@ -806,7 +806,7 @@ async function readFile(client: Client, uri: string, file: string, revision?: st
           ? `${path} was moved on ${date}. It is ${fileAt(uri, gone.to)} since then.`
           : `${path} was deleted on ${date}.`,
         `Its last version:  sowuu read ${path} ${gone.revision}`,
-        `Bring it back:     sowuu restore ${path} ${gone.revision}`,
+        `Bring it back:     sowuu restore ${gone.to ? fileAt(uri, gone.to) : path} ${gone.revision}`,
       ].join("\n"),
     );
   }
@@ -994,18 +994,26 @@ program
 program
   .command("restore <path> <version>")
   .description("Make an earlier version current again, of a resource or of one file only")
+  .option("--if-current <version>", "stop if the file or resource changed since this version")
   .action(
-    withClient(async (client, path: string, revision: string) => {
-      const { uri, file } = await located(client, path);
-      if (file === undefined) return client.restore({ uri, revision, actor: actor() });
-      const result = await client.restoreFile({ uri, file, revision, actor: actor() });
-      const was = result.was === result.file ? "" : `, when it was ${result.was}`;
-      print({ uri, ...result }, () =>
-        result.changed
-          ? `Restored ${fileAt(uri, result.file)} from ${new Date(result.time).toLocaleString()}${was}. Other files stay as they are.`
-          : `${fileAt(uri, result.file)} is already like that.`,
-      );
-    }),
+    withClient(
+      async (
+        client,
+        path: string,
+        revision: string,
+        { ifCurrent: base }: { ifCurrent?: string },
+      ) => {
+        const { uri, file } = await located(client, path);
+        if (file === undefined) return client.restore({ uri, revision, base, actor: actor() });
+        const result = await client.restoreFile({ uri, file, revision, base, actor: actor() });
+        const was = result.was === result.file ? "" : `, when it was ${result.was}`;
+        print({ uri, ...result }, () =>
+          result.changed
+            ? `Restored ${fileAt(uri, result.file)} from ${new Date(result.time).toLocaleString()}${was}. Other files stay as they are.`
+            : `${fileAt(uri, result.file)} is already like that.`,
+        );
+      },
+    ),
   );
 
 program

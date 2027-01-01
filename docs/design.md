@@ -171,9 +171,10 @@ restores a version also takes the path of one file: `sowuu history`, `read`, `di
   under one other. If another file had the name before, the name means that one in the versions of its time.
 - Restoring a file makes a new revision in which only this file is different. Other files, and open conflicts, stay. The next
   device merges it like any other change, so what somebody wrote there in the other files stays too.
-- A file returns under the name that somebody gives, also when it was called something else then. If a file with a name that
-  cannot exist beside it is there now, nothing happens.
-- What is on the disk is recorded first. An edit from a moment ago is then a version of its own, and can come back as well.
+- Restore uses the current name, or the last one before deletion. It refuses a name taken by another file. Older contents
+  remain readable. Missing pieces of the chosen file are requested from the server and verified before the change.
+- Restore checks the chosen file again after recording disk edits and after any download. The app checks from when the
+  versions were opened. `sowuu restore --if-current <version>` checks from the version given, by default from the request.
 - Content of an extension can be read and compared by file, but not put back, because its source would overwrite it.
 - A revision has the complete list of files. With 1,000 revisions of 10,000 files, that is a gigabyte to read. So the database has
   a table with the changed files of each revision (`packages/core/src/history.ts`). It follows from the revisions, stays on

@@ -285,6 +285,12 @@ export default {
   "Current version": "当前版本",
   Deleted: "已删除",
   "This version's text is not on this device": "本机没有这个版本的正文",
+  "The content changed. Check the latest version before restoring.":
+    "内容有变动，请查看最新版本再恢复。",
+  "The name belongs to another file. Read the old version to recover its contents.":
+    "同名的已是另一个文件。可以打开旧版本取回内容。",
+  "This file moved. Restore it at its new path.": "文件已移动，请到新位置恢复。",
+  "The content of this version is not on this device": "本机没有这个版本的内容",
   "Restore this version": "恢复此版本",
   "Changed {time}": "{time} 修改",
   "{file} is back": "已恢复 {file}",

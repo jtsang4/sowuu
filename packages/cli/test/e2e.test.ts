@@ -890,7 +890,13 @@ test("one spoilt file among many comes back on both devices, and the others keep
   expect(await laptop.cli("read", `sowuu://${house}/Mill/17%20Gate.md`, version)).toBe(
     "# Gate\n\noak",
   );
-  expect(await laptop.cli("restore", file, version)).toMatch(/^Restored .*17 Gate\.md" from /);
+  await expect(laptop.cli("restore", file, version, "--if-current", version)).rejects.toThrow(
+    "changed",
+  );
+  expect(laptop.read(gate)).toBe("spoilt\n");
+  expect(await laptop.cli("restore", file, version, "--if-current", own.split(" ")[0]!)).toMatch(
+    /^Restored .*17 Gate\.md" from /,
+  );
   await eventually(() => expect(devbox.read(gate)).toBe("# Gate\n\noak\n"));
   for (const device of [laptop, devbox]) {
     expect(device.read(`${house}/Mill/Card 3.md`)).toContain("later");

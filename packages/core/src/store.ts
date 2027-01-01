@@ -883,11 +883,12 @@ export class Store {
   }
 
   /** Makes an earlier revision current again, as a new revision. */
-  restore(path: string, revisionId: string, actor: string | null = null): Revision {
+  restore(path: string, revisionId: string, actor: string | null = null, base?: string): Revision {
     const old = this.revision(revisionId);
     if (!old || old.path !== path) throw new Error("No such revision");
     this.#requireContent(old.files);
     this.#absorb(path);
+    if (base !== undefined && this.row(path)?.head !== base) throw new Error(PROBLEMS.stale);
     const snapshot = edited(this.head(path), old, "restore");
     return this.#commitAndWrite(path, snapshot, actor, revisionId);
   }
@@ -896,11 +897,32 @@ export class Store {
    * Gives one file the content that it had in some version, under the name that it should have now. The other
    * files and open conflicts stay. Returns the head, which is the same if nothing was different.
    */
-  restoreFile(path: string, name: string, old: FileEntry, actor: string | null = null): Revision {
-    this.#requireContent([old]);
-    this.#absorb(path);
+  restoreFile(
+    path: string,
+    name: string,
+    old: FileEntry,
+    actor: string | null = null,
+    expected = this.head(path),
+  ): Revision {
+    if (!chunksOf(old).every((hash) => this.blobs.get(hash))) {
+      throw new Error("The content of this version is not on this device");
+    }
+    const state = this.#absorb(path);
     const head = this.head(path);
     if (!head || head.deleted) throw new Error("No such resource");
+    const hash = (r: Revision | null) => r?.files.find((f) => f.path === name)?.hash;
+    if (
+      this.policy.mirror ||
+      head.kind !== "authored" ||
+      hash(head) !== hash(expected) ||
+      state === "missing" ||
+      !this.rootIsPresent() ||
+      this.unfinished.has(path) ||
+      this.isLinked(`${path}/${name}`) ||
+      [...this.#inner(path)].some((p) => covers(p, name))
+    ) {
+      throw new Error(PROBLEMS.stale);
+    }
     if (head.files.some((f) => f.path === name && f.hash === old.hash)) return head;
     const others = head.files.filter((f) => f.path !== name);
     const names = new NameSet();

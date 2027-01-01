@@ -27,6 +27,9 @@ export type Reason = (typeof REASONS)[keyof typeof REASONS];
 export const PROBLEMS = {
   nonempty:
     "This directory is not empty. Choose a new or empty context directory, then put your folder under personal/note/ with an index.md inside it.",
+  stale: "The content changed. Check the latest version before restoring.",
+  reused: "The name belongs to another file. Read the old version to recover its contents.",
+  moved: "This file moved. Restore it at its new path.",
   address: "Use <space>/<type>/<id> with lowercase letters, digits and hyphens.",
   noIndex:
     "Not saved. Add index.md as the first page for agents to read. Sowuu will save this folder and its subfolders together.",

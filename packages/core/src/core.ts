@@ -1259,8 +1259,18 @@ export class Core {
     return entry ? (this.store.blobs.read(entry)?.toString("utf8") ?? null) : null;
   }
 
-  restore({ uri, revision, actor }: { uri: string; revision: string; actor?: string }): void {
-    this.store.restore(contentPath(uri), revision, actor ?? null);
+  restore({
+    uri,
+    revision,
+    actor,
+    base,
+  }: {
+    uri: string;
+    revision: string;
+    actor?: string;
+    base?: string;
+  }): void {
+    this.store.restore(contentPath(uri), revision, actor ?? null, base);
   }
 
   /** Brings back one file from a version, under the name given. Nothing else changes. */
@@ -1269,26 +1279,50 @@ export class Core {
     file,
     revision,
     actor,
+    base,
   }: {
     uri: string;
     file: string;
     revision: string;
     actor?: string;
+    base?: string;
   }): Promise<{ file: string; was: string; time: number; changed: boolean }> {
     const path = contentPath(uri);
     if (this.store.policy.mirror) throw new Error(ONLY_MIRRORS);
+    const seen = base ?? this.store.row(path)?.head;
     await this.#lookAtVersions(path);
     const head = this.store.head(path);
     if (!head || head.deleted) throw new Error("The resource is deleted. Bring it back first.");
     if (head.kind !== "authored") throw new Error(READ_ONLY);
+    const { versions } = this.store;
     const steps = this.#stepsOf(path, file);
-    const old = this.store.versions.fileIn(path, steps, revision);
+    const latest = steps[0]!;
+    if (!seen || (seen !== head.id && latest.seq > versions.version(path, seen).seq)) {
+      throw new Error(PROBLEMS.stale);
+    }
+    const old = versions.fileIn(path, steps, revision);
     if (!old) throw new Error(`${file} is not in this version`);
-    const name =
-      head.files.find((f) => fold(f.path) === fold(file))?.path ??
-      inPresentDirectories(steps[0]!.file, head.files);
-    const next = this.store.restoreFile(path, name, old.entry, actor ?? null);
-    const { time } = this.store.versions.version(path, revision);
+    const { seq, time } = versions.version(path, revision);
+    if (latest.change === "moved" && !latest.entry) throw new Error(PROBLEMS.moved);
+    // A move continues one history. A new occupant of the same path starts another.
+    for (const step of steps) {
+      if (step.seq <= seq) break;
+      if (step.change === "added" || (step !== latest && !step.entry && !step.deleted)) {
+        throw new Error(PROBLEMS.reused);
+      }
+    }
+    const name = inPresentDirectories(latest.file, head.files);
+    if (this.store.blobs.missing(old.entry).length) {
+      await this.#readyForSync();
+      const runner = this.#runnerFor(path);
+      if (runner)
+        await runner.exclusively(async () => {
+          const { newer, lacking } = await runner.space.fetchContent(head, [old.entry]);
+          if (newer) throw new Error(PROBLEMS.newer);
+          if (lacking.length) throw new Error(PROBLEMS.unavailable);
+        });
+    }
+    const next = this.store.restoreFile(path, name, old.entry, actor ?? null, head);
     return { file: name, was: old.file, time, changed: next.id !== head.id };
   }
 
