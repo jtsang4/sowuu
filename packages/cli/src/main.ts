@@ -729,16 +729,17 @@ program
       const limit = Number(flags.limit ?? 10);
       if (!Number.isSafeInteger(limit) || limit <= 0)
         throw new Error("Use a positive whole number for --limit.");
-      const [found, dates] = await Promise.all([
-        client.overview({ complete: true, limit }).catch((error: unknown) => {
-          // The background process is from before an update.
-          if (error instanceof Error && error.message.startsWith("Unknown method: overview."))
-            return null;
-          throw error;
-        }),
-        fetchDates(client),
-      ]);
+      const found = await client.overview({ complete: true, limit }).catch((error: unknown) => {
+        // The background process is from before an update.
+        if (error instanceof Error && error.message.startsWith("Unknown method: overview."))
+          return null;
+        throw error;
+      });
       const { open, ended, overdue, off, starting } = found ?? {};
+      const isDated =
+        !!overdue?.count ||
+        [...(open?.items ?? []), ...(ended?.items ?? [])].some(({ date }) => date);
+      const dates = isDated ? await fetchDates(client) : [];
       // A failed start must be in the status too.
       const s = await client.status();
       // After an update, an older process can still be running. The next lines say so.
