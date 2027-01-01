@@ -531,12 +531,19 @@ export class Store {
   }
 
   /** The directories that directly hold resources, and how many of them a source brought in. */
-  groups(): { path: string; count: number; collected: number }[] {
-    return this.db.all(
+  groups(): { path: string; count: number; collected: number; subscription?: string }[] {
+    const rows = this.db.all<{ path: string; count: number; collected: number; head: string }>(
       `SELECT rtrim(rtrim(path, replace(path, '/', '')), '/') AS path, count(*) AS count,
-              sum(kind = 'synced') AS collected
+              sum(kind = 'synced') AS collected, max(head) AS head
        FROM resources WHERE deleted = 0 AND kind != 'system' GROUP BY 1 ORDER BY 1`,
     );
+    return rows.map(({ head, ...group }) => {
+      // Only then has the folder a name that no person chose.
+      const name = group.path.split("/").at(-1)!;
+      const isNamed = /^[a-z0-9]{8}$/.test(name) && group.collected > 0;
+      const subscription = isNamed ? this.revision(head)?.origin?.subscription : undefined;
+      return { ...group, ...(subscription === name && { subscription }) };
+    });
   }
 
   conflicted(): (ResourceSummary & { files: string[] })[] {
@@ -1021,13 +1028,6 @@ export class Store {
     return items.filter((i) => i.extension === within.extension && i.source === within.source);
   }
 
-  /** Where the collected ones of these resources came from. */
-  origins(paths: string[]): { path: string; origin: Origin; device: string | null }[] {
-    const sql = `SELECT json_extract(v.data, '$.origin') AS origin, json_extract(r.meta, '$.device') AS device
-      FROM resources r JOIN revisions v ON v.id = r.head
-      WHERE r.path = ? AND r.deleted = 0 AND r.kind = 'synced'`;
-    return paths.flatMap((path) => {
-      const row = this.db.get<{ origin: string | null; device: string | null }>(sql, path);
   /** Whether something here came in through this subscription, on whichever device. */
   hasContentOf(subscription: string): boolean {
     const sql = `SELECT 1 FROM resources r JOIN revisions v ON v.id = r.head
@@ -1035,6 +1035,13 @@ export class Store {
     return this.db.get(sql, subscription) !== undefined;
   }
 
+  /** Where the collected ones of these resources came from. */
+  origins(paths: string[]): { path: string; origin: Origin; device: string | null }[] {
+    const sql = `SELECT json_extract(v.data, '$.origin') AS origin, json_extract(r.meta, '$.device') AS device
+      FROM resources r JOIN revisions v ON v.id = r.head
+      WHERE r.path = ? AND r.deleted = 0 AND r.kind = 'synced'`;
+    return paths.flatMap((path) => {
+      const row = this.db.get<{ origin: string | null; device: string | null }>(sql, path);
       return row?.origin
         ? [{ path, origin: JSON.parse(row.origin) as Origin, device: row.device }]
         : [];
