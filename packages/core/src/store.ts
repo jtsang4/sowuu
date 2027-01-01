@@ -195,7 +195,7 @@ export interface FieldValue {
   count: number;
   /** The time of the latest resource with this value. */
   latest: number;
-  /** Frontmatter `date` of that latest resource, preserving month or year precision. */
+  /** Its `date`, if that names only a month or a year. A time would pretend to know the day. */
   latestDate?: string;
 }
 
@@ -817,7 +817,7 @@ export class Store {
     return this.db
       .all<{ value: string; count: number; latest: number; latestDate: string | null }>(
         `SELECT ${VALUE} AS value, count(DISTINCT r.path) AS count, max(r.updated) AS latest,
-           CASE WHEN date_ms(r.meta ->> '$.date') IS NOT NULL THEN r.meta ->> '$.date' END AS latestDate
+           ${COARSE_DATE} AS latestDate
          FROM (SELECT r.path, r.meta, ${RESOURCE_TIME} AS updated ${sql}) r, json_each(r.meta, ?) j
          WHERE ${HAS_VALUE} GROUP BY 1 ORDER BY 2 DESC, 1 LIMIT ?`,
         ...values,
@@ -832,7 +832,7 @@ export class Store {
     const { sql, values } = this.#matching(filter);
     const found = this.db.get<{ count: number; latest: number; latestDate: string | null }>(
       `SELECT count(*) AS count, max(${RESOURCE_TIME}) AS latest,
-         CASE WHEN date_ms(r.meta ->> '$.date') IS NOT NULL THEN r.meta ->> '$.date' END AS latestDate
+         ${COARSE_DATE} AS latestDate
        ${sql}`,
       ...values,
     )!;
@@ -3579,6 +3579,10 @@ function matching(
 
 /** A value of a field as text. A list has several, and each of them counts. */
 const VALUE = "CASE WHEN j.type IN ('true', 'false') THEN j.type ELSE CAST(j.value AS TEXT) END";
+
+/** The date as it is written, if it names only a month or a year. */
+const COARSE_DATE = `CASE WHEN length(r.meta ->> '$.date') <= 7 AND date_ms(r.meta ->> '$.date') IS NOT NULL
+  THEN r.meta ->> '$.date' END`;
 
 /** The members of an object are no values of its field. Only they have names. */
 const HAS_VALUE = `j.type NOT IN ('null', 'object', 'array') AND j.value != '' AND typeof(j.key) != 'text'`;
