@@ -931,7 +931,8 @@ without a type, waits too, and no program can tell.
   with the reason and the time until which it is complete. Its name and the words are those on the page of what it brought in.
   A failed check never leaves a previous number on screen. Folders that no extension describes are not listed: they are the
   normal case, and nobody can do anything about the list.
-- **Everything is there once.** What waits, what was missed, and a conflict are not among the changes below.
+- **Everything is there once.** What waits, what was missed, and a conflict are not among the changes below. A card that the
+  person has answered, or that nobody needs any more, does not come back as a change before their next visit.
 - **It is answered there,** without scrolling where possible. The page shows the text, the actions of the type, and then the
   pictures in small. A click shows one in full. An action that is refused keeps what was typed.
 - **Nobody agrees to what they have not seen.** Sowuu does not know which action matters, so this holds for all. Content that is

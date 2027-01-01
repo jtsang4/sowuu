@@ -237,13 +237,13 @@ test("a question with pictures is answered without scrolling, and only when they
   await page.keyboard.press("Escape");
   await yes.click();
   await nothingWaits();
-  // The row does not say that something was removed: a field has another value.
-  const row = page.getByRole("region", { name: "Changes" }).getByRole("listitem", { name: "" });
-  await eventually(async () => {
-    const rows = await row.allTextContents();
-    expect(rows.find((r) => r.includes("Lift the lid?"))).toBeDefined();
-    expect(rows.join()).not.toContain("Something was removed");
-  });
+  // They have just dealt with it, so it does not come back below as a change. At the next visit it is one.
+  const changes = page.getByRole("region", { name: "Changes" });
+  await changes.waitFor();
+  await page.waitForTimeout(500);
+  expect(await page.getByText("Lift the lid?", { exact: true }).count()).toBe(0);
+  await page.reload();
+  await changes.getByText("Lift the lid?", { exact: true }).waitFor();
 });
 
 test("a cut also covers buttons inside a viewer, including for the keyboard", async () => {

@@ -38,10 +38,22 @@
   );
   const page = $derived(waiting.agents?.page);
 
+  /**
+   * The cards of this visit. After an answer, or when nobody needs one any more, a card goes away and does not come back
+   * as a change a few lines below.
+   */
+  const cards = { visit: 0, uris: new Set<string>() };
+  const seenCards = $derived.by(() => {
+    if (cards.visit !== looked.since.time) cards.uris.clear();
+    cards.visit = looked.since.time;
+    for (const { uri } of more ? open : open.slice(0, FIRST)) cards.uris.add(uri);
+    return [...cards.uris];
+  });
   /** What is shown outside of the changes, so that nothing is there twice. */
   const above = $derived(
     new Set([
       ...(overview?.open.uris ?? []),
+      ...seenCards,
       ...[...ended, ...(status?.conflicts ?? []), ...(page?.change ? [page] : [])].map(
         ({ uri }) => uri,
       ),
