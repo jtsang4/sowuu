@@ -69,7 +69,7 @@ test("no text for agents names a button, because its label depends on the langua
     fs
       .readdirSync(new URL(dir, root), { recursive: true, encoding: "utf8" })
       .filter((file) => /\.(md|ts)$/.test(file))
-      .map((file) => `${dir}/${file}`),
+      .map((file) => `${dir}/${file.replaceAll("\\", "/")}`),
   );
   expect(files).toContain("questions/skill/scripts/ask.ts");
   for (const file of [...files, "questions/src/agent.ts"]) {

@@ -1,9 +1,12 @@
-import { afterEach, beforeEach, expect, test, vi } from "vite-plus/test";
+import { test as anywhere, afterEach, beforeEach, expect, vi } from "vite-plus/test";
 import type { Context, Json, Resource, ResourceChange, Values } from "@sowuu/sdk";
 import { routine } from "../src/collector.ts";
 import { DAY, MINUTE, QUIET, wordsOf } from "../src/schedule.ts";
 import { FAILURES, REASONS } from "../src/words.ts";
 import zh from "../zh.json" with { type: "json" };
+
+/** Routines do not run on Windows yet, and say so. There is nothing else to test there. */
+const test = anywhere.skipIf(process.platform === "win32");
 
 const start = new Date(2027, 0, 1, 18, 58).getTime();
 const later = (ms: number) => vi.setSystemTime(Date.now() + ms);
@@ -392,7 +395,7 @@ test("what only programs need is one field that nobody has to read", async () =>
   });
 });
 
-test("on Windows, the source says at once that it cannot do it", async () => {
+anywhere("on Windows, the source says at once that it cannot do it", async () => {
   vi.spyOn(process, "platform", "get").mockReturnValue("win32");
   const { device, changes } = example();
   await expect(device()(evening).poll()).rejects.toThrow(REASONS.windows);

@@ -96,7 +96,7 @@ test("a list keeps its order while the extension of its type cannot start", asyn
   // What was there before the extension gets its order too.
   await install(first, publish(dir, plans));
   await eventually(() => expect(first.dates().some(({ id }) => id === "concert")).toBe(true));
-  expect(listFile(first, "concert")[0]).toContain("Next");
+  await eventually(() => expect(listFile(first, "concert")[0]).toContain("Next"));
   const before = listFile(first, "concert");
   await first.stop();
 

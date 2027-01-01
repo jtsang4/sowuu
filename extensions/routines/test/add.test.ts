@@ -1,13 +1,16 @@
 import { mkdirSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterEach, expect, test, vi } from "vite-plus/test";
+import { test as anywhere, afterEach, expect, vi } from "vite-plus/test";
 import type { Context, Resource } from "@sowuu/sdk";
 import add from "../skill/scripts/add.ts";
 import { ACCESS } from "../src/agent.ts";
 import { routine } from "../src/collector.ts";
 import { wordsOf } from "../src/schedule.ts";
 import * as cli from "../src/sowuu.ts";
+
+/** Routines do not run on Windows yet, and say so. There is nothing else to test there. */
+const test = anywhere.skipIf(process.platform === "win32");
 
 afterEach(() => {
   vi.restoreAllMocks();
@@ -176,7 +179,7 @@ test("a routine that may ask says when nobody would go on from the answer", asyn
   }
 });
 
-test("on Windows, setup says so before it creates anything", async () => {
+anywhere("on Windows, setup says so before it creates anything", async () => {
   vi.spyOn(process, "platform", "get").mockReturnValue("win32");
   const { run, write, sowuu } = example();
   await expect(run({ text: "Look after it.", at: "19:00" })).rejects.toThrow("Windows");

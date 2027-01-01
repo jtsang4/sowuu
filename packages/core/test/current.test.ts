@@ -263,7 +263,9 @@ test("every device hears with what a source could go on, and approving it there 
   await eventually(() => expect(core.status().needs).toEqual([]));
   expect(stateOf(core, id).offer).toBeUndefined();
   await eventually(() => expect(server.status().needs).toEqual([]));
-  expect(core.read({ uri: "sowuu://personal/mail/a" })?.body).toContain("41 kg");
+  await eventually(() =>
+    expect(core.read({ uri: "sowuu://personal/mail/a" })?.body).toContain("41 kg"),
+  );
 });
 
 test("invalid, empty or per-device offers are ignored without hiding the message on other devices", async () => {
