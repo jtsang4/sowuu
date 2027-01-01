@@ -662,12 +662,12 @@ export default {
   "Supported agents you install later will also get this page.":
     "以后安装的受支持 Agent 也会读到这一页。",
   "Preview the instructions": "预览指令全文",
-  "Review changes to your page": "请确认页面改动",
-  "Your page changed": "页面有改动",
-  "Your agents will use the changes to “{title}” only after you approve them.":
-    "你确认后，Agent 才会使用“{title}”的改动。",
-  "Your agents will read the updated “{title}” in their next session.":
-    "下次会话开始时，Agent 会读到更新后的“{title}”。",
+  "Review changes to “{title}”": "请确认“{title}”的改动",
+  "“{title}” changed": "“{title}”有改动",
+  "Your agents will use these changes only after you approve them.":
+    "你确认后，Agent 才会使用这些改动。",
+  "Your agents will read the updated page in their next session.":
+    "下次会话开始时，Agent 会读到更新后的内容。",
   "Approve changes": "确认改动",
   "Approve…": "查看并确认",
   Approve: "确认",

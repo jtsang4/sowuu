@@ -34,15 +34,15 @@
     class={["min-w-0", waiting ? "rounded-xl bg-raised px-5 pt-4 pb-4.5 shadow-raised" : "mt-5"]}
   >
     <Section
-      title={waiting ? t("Review changes to your page") : t("Your page changed")}
+      title={
+        waiting
+          ? t("Review changes to “{title}”", { title: page.title })
+          : t("“{title}” changed", { title: page.title })
+      }
       hint={
         waiting
-          ? t("Your agents will use the changes to “{title}” only after you approve them.", {
-              title: page.title,
-            })
-          : t("Your agents will read the updated “{title}” in their next session.", {
-              title: page.title,
-            })
+          ? t("Your agents will use these changes only after you approve them.")
+          : t("Your agents will read the updated page in their next session.")
       }
     >
       {#snippet action()}

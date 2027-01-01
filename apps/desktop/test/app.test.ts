@@ -761,17 +761,17 @@ test("lets the agents here know a page, and shows what changes in it until it wa
 
   demo.write("MacBook", "personal/note/me/index.md", "# About me\n\nI keep goats.\n");
   await sidebar("Overview").click();
-  await page.getByText("Your page changed").waitFor();
+  await page.getByText("“About me” changed").waitFor();
   await page.getByText("I keep goats.").waitFor();
   expect(known()).toContain("I keep goats.");
   await button("Undo").click();
-  await page.getByText("Your page changed").waitFor({ state: "detached" });
+  await page.getByText("“About me” changed").waitFor({ state: "detached" });
   await eventually(() => expect(known()).toContain("I keep bees."));
   const list = Array.from({ length: 300 }, (_, i) => `- 第 ${i + 1} 条：请用中文回复。`).join("\n");
   demo.write("MacBook", "personal/note/me/index.md", `# About me\n\nI keep sheep.\n${list}\n`);
   await page.getByText("第 300 条：请用中文回复。").waitFor();
   await button("Seen").click();
-  await page.getByText("Your page changed").waitFor({ state: "detached" });
+  await page.getByText("“About me” changed").waitFor({ state: "detached" });
   expect(known()).toContain("I keep sheep.");
 
   await sidebar("Settings").click();
