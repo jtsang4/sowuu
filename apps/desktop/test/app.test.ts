@@ -57,7 +57,13 @@ test("sets up this device and writes notes as files", async () => {
     .getByRole("dialog")
     .getByText(`${demo.root("MacBook")}/personal/note`)
     .waitFor();
+  // Whoever follows the first step still needs to read the second one, although the page is not empty any more.
+  await page.getByText("Nothing here yet").waitFor();
+  demo.write("MacBook", "personal/note/Moved/index.md", "# Moved here\n");
+  await demo.cli("MacBook", "scan");
+  await page.locator("main").getByText("Moved here").waitFor();
   await page.getByRole("dialog").getByRole("button", { name: "Close" }).click();
+  await demo.cli("MacBook", "rm", "note/Moved");
 
   await sidebar("Everything").click();
   await button("New Note").click();

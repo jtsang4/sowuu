@@ -2,6 +2,7 @@
   import { Button, count, Glyph, Row, Rows, Section, t } from "@sowuu/ui";
   import Authored from "./Authored.svelte";
   import AutomaticRuns from "./AutomaticRuns.svelte";
+  import BringFolder from "./BringFolder.svelte";
   import Card from "./Card.svelte";
   import { chosen } from "./chosen.svelte.ts";
   import { live } from "./core.svelte.ts";
@@ -26,6 +27,8 @@
   /** So many with everything that they say. The others have a line, until it is their turn. */
   const FIRST = 3;
   let more = $state(false);
+  /** Kept here, because the rows that open it can go when the folder arrives, and its next step is still to do. */
+  let bringing = $state(false);
   const rest = $derived(open.slice(FIRST));
 
   /** Count the whole period, even when only the first few fit on the page. */
@@ -245,9 +248,9 @@
         <Authored items={authored} heading={headline === written ? null : written} />
       {/if}
       {#if empty}
-        <Setup empty />
+        <Setup empty onbring={() => (bringing = true)} />
       {:else}
-        {#if chosen.folder}<Setup empty={false} />{/if}
+        {#if chosen.folder}<Setup empty={false} onbring={() => (bringing = true)} />{/if}
         <Since {news} device={status.device.name} heading={headline === changed ? null : changed}>
           {#if waiting.agents && !waiting.pageChange}
             <KnownChange known={waiting.agents} {moving} />
@@ -258,6 +261,8 @@
     </div>
   {/if}
 </main>
+
+{#if bringing}<BringFolder onclose={() => (bringing = false)} />{/if}
 
 {#snippet missedList()}
   <div class="mt-11">

@@ -4,10 +4,9 @@
   import { Glyph, Row, Rows, t } from "@sowuu/ui";
   import { live } from "./core.svelte.ts";
   import { chosen } from "./chosen.svelte.ts";
-  import BringFolder from "./BringFolder.svelte";
   import { navigation } from "./navigation.svelte.ts";
 
-  const { empty }: { empty: boolean } = $props();
+  const { empty, onbring }: { empty: boolean; onbring: () => void } = $props();
   const subscriptions = live("listSubscriptions");
   const status = live("status");
 
@@ -37,7 +36,6 @@
   const hasFolder = $derived(
     (empty || chosen.folder) && status.data && !status.data.paused && !status.data.policy.mirror,
   );
-  let bringing = $state(false);
 </script>
 
 {#snippet step(
@@ -71,13 +69,9 @@
             title: t("Bring in a folder that you already keep"),
             detail: t("Notes, scans or anything else. Its files stay as they are."),
           },
-          () => (bringing = true),
+          onbring,
         )}
       {/if}
     </Rows>
   </div>
-{/if}
-
-{#if bringing}
-  <BringFolder onclose={() => (bringing = false)} />
 {/if}
