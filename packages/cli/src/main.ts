@@ -1814,7 +1814,11 @@ const describeSubscriptionLines = (s: Subscriptions[number]): string[] => [
   ),
   ...s.collectors.flatMap(({ name, here, stopped, trouble }) => {
     const why = s.enabled ? (stopped ?? trouble ?? (here ? watching(s) : null)) : null;
-    return why ? [`    ${here ? "here" : (name ?? "?")}: ${describeTrouble(why)}`] : [];
+    return why
+      ? `${here ? "here" : (name ?? "?")}: ${describeTrouble(why)}`
+          .split("\n")
+          .map((l) => `    ${l}`)
+      : [];
   }),
 ];
 
@@ -2065,7 +2069,9 @@ After checking the test message, run \`${cli} auto confirm <code>\`.`,
 
   cmd
     .command("pause [id]")
-    .description("Pause everything on all devices, or pause one item by ID")
+    .description(
+      "Pause automatic runs and messages on all devices, or one item (saving and sync continue)",
+    )
     .action(async (id: string | undefined) => {
       if (id) {
         const client = await connect(home);
@@ -2136,7 +2142,9 @@ After checking the test message, run \`${cli} auto confirm <code>\`.`,
 
   cmd
     .command("set <id> [params...]")
-    .description("Change a subscription. `name=` goes back to the default of a parameter")
+    .description(
+      "Change an item (message destinations send a test code to confirm). `name=` resets to default",
+    )
     .option("--every <seconds>")
     .option("--pause")
     .option("--resume")
@@ -2194,7 +2202,7 @@ After checking the test message, run \`${cli} auto confirm <code>\`.`,
 
   cmd
     .command("rm <id>")
-    .description("Remove a source or message destination. What arrived stays unless cleared")
+    .description("Remove an item. What arrived or was written stays unless cleared")
     .option("--clear", "clear its collected items too")
     .option("-y, --yes", "with --clear, do not ask")
     .action(

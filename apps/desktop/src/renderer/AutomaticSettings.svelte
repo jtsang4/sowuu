@@ -413,6 +413,11 @@
       title={t("Messages to you")}
       hint={t("4 hours before unseen deadlines, or at 20:00 overnight.")}
     >
+      {#snippet action()}
+        {#if notifierSources.length > 0}
+          <Button onclick={openAddNotifier}>{t("Add…")}</Button>
+        {/if}
+      {/snippet}
       <Rows>
         <Row
           title={t("On this computer")}
@@ -421,11 +426,7 @@
               ? t("Always on while Sowuu runs, even with the window closed")
               : t("Always on while Sowuu is open")
           }
-        >
-          {#if notifierSources.length > 0}
-            <Button onclick={openAddNotifier}>{t("Add…")}</Button>
-          {/if}
-        </Row>
+        />
         {#each messageItems as item (item.id)}
           {@render itemRow(item)}
         {/each}
