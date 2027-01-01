@@ -187,13 +187,26 @@ test("a text that stands alone looks as it did", async () => {
 test("collected links and pictures cannot act as app controls or reach outside", async () => {
   const dir = join(demo.dir, "post");
   fs.mkdirSync(dir);
-  const sowuu = { title: "Post", api: 1, collector: "collector.ts", owns: ["post"] };
+  const sowuu = {
+    title: "Post",
+    api: 1,
+    collector: "collector.ts",
+    types: "types.ts",
+    owns: ["post"],
+  };
   fs.writeFileSync(
     join(dir, "package.json"),
     JSON.stringify({ name: "post", version: "1.0.0", type: "module", sowuu }),
   );
+  fs.writeFileSync(
+    join(dir, "types.ts"),
+    `import { defineTypes } from "@sowuu/sdk";
+    export default defineTypes(ctx => ctx.type({
+      id: "post", title: "Letter", overview: { stage: ["asked"] },
+    }));`,
+  );
   const body =
-    "[Letter](letter.md) [Send](mailto:desk@example.org) ![Outside](https://example.org/a.png)";
+    "![Seal](badge.svg) [Letter](letter.md) [Send](mailto:desk@example.org) ![Outside](https://example.org/a.png)";
   const files = {
     "letter.md":
       "[![Open](badge.svg)](https://example.org/) [Save](mailto:desk@example.org) [Page](page.html) [[badge.svg]]",
@@ -209,7 +222,7 @@ test("collected links and pictures cannot act as app controls or reach outside",
     export default defineCollector(ctx => ctx.source({
       id: "letters", title: "Letters", writes: "post", interval: 3600, relation: "own",
       async changes() { return { items: [{id: "one", version: "1"}] }; },
-      async fetch() { return ${JSON.stringify({ title: "Envelope", body, files })}; }
+      async fetch() { return ${JSON.stringify({ title: "Envelope", body, files, meta: { stage: "asked" } })}; }
     }));
   `,
   );
@@ -219,9 +232,16 @@ test("collected links and pictures cannot act as app controls or reach outside",
   };
   await demo.cli("laptop", "sub", "run");
   await demo.cli("laptop", "sub", "set", id, "--pause");
+  const controls = 'a[href^="http"], a[href^="mailto"], iframe, object, img';
+  const sidebar = page.getByRole("navigation");
+  await sidebar.getByRole("button", { name: /^Overview/ }).click();
+  const card = page.getByRole("article", { name: "Envelope" });
+  await card.getByRole("link", { name: "Seal" }).waitFor();
+  expect(await card.locator(controls).count()).toBe(0);
+  await sidebar.getByRole("button", { name: /^Everything/ }).click();
   await entry("Envelope").click();
   await link("Letter").waitFor();
-  const outside = () => main().locator('a[href^="http"], a[href^="mailto"], iframe, object, img');
+  const outside = () => main().locator(controls);
   expect(await outside().count()).toBe(0);
   await link("Letter").click();
   await link("Page").waitFor();

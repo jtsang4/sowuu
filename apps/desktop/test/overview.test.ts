@@ -237,7 +237,7 @@ test("offers an action only beside all that it is about", async () => {
 
 test("a question with pictures is answered without scrolling, and only when they are all there", async () => {
   const text =
-    "“Can we lift the lid?”\n\n![Keys](keys.svg)\n\nA small chip.\n\n![Strings](strings.svg)";
+    "“Can we lift the lid?”\n\n![Keys](keys.svg)\n\nA small chip.\n\n![[strings.svg|Strings]]";
   const file = (name: string) => `personal/request/piano/${name}.svg`;
   demo.write("desk", file("keys"), drawing(2400, 1600));
   ask("piano", "Lift the lid?", text, { until: at(1) });
@@ -250,6 +250,7 @@ test("a question with pictures is answered without scrolling, and only when they
   const yes = piano.getByRole("button", { name: "Yes" });
   await yes.waitFor();
   const { height: bottom } = await page.evaluate(() => ({ height: window.innerHeight }));
+  expect(await piano.getByRole("img").count()).toBe(2);
   const answer = (await yes.boundingBox())!;
   for (const name of ["Keys", "Strings"]) {
     const box = (await piano.getByRole("img", { name }).boundingBox())!;
