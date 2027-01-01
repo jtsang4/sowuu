@@ -1384,7 +1384,7 @@ test("somebody with forty old things sees the latest four, and no alarm", async 
   );
   const said = await demo.cli("desk", "status");
   expect(said.match(/^Overdue: /gm)).toHaveLength(5);
-  expect(said).toContain("Overdue: 36 more.");
+  expect(said).toContain("Overdue: 36 older.");
   expect((await demo.cli("desk", "status", "--limit", "40")).match(/^Overdue: /gm)).toHaveLength(
     40,
   );

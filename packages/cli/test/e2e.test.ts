@@ -1533,6 +1533,21 @@ export default defineTypes((ctx) => {
     const bowl = `${device.at("personal/firing/glaze/bowl")}  Bowl  (dry: 2026-02, overdue)`;
     expect(await device.cli("status")).toContain(`Overdue: ${bowl}`);
     expect(await device.cli("ls", "firing/glaze")).toContain(bowl);
+    for (const [id, title, dry] of [
+      ["mug", "Mug", "2026-01"],
+      ["plate", "Plate", "2026-03"],
+      ["dish", "Dish", "2026-04"],
+      ["jar", "Jar", "2026-05"],
+    ]) {
+      device.write(
+        `personal/firing/glaze/${id}/index.md`,
+        `---\ntitle: ${title}\nstage: open\ndry: ${dry}\n---\n`,
+      );
+    }
+    await device.cli("scan");
+    const withOverdue = await device.cli("status");
+    expect(withOverdue).toContain("Overdue: 1 older. See `sowuu status --limit 5`.");
+    expect(withOverdue.indexOf("Jar")).toBeLessThan(withOverdue.indexOf("Bowl"));
     for (let i = 0; i < 10; i++) device.write(`personal/firing/next${i}/index.md`, vase);
     await device.cli("scan");
     expect(await device.cli("status")).toContain("sowuu status --limit 12");

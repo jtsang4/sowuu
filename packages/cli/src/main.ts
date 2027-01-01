@@ -671,7 +671,7 @@ program
         }
         if (overdue && overdue.count > late.length)
           lines.push(
-            `Overdue: ${overdue.count - late.length} more. See \`sowuu status --limit ${overdue.count}\`.`,
+            `Overdue: ${overdue.count - late.length} older. See \`sowuu status --limit ${overdue.count}\`.`,
           );
         for (const { id, title, count, titles } of off ?? [])
           lines.push(
