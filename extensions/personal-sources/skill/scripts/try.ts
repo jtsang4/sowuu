@@ -21,6 +21,11 @@ export default defineScript({
       type: "string",
       description: 'A trusted program and fixed arguments, e.g. ["calendar","list"]',
     },
+    approved: {
+      type: "boolean",
+      description:
+        "The person agreed to run this exact command with their rights or use the key at this address",
+    },
     empty: { type: "boolean", description: "This list may legitimately be empty" },
     reader: { type: "string", description: "File defining function items(text)" },
   },
@@ -34,6 +39,10 @@ export default defineScript({
         `${name} is already connected. Use sample.ts --name ${name} on this device. The input is already saved. To read something else under this name, run forget.ts --name ${name} first.`,
       );
     if (url || file || command || header) {
+      if ((command || header) && !input.approved)
+        throw new Error(
+          "Ask before the first run of a program or use of a key. After the person agrees, pass --approved.",
+        );
       const selected = select({ url, header, file, command });
       if (source && JSON.stringify(source.input) !== JSON.stringify(selected))
         throw new Error("That name already has a different input. Use another name.");

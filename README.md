@@ -175,9 +175,10 @@ sowuu sub add questions/go-on
 
 ## Extensions
 
-For a web address, a file or an existing program, have your agent read `sowuu skills personal-sources`.
-It connects what you named, checks it every hour on this device, and tells you what came in. The conversion sees only
-the input. A program runs with your rights, so your agent asks first. Repair samples stay on the collecting device.
+With `sowuu skills personal-sources` your agent connects a web address, file or program, checks it hourly and
+tells you what came in. The conversion sees only the input. Repair samples stay on the collecting device.
+Programs run with your rights. Sowuu asks the agent to confirm your consent even for a preview.
+It cannot stop an agent from running a program directly.
 
 ```sh
 sowuu sub add agent-sessions/codex          # keep your Codex sessions, on each of your devices

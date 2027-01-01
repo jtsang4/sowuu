@@ -833,7 +833,8 @@ should not have to follow the versions of either.
 Personal sources is an optional extension. The agent connects the exact address or file the person asked to keep
 up to date and says what came in. It asks once before using any other input, running a program with the person's
 full rights, spending money or using a key. Links in collected content and redirects count as other inputs, except
-when a redirect only adds a trailing slash to an address without a key.
+when a redirect only adds a trailing slash to an address without a key. A preview with a program or key requires
+the agent to confirm consent. Sowuu cannot check the conversation or control what the agent runs in a shell.
 Only the device where the input was chosen can read it. A conversion runs in a fresh JavaScript interpreter in
 WebAssembly with text and inert data only. Neither a file edit nor a synced parameter can supply a program or address, so a
 program and its files must be outside the context directory. What is at a chosen path can still be replaced there,

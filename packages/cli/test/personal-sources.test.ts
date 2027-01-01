@@ -29,6 +29,25 @@ afterAll(async () => {
   fs.rmSync(dir, { recursive: true, force: true, maxRetries: 10 });
 });
 
+test("even a preview needs permission to run a program or use a key", async () => {
+  const marker = join(dir, "started");
+  const command = JSON.stringify([
+    process.execPath,
+    "-e",
+    "require('node:fs').writeFileSync(process.argv[1], 'ran'); console.log('Oak,35')",
+    marker,
+  ]);
+  const preview = (...args: string[]) => script("try", "--command", command, ...args);
+  await expect(preview()).rejects.toThrow("--approved");
+  expect(fs.existsSync(marker)).toBe(false);
+  await expect(script("try", "--url", "https://club.example", "--header", "X-Key")).rejects.toThrow(
+    "--approved",
+  );
+  expect(await preview("--approved")).toContain("Oak,35");
+  expect(fs.existsSync(marker)).toBe(true);
+  await script("forget");
+});
+
 test("a named file needs no further yes, the preview is pinned, and a normal subscription keeps the last good entries", async () => {
   const file = join(dir, "pond.csv");
   const reader = join(dir, "pond.js");
