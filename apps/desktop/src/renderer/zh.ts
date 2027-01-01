@@ -319,6 +319,7 @@ export default {
     "如果只是离开这个页面，你的文字会保留到你回来。",
   Discard: "放弃",
   "{device} changed this at the same time": "{device} 同时修改了这份内容",
+  "{device} changed {file} at the same time": "{device} 同时修改了 {file}",
   "Both versions were kept. Choose one, or merge the files yourself and delete the copy.":
     "两个版本都已保留。选择其中一个，或自行合并文件后删除副本。",
   "This device couldn’t show the copy. You can resolve it on another device.":
@@ -493,6 +494,8 @@ export default {
   "What should agents read first? (optional)": "Agent 应该先读什么？（可选）",
   "Read RULES.md first.": "请先读 RULES.md。",
   "Two versions": "有两个版本",
+  "Two versions · {files}": "有两个版本 · {files}",
+  "{files} and {n} more": "{files} 等另外 {n} 个文件",
   Compare: "比较",
   "Recent events": "最近事件",
   Dismiss: "忽略",

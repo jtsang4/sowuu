@@ -1,5 +1,5 @@
 import type { ListedSubscription } from "@sowuu/core/core";
-import { visibleName } from "@sowuu/core/names";
+import { INDEX, pathOf, visibleName } from "@sowuu/core/names";
 import type { Client } from "@sowuu/core/ipc";
 import { inactive, PROBLEMS, refusalsByReason, TROUBLES } from "@sowuu/core/messages";
 import type { Trouble } from "@sowuu/core/reports";
@@ -88,13 +88,32 @@ export function troublesOf({
         }),
       };
     }),
-    ...conflicts.map(({ uri, type, title }) => ({
-      id: uri,
-      type,
-      title,
-      detail: t("Two versions"),
-      action: { label: t("Compare"), run: () => navigation.open(uri) },
-    })),
+    ...conflicts.map(({ uri, type, title, files }) => {
+      const list = Array.isArray(files) ? files : [];
+      const isOneFile = list.length === 1 && list[0] !== INDEX;
+      const detail =
+        list.length > 1
+          ? t("Two versions · {files}", {
+              files:
+                list.length <= 3
+                  ? list.join(", ")
+                  : t("{files} and {n} more", {
+                      files: list.slice(0, 2).join(", "),
+                      n: count(list.length - 2),
+                    }),
+            })
+          : t("Two versions");
+      return {
+        id: uri,
+        type,
+        title: isOneFile ? `${title} · ${list[0]}` : title,
+        detail,
+        action: {
+          label: t("Compare"),
+          run: () => navigation.open(isOneFile ? `${pathOf(uri)}/${list[0]}` : uri),
+        },
+      };
+    }),
     ...[...refusalsByReason(spaces)].map(([message, n]) => ({
       id: message,
       title:

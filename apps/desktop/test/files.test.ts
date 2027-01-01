@@ -159,9 +159,27 @@ test("a file in conflict shows both versions, and a deleted one comes back", asy
   demo.write("studio", `${folder.dir}/${folder.gate}`, folder.before.replace("142", "150"));
   await demo.cli("studio", "history", MILL_URI);
   await demo.cli("studio", "sync");
-  await main().getByText("studio changed this at the same time").waitFor({ timeout: 20_000 });
+  await main()
+    .getByText(`studio changed ${folder.gate} at the same time`)
+    .waitFor({ timeout: 20_000 });
   await button("Keep the current version").waitFor();
-  await link("The mill by the brook").click();
+  expect(await demo.cli("laptop", "status")).toContain(
+    `The mill by the brook / ${folder.gate}  (two versions)`,
+  );
+  // Overview also names the conflicted file and Compare opens it directly.
+  await page
+    .getByRole("navigation")
+    .getByRole("button", { name: /^Overview/ })
+    .click();
+  await page.getByText(`The mill by the brook · ${folder.gate}`).waitFor();
+  await button("Compare").click();
+  await main().getByText(`studio changed ${folder.gate} at the same time`).waitFor();
+  await page
+    .getByRole("navigation")
+    .getByRole("button", { name: /^Everything/ })
+    .click();
+  await entry("The mill by the brook").click();
+  await main().getByText(`studio changed ${folder.gate} at the same time`).waitFor();
   await openVersions();
   await version(0).getByText("Merged from two devices").waitFor();
   // It changed nothing itself, so the one that did is shown.
@@ -169,7 +187,11 @@ test("a file in conflict shows both versions, and a deleted one comes back", asy
   await page.keyboard.press("Escape");
   await link("race").click();
   await title("18 Race").waitFor();
-  expect(await main().getByText("changed this at the same time").count()).toBe(0);
+  expect(
+    await main()
+      .getByText(/changed .* at the same time/)
+      .count(),
+  ).toBe(0);
 
   fs.rmSync(join(demo.root("laptop"), folder.dir, folder.race));
   await main()

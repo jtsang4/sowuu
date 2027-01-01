@@ -10,10 +10,11 @@
     revision: string;
     conflict: string;
     file: string;
+    showFile?: boolean;
     titles: [current: string, other: string];
     action?: Snippet<[side: number]>;
   }
-  const { uri, revision, conflict, file, titles, action }: Props = $props();
+  const { uri, revision, conflict, file, showFile = false, titles, action }: Props = $props();
   const current = live("readRevision", () => ({ uri, revision, file }));
   const other = live("readConflict", () => ({ uri, conflict, file }));
   const readable = $derived(
@@ -26,6 +27,9 @@
 </script>
 
 {#if readable}
+  {#if showFile}
+    <p class="mt-3 font-mono text-small text-muted wrap-anywhere">{file}</p>
+  {/if}
   <SideBySide
     sides={[
       { title: titles[0], text: current.data ?? "" },

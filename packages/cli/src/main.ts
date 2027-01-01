@@ -19,7 +19,7 @@ import type { InstallPlan } from "@sowuu/core/extensions/manager";
 import type { Client } from "@sowuu/core/ipc";
 import { createClient } from "@sowuu/core/ipc";
 import type { Reader } from "@sowuu/core/reader";
-import { isAddressPath, isWithin, pathOf, URI_PREFIX, visibleName } from "@sowuu/core/names";
+import { INDEX, isAddressPath, isWithin, pathOf, URI_PREFIX, visibleName } from "@sowuu/core/names";
 import {
   GONE,
   inactive,
@@ -831,8 +831,15 @@ program
           for (const need of s.retrying ?? []) lines.push(`${retry}: ${describeSubject(need)}`);
           for (const need of s.unseen ?? []) lines.push(describeSubject(need));
           if (known) lines.push(...troublesOf(known, place));
-          for (const r of s.conflicts)
-            lines.push(`Waiting: ${shown(r.dir)}  ${r.title}  (two versions)`);
+          for (const r of s.conflicts) {
+            const files = r.files ?? [];
+            const isOneFile = files.length === 1 && files[0] !== INDEX;
+            const at = isOneFile ? `${r.dir}/${files[0]}` : r.dir;
+            const title = isOneFile ? `${r.title} / ${files[0]}` : r.title;
+            const detail =
+              files.length > 1 ? `(${files.join(", ")}, two versions)` : "(two versions)";
+            lines.push(`Waiting: ${shown(at)}  ${title}  ${detail}`);
+          }
           for (const p of s.problems) {
             lines.push(`Waiting: ${visibleName(p.path)}: ${p.message}`);
             if (p.message === PROBLEMS.noIndex && !s.paused && !s.policy.mirror)

@@ -157,8 +157,27 @@ test("a request with two versions waits for comparison before it asks for an ans
     path,
     id: "otherside",
   });
-  expect(core.status().conflicts.map(({ uri }) => uri)).toEqual([`sowuu://${path}`]);
+  expect(core.status().conflicts.map(({ uri, files }) => ({ uri, files }))).toEqual([
+    { uri: `sowuu://${path}`, files: ["index.md"] },
+  ]);
   expect(ids((await core.overview()).open)).toEqual(["other"]);
+
+  // A conflict inside a multi-file folder names the conflicted file, not only the folder.
+  core.write({
+    uri: "sowuu://personal/archive/choir",
+    files: { "index.md": "# Choir\n", "piano.md": "Tuesday\n" },
+  });
+  const choir = core.store.head("personal/archive/choir")!;
+  const otherPiano = core.store.blobs.putFile("piano.md", Buffer.from("Wednesday\n"));
+  core.store.integrate({
+    ...choir,
+    id: "otherpiano",
+    device: "shed",
+    files: choir.files.map((f) => (f.path === "piano.md" ? otherPiano : f)),
+  });
+  expect(core.status().conflicts).toContainEqual(
+    expect.objectContaining({ uri: "sowuu://personal/archive/choir", files: ["piano.md"] }),
+  );
 });
 
 test("names all that waits, also what the page does not show yet", async () => {

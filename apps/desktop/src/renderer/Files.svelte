@@ -43,6 +43,7 @@
     const shown = new Set(notes);
     return files.filter((f) => !shown.has(f));
   });
+  const conflicted = $derived(new Set(resource.conflicts.flatMap((c) => c.files)));
 
   const FOUND = 30;
   const MORE = 200;
@@ -162,6 +163,9 @@
                 </span>
               {/if}
             </span>
+            {#if conflicted.has(item.path) && !item.conflict}
+              <span class="shrink-0 text-small font-medium text-warn">{t("Two versions")}</span>
+            {/if}
             {#if item.size !== undefined}
               <span class="data shrink-0 text-faint">{fileSize(item.size)}</span>
             {/if}

@@ -539,9 +539,15 @@ export class Store {
     );
   }
 
-  conflicted(): ResourceSummary[] {
+  conflicted(): (ResourceSummary & { files: string[] })[] {
     const sql = "SELECT * FROM resources WHERE deleted = 0 AND conflicts > 0 ORDER BY path";
-    return this.db.all<ResourceRow>(sql).map((row) => this.#summary(row));
+    return this.db.all<ResourceRow>(sql).map((row) => {
+      const head = this.revision(row.head);
+      const files = [
+        ...new Set((head?.conflicts ?? []).flatMap((c) => c.files.map((f) => f.path))),
+      ].sort();
+      return { ...this.#summary(row), files };
+    });
   }
 
   /** `fileLimit`: how many files of each resource, and 0 for all. In a single resource, `limit` counts its files. */
