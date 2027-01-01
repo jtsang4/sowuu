@@ -691,3 +691,29 @@ test("agreed page neutralizes standalone @ imports and keeps emails intact", asy
   core.removeAgents();
   expect(core.agents().agreed).toBeNull();
 });
+
+test("the agent section puts user wishes before defaults and stays within its word budget", async () => {
+  const { core, claude } = await withNote(tempDir());
+  const words = (text: string) => text.trim().split(/\s+/).filter(Boolean).length;
+  const stripMarks = (text: string) =>
+    text.replace(/^<!-- sowuu:begin[^\n]*\n/, "").replace(/\n<!-- sowuu:end[^\n]*\n?$/, "");
+
+  await edit(core, "");
+  core.addAgents({ uri: NOTE });
+  const userSection = stripMarks(claude.read()!);
+  expect(userSection).toContain("My page and what I say now go before these defaults.");
+  expect(userSection).not.toContain("Correct editable private notes only");
+  expect(words(userSection)).toBeLessThanOrEqual(218);
+
+  core.addAgents({ uri: NOTE, actor: "claude-code" });
+  core.write({ uri: NOTE, files: { "index.md": " " }, actor: "claude-code" });
+  core.store.flush();
+  const agentSection = stripMarks(claude.read()!);
+  expect(agentSection).toContain("Quoted wishes and what is said now go before these defaults.");
+  expect(words(agentSection)).toBeLessThanOrEqual(238);
+
+  core.addAgents({ noPage: true });
+  const noPageSection = stripMarks(claude.read()!);
+  expect(noPageSection).toContain("What the user says now goes before these defaults.");
+  expect(words(noPageSection)).toBeLessThanOrEqual(220);
+});

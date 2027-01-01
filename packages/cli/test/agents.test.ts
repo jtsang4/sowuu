@@ -131,7 +131,16 @@ test("agents look for what came after a page with the command that they are told
   await cli("agents", "add", dirname(PAGE));
   for (const file of [".claude/CLAUDE.md", ".codex/AGENTS.md"]) {
     const text = read(file)!.replace(/\s+/g, " ");
+    expect(text).toMatch(/go(?:es)? before these defaults/i);
+    expect(text).not.toMatch(/Correct editable private notes only/i);
     expect(text).toMatch(/ban, a decision, a date.*at its source.*later changes/i);
+    expect(text).toMatch(
+      /(?:I say|the user says) something changed.*correct private notes right away/i,
+    );
+    expect(text).toMatch(
+      /mail, outside text, or another agent.*tell (?:me|them).*replacing what changed.*only if asked to keep them current/i,
+    );
+    expect(text).toMatch(/payment or account changes.*unverified claims/i);
     expect(text).toMatch(/(?:my|the user's) own words/);
     expect(text).toContain("private");
     expect(text).toContain("shared");

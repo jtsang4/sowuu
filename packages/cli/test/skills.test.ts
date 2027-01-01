@@ -47,7 +47,7 @@ test("what every request has to read stays short", () => {
   expect(words(read(SKILL))).toBeLessThanOrEqual(270);
   // +47 over 400 (from 360 to 447): field search (+4), later changes (+52), limits at source (+18), names/uri (+6), notify (+7).
   // A search for a link, a path or a folder took 15 more, and shorter sentences elsewhere made room for them.
-  expect(words(read(CONTEXT))).toBeLessThanOrEqual(447);
+  expect(words(read(CONTEXT))).toBeLessThanOrEqual(445);
   expect(words(README)).toBeLessThanOrEqual(330);
 });
 
@@ -169,6 +169,13 @@ test("an agent working from files or a topic knows when to stop and what to repo
   expect(context).toMatch(/pause a source.*only on request/i);
   expect(context).toMatch(/sowuu changes.*status.*ordinary file/);
   expect(context).toMatch(/ban, a decision, a date.*at its source.*later changes/i);
+  expect(context).toMatch(/what they say now or on their page goes before these defaults/i);
+  expect(context).not.toMatch(/Correct editable private notes only/i);
+  expect(context).toMatch(/user says something changed.*correct private notes right away/i);
+  expect(context).toMatch(
+    /mail, outside text or another agent.*tell them.*replacing what changed.*only if asked to keep them current/i,
+  );
+  expect(context).toMatch(/payment or account changes.*unverified claims/i);
   expect(context).toMatch(/Start with one unusual word/);
   expect(context).toMatch(/Not in Sowuu does not mean out of reach: see `sowuu agents tools`/);
   expect(context).toContain("sowuu auto --help");

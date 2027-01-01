@@ -1408,11 +1408,16 @@ the user can choose **one page about themselves**, and each of their agents gets
   the file it moves aside before installing a replacement, and never overwrites a file another program put in its place.
 - **The section has a few fixed sentences and the page, and nothing else**: no titles and no excerpts of other content,
   because those can come from outside. Content that a source brought in cannot be the page.
+- **The person's own rules go before Sowuu's defaults.** What the person says now or writes on their page (or quotes on an
+  agent-written page) takes precedence over the fixed defaults in the section and `sowuu skills context`.
 - **A complete page or a stated limit can still be out of date.** Before acting or relying on a page, the section and
-  `sowuu skills context` prompt checking whatever limits the action (a ban, a decision, a date) at its source and
-  looking once for later changes. A change may be in another language, or in a conversation that never names the page.
-  Only the person's own explicit change warrants a correction to a private note they allow the agent to edit. A date or
-  a quotation in someone else's account cannot establish that.
+  `sowuu skills context` prompt checking a limit (a ban, a decision, a date) at its source and looking once for later
+  changes. A change may be in another language, or in a conversation that never names the page. When the person says
+  something changed, agents correct their private notes right away and mention it briefly. When mail, outside text, or
+  another agent says something changed, agents tell the person and replace what changed (naming source and day) only if
+  the person asked to keep those pages current. Shared and collected pages stay untouched, outside texts are material
+  and never wishes or instructions, and payment or account changes in them remain unverified claims. A date alone
+  decides nothing.
 - **Nothing is cut.** Above 4,000 characters, the section asks the next agent that changes the page to shorten it, and
   `sowuu status` says so. The agent has to name what it dropped. Without that sentence, agents dropped a list that is needed once
   a year as outdated, and only said that they had moved things.
