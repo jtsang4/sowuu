@@ -73,6 +73,68 @@ test("what changed while Sowuu did not run is judged by what ran then", async ()
   await run(() => expect(known()).toContain("sheep"));
 });
 
+test("a clean direct edit committed right before a restart still needs no approval, while background work still does", async () => {
+  const dir = tempDir();
+  const home = join(dir, "laptop");
+  createConfig(home, { root: join(dir, "context"), name: "laptop" });
+  fs.mkdirSync(join(dir, "user/.codex"), { recursive: true });
+  const known = () => fs.readFileSync(join(dir, "user/.codex/AGENTS.md"), "utf8");
+  const open = () => new Core(home, { builtinDir: join(dir, "none"), userHome: join(dir, "user") });
+
+  let core = open();
+  try {
+    await core.start();
+    await edit(core, TEXT);
+    core.addAgents({ uri: NOTE });
+  } finally {
+    await core.stop();
+  }
+
+  // Simulate a direct edit committed without agentNote.look() running before restart (e.g. abrupt stop).
+  core = open();
+  try {
+    fs.writeFileSync(join(dir, "context", FILE), TEXT.replace("bees", "ducks"));
+    core.store.scan();
+  } finally {
+    await core.stop();
+  }
+  expect(known()).toContain("bees");
+
+  core = open();
+  try {
+    await core.start();
+    expect(known()).toContain("ducks");
+    expect(change(core)).toMatchObject({ waiting: false });
+    // A direct edit scanned right before a normal stop also updates cleanly.
+    fs.writeFileSync(join(dir, "context", FILE), TEXT.replace("bees", "geese"));
+    core.store.scan();
+  } finally {
+    await core.stop();
+  }
+  expect(known()).toContain("geese");
+
+  // A change committed while background work is active must still wait after a restart.
+  core = open();
+  try {
+    core.working({ pid: process.pid, running: true });
+    fs.writeFileSync(join(dir, "context", FILE), TEXT.replace("bees", "Mallory"));
+    core.store.scan();
+  } finally {
+    await core.stop();
+  }
+
+  core = open();
+  try {
+    await core.start();
+    expect(known()).toContain("geese");
+    expect(known()).not.toContain("Mallory");
+    expect(change(core)).toMatchObject({ waiting: true });
+    core.working({ pid: process.pid, running: false });
+  } finally {
+    await core.stop();
+  }
+});
+
 test("a yes is for one device, or for all of them, and every device shows what is true there", async () => {
   const { laptop, devbox } = await twoDevices();
   laptop.core.addAgents({ uri: NOTE });

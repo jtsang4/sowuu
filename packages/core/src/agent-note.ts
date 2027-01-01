@@ -59,6 +59,7 @@ const FILES = "agents.files";
 const MOVED = "agents.moved";
 const CHANGED = "The page has changed again. Look at it first";
 const WORKING = "agents.working";
+const LOCAL = "agents.local";
 
 /**
  * The one page about the user that each of their agents gets at the start of every session, as a part of its
@@ -75,7 +76,7 @@ export class AgentNote {
   report: NoteReport = { revision: null, agents: {} };
   #timer: NodeJS.Timeout | undefined;
   #path: string | undefined;
-  readonly #local = new Set<string>();
+  readonly #local: Set<string>;
 
   constructor(store: Store, onChange: () => void, home = homedir()) {
     this.#store = store;
@@ -85,11 +86,13 @@ export class AgentNote {
     this.#note = new Settings(store, "agents", noteSchema);
     this.#consent = new Settings(store, "agents-on", consentSchema);
     this.#path = this.#row?.note;
+    this.#local = new Set<string>(store.db.kv<string[]>(LOCAL) ?? []);
     store.events.on("commit", ({ path, kind, id }, restoredFrom) => {
       if (path !== this.#path || kind !== "authored" || this.#working().length) return;
       if (restoredFrom && !this.#row?.before.includes(restoredFrom)) return;
       this.#local.add(id);
       if (this.#local.size > REMEMBERED) this.#local.delete(this.#local.values().next().value!);
+      store.db.setKv(LOCAL, [...this.#local]);
     });
   }
 

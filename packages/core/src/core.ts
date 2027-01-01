@@ -616,12 +616,13 @@ export class Core {
     clearInterval(this.#maintenance);
     clearInterval(this.#telling);
     this.#reports.stop();
-    this.#agentNote.stop();
     await this.subscriptions.stop();
     const processing = this.processors.stop();
     await this.extensions.stop();
     await processing;
     await watching;
+    this.#agentNote.look();
+    this.#agentNote.stop();
     await Promise.all([...this.#spaces.values()].map((runner) => runner.stop()));
     this.#recordNow();
     this.store.close();

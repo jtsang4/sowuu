@@ -1303,7 +1303,8 @@ an instruction in every session.
 - **Only an agreed copy of the page goes into the instructions.** It syncs as a system resource, together with the
   path the user chose. Links stay links. Sowuu renders a file import such as `@other.md` with a full-width `＠` so
   Claude Code cannot load a different text later.
-- **The device that made an edit decides.** It records local edits before changes are grouped together. Only edits of
+- **The device that made an edit decides.** It records local edits in its local store before changes are grouped together,
+  so a restart before the change is processed does not mistake them for unattended work. Only edits of
   authored pages count, and both sides of a merge must be agreed. A name such as `desktop` proves nothing about a
   change. If the device runs an older Sowuu or the history cannot confirm a restored version, the change waits.
 - **Source checks, processors and background scripts** can write files directly. Sowuu checks the page when work
