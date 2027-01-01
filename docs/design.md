@@ -293,7 +293,8 @@ another day, so a question also keeps what that one needs (`next.md`).
   `until`. Only the button "Do it" and `agree.ts` give it, and no sentence does, because whether "yes, but …" agrees would be a guess.
 - **The step is fixed before the person sees it.** What they agree to is copied with a code of everything that was shown. The
   click brings the version that was on the screen. A script runs only in the version, and with the content, that the step names.
-- **Each step happens at most once.** The server decides who begins, and nothing begins without it. After a crash, nobody knows whether a
+- **Each step happens at most once.** For a synced question the server decides who begins, even after a device
+  disconnects. Only a local question that has never synced can begin alone. After a crash, nobody knows whether a
   mail has left. So the step is not repeated, and the person decides. The price is a step that sometimes has to be agreed to twice.
 - **A text cannot agree.** An agent that reads a manipulated mail could edit the file of a question. An edit has no actor in the
   history, and the newest version has to have one. This prevents accidents and simple manipulation. A program with all rights of the
@@ -540,7 +541,8 @@ with ordinary tools.
 
 An action computes its change from the newest version, and the change is saved only if that is still the newest.
 Otherwise the action runs again, and can refuse. An exclusive one starts from what the server has, and the server decides
-which device was first. Without a connection it still works, but the result is marked as tentative. A button in
+which device was first. Without a connection it still works, but the result is marked as tentative. This also holds for
+a resource that has synced before, even if the device has since left the space. A button in
 the app and a script in a terminal go the same way, so none of them can win against the other by accident.
 
 A device that only receives changes refuses an exclusive action, since nobody else would hear of it. Other edits to

@@ -124,3 +124,15 @@ test('done after "wait": both offline, and the agreement arrives last', async ()
     expect(files.some((f) => f.path.startsWith("answers/"))).toBe(true);
   });
 });
+
+test("disconnecting keeps a synced agreement from running on two devices", async () => {
+  const other = await place.device("other");
+  await addMail(other, place);
+  const path = await askToSend(laptop);
+  await agree(laptop, path);
+  await arrives(other, path, "agreed");
+  await other.cli("disconnect");
+  await goOn(laptop, path);
+  await expect(goOn(other, path)).rejects.toMatchObject({ code: 75 });
+  expect(sent(place)).toEqual([mail]);
+});

@@ -567,7 +567,12 @@ export class Core {
 
   async #first(path: string, write: () => string | null | undefined, isOffline: boolean) {
     const runner = this.#runnerFor(path);
-    if (!runner) return write() === undefined ? "outdated" : "saved";
+    if (!runner) {
+      // Disconnecting leaves the other devices with their own copies of previously synced resources.
+      const row = this.store.row(path);
+      if (write() === undefined) return "outdated";
+      return row?.server || row?.inflight ? "tentative" : "saved";
+    }
     return runner.exclusively(async () => {
       const revision = write();
       if (revision === undefined) return "outdated";
