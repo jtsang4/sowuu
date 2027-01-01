@@ -1019,7 +1019,8 @@ What waits can be of no use before the person looks again. So Sowuu tells them, 
 service. It decides when something is said and what, or every extension would repeat the part that can flood people.
 
 - **The computer comes first.** Ten minutes after the reminder is due or the computer shows it, whichever is later, the
-  chosen devices take ten-minute turns. The turns repeat until the message is sent, seen or no longer needed.
+  chosen devices take ten-minute turns. While sending, a device holds back its own desktop reminder.
+  The turns repeat until the message is sent, seen or no longer needed.
   A device connected to a space must sync successfully before sending outside it. A pause, a mute, seeing the item
   or changing it cancels a pending send. A service may already have accepted it. If the sender crashes before
   recording that, or clocks or reports disagree, two messages can arrive.

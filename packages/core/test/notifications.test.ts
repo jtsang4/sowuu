@@ -86,7 +86,8 @@ const version = (core: Core, uri: string) => core.store.read(uri)!.revision;
 const said = (core: Core) => core.notifyHere({ inUse: true }).show?.title ?? null;
 
 test("the computer says it once, four hours before the end, to somebody who is there", async () => {
-  const core = await workshop();
+  const dir = tempDir();
+  const core = await workshop(dir);
   const kiln = ask(core, "repair/kiln", 9, "# kiln\nThe door does not close.");
   ask(core, "repair/shelf", null);
   expect(said(core)).toBe(null);
@@ -122,6 +123,9 @@ test("the computer says it once, four hours before the end, to somebody who is t
   });
   later(MINUTE);
   expect(core.notifyHere({ inUse: true }).show?.text).toBe("明天 01:00 截止");
+  const { first } = await add(core, dir);
+  expect(first.title).toContain("测试消息");
+  expect(first.text).toContain("今天 18:00 截止");
 });
 
 test("nobody hears of what they have seen, or what has ended", async () => {
@@ -580,7 +584,7 @@ test("after days asleep a sender skips expired items and sends only the confirme
   ]);
 });
 
-test("a desktop reminder during a pending send gives the person ten minutes to look", async () => {
+test("a pending phone message and the desktop cannot both claim the same reminder", async () => {
   const dir = tempDir();
   const core = await workshop(dir);
   await add(core, dir);
@@ -589,9 +593,10 @@ test("a desktop reminder during a pending send gives the person ten minutes to l
   fs.writeFileSync(join(dir, "hold"), "");
   const sending = core.tell();
   await eventually(() => expect(fs.existsSync(join(dir, "started"))).toBe(true));
-  expect(said(core)).toBe("door");
+  expect(said(core)).toBeNull();
   await sending;
-  expect(sent(dir)).toEqual([]);
+  expect(titles(dir)).toEqual(["door"]);
+  expect(said(core)).toBeNull();
   fs.rmSync(join(dir, "hold"));
   later(10 * MINUTE);
   await core.tell();

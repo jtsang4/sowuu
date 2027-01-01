@@ -841,7 +841,10 @@ export class Core {
   /** Only the versions that were on screen can be seen, dismissed or refused. */
   notifyHere({ inUse }: { inUse: boolean }) {
     const pending = this.#notifications.pending();
-    const due = inUse && this.#mayNotify() ? this.#notifications.due(COMPUTER, pending) : [];
+    const due =
+      inUse && !this.#sending && this.#mayNotify()
+        ? this.#notifications.due(COMPUTER, pending)
+        : [];
     const show = due.length
       ? {
           ...this.#notifications.compose(due, this.#language, "all"),
