@@ -63,7 +63,17 @@ export class State {
         id TEXT NOT NULL, path TEXT NOT NULL, text TEXT NOT NULL, PRIMARY KEY (id, path)
       ) STRICT;
       CREATE TABLE IF NOT EXISTS allowed (program TEXT PRIMARY KEY, path TEXT NOT NULL) STRICT;
+      CREATE TABLE IF NOT EXISTS kv (key TEXT PRIMARY KEY, value TEXT NOT NULL) STRICT;
     `);
+  }
+
+  get(key: string): string | undefined {
+    const row = this.#db.prepare("SELECT value FROM kv WHERE key = ?").get(key);
+    return row?.value as string | undefined;
+  }
+
+  set(key: string, value: string): void {
+    this.#db.prepare("INSERT OR REPLACE INTO kv VALUES (?, ?)").run(key, value);
   }
 
   close(): void {

@@ -5,7 +5,14 @@
  */
 import { randomUUID } from "node:crypto";
 import { defineCollector, Unavailable } from "@sowuu/sdk";
-import type { Resource, SourceContent } from "@sowuu/sdk";
+import type {
+  ChangesRequest,
+  CollectorContext,
+  Resource,
+  ResourceChange,
+  ResourceChanges,
+  SourceContent,
+} from "@sowuu/sdk";
 import { addressesIn, keyOf } from "./address.ts";
 import { checkedFiles, Copy, detailsOf, hashOf } from "./copy.ts";
 import { read } from "./fetch.ts";
@@ -22,6 +29,50 @@ const checkingOf = (stored: Resource | null): string => (stored?.meta.checking =
 
 const mustCheck = (row: Row, stored: Resource | null, now: number): boolean =>
   row.due !== null || (checkingOf(stored) === "" && isTime(row, now));
+
+/** Notices links named in any resource since the last check, regardless of folder or type. */
+async function noteUses(state: State, ctx: CollectorContext): Promise<void> {
+  if (state.isEmpty) return;
+  const mark = state.get("usesMark");
+  let batch: ResourceChanges;
+  try {
+    batch = await ctx.resources.changes({ since: mark ?? "now" });
+  } catch {
+    const { mark: fresh } = await ctx.resources.changes({ since: "now" });
+    state.set("usesMark", fresh);
+    return;
+  }
+  if (!mark) {
+    state.set("usesMark", batch.mark);
+    return;
+  }
+  const scan = async (items: ResourceChange[]) => {
+    for (const { uri, time, change } of items) {
+      if (change === "deleted" || uri.startsWith("sowuu://personal/kept/")) continue;
+      const resource = await ctx.resources.read(uri);
+      if (!resource) continue;
+      const at = Math.max(resource.updated, time);
+      for (const address of addressesIn(resource.body)) state.use(ctx.safeId(keyOf(address)), at);
+      for (const [, id] of resource.body.matchAll(/\bkept\/([a-z0-9-]+)/g)) state.use(id!, at);
+    }
+  };
+  await scan(batch.changes);
+  const extra: ChangesRequest[] = [
+    ...batch.rest.map((r) => r.request),
+    ...batch.collected
+      .filter((c) => c.origin.extension !== "kept" && (c.new > 0 || c.changed > 0 || c.back > 0))
+      .map((c) => ({ prefix: c.type, since: batch.since })),
+  ];
+  for (const request of extra) {
+    let next: ChangesRequest | undefined = request;
+    for (let pages = 0; next && pages < 5; pages++) {
+      const part = await ctx.resources.changes(next);
+      await scan(part.changes);
+      next = part.rest.length > 0 ? { prefix: request.prefix, since: part.mark } : undefined;
+    }
+  }
+  state.set("usesMark", batch.mark);
+}
 
 export default defineCollector((ctx) => {
   let opened: State | undefined;
@@ -57,9 +108,11 @@ export default defineCollector((ctx) => {
         }
         return { items: [] };
       }
+      await noteUses(state, ctx);
+      const freshPages = state.pages(typeof params.program === "string" ? params.program : "");
       const asked: string[] = [];
       const others: string[] = [];
-      for (const row of pages) {
+      for (const row of freshPages) {
         const stored = await ctx.resources.read(uriOf(row.id));
         if (stored) state.markStored(row.id);
         else if (row.stored) {
@@ -168,22 +221,6 @@ export default defineCollector((ctx) => {
         note,
         quiet: row.due === null && isQuiet(row, now),
       });
-    },
-  });
-
-  ctx.processor({
-    id: "uses",
-    title: "Notices which copies are in use",
-    watches: ["agent-session", "note", "todo"],
-    async run({ changed }) {
-      const state = await open();
-      if (state.isEmpty) return [];
-      for (const { uri, updated, deleted } of changed) {
-        const body = deleted ? "" : ((await ctx.resources.read(uri))?.body ?? "");
-        for (const address of addressesIn(body)) state.use(ctx.safeId(keyOf(address)), updated);
-        for (const [, id] of body.matchAll(/\bkept\/([a-z0-9-]+)/g)) state.use(id!, updated);
-      }
-      return [];
     },
   });
 });

@@ -429,9 +429,9 @@ describe.concurrent("checks", () => {
       expect(await askedAt(31 * 24)).toBe(0);
       expect((await device.copy("/a")).meta.details).toMatchObject({ quiet: true });
 
-      fs.mkdirSync(join(device.root, "personal/note/visit"), { recursive: true });
+      fs.mkdirSync(join(device.root, "personal/care/visit"), { recursive: true });
       fs.writeFileSync(
-        join(device.root, "personal/note/visit/index.md"),
+        join(device.root, "personal/care/visit/index.md"),
         `# Visit\n\nSee ${url}.\n`,
       );
       await eventually(async () => expect(await askedAt(31 * 24 + 1)).toBe(1));
