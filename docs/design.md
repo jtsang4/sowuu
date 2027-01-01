@@ -851,8 +851,9 @@ should not have to follow the versions of either.
   correct a server without a screen from elsewhere. Each device has a system resource of its own for them, so an older
   Sowuu that rewrites the subscription cannot drop them. They do not make a subscription another one. For data that
   each device has for itself, they belong to the source and not to the entry, because two entries can count as one.
-- **Content that each device has for itself names its device.** A new device keeps its setup name in paths,
-  with a suffix if taken. Existing devices keep their paths after updates and renames. Sowuu writes this name into the
+- **Content that each device has for itself names its device.** In paths, a new device has its setup
+  name in the original lowercase form, such as `macbook-pro`, so that older devices can read what it collects. A name
+  that has none, such as 茶庄, stays as it is. A suffix is added if it is taken. Paths stay after updates and renames. Sowuu writes this name into the
   field `device`, not the ID, because agents read it too. The reports of the devices say which name belongs to it now.
 - **Other parameters are another source.** When the user changes the parameters of a subscription, each device
   that collects forgets its position and starts at once. What was pulled before stays.

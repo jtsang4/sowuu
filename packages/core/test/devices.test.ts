@@ -68,6 +68,26 @@ test("init can retry a rejected directory but cannot replace an adopted one", ()
   expect(createConfig(home, { root })).toEqual(next);
 });
 
+test("what a device collects has a path that older devices accept, if its name allows one", () => {
+  const dir = tempDir();
+  const slugOf = (name: string) =>
+    createConfig(join(dir, name.replace(/\W/g, "_") + name.length), { name, root: join(dir, "c") })
+      .device.slug;
+  for (const [name, slug] of [
+    ["MacBook-Pro", "macbook-pro"],
+    ["Ann's Mac: Work / Home?", "ann-s-mac-work-home"],
+    ["老裴的 MacBook", "macbook"],
+    ["x".repeat(200), "x".repeat(60)],
+  ] as const) {
+    expect(slugOf(name)).toBe(slug);
+    // The rule of the first release for each part of an address.
+    expect(slug).toMatch(/^[a-z0-9][a-z0-9-]{0,99}$/);
+  }
+  expect(slugOf("茶庄柜台电脑")).toBe("茶庄柜台电脑");
+  expect(slugOf("CON")).toBe("_CON");
+  expect(slugOf("???")).toBe("device");
+});
+
 test("a device can leave, come back, and move to another server", async () => {
   const dir = tempDir();
   const first = await startServer(dir);
@@ -112,8 +132,8 @@ test("devices with the same name stay apart, and a receiving one claims nothing"
   ]);
   await one.connect(await startServer(dir));
   await two.join({ invite: await one.invite() });
-  expect(one.store.device.slug).toBe("MacBook");
-  expect(two.store.device.slug).toMatch(/^MacBook-[a-z0-9]{4}$/);
+  expect(one.store.device.slug).toBe("macbook");
+  expect(two.store.device.slug).toMatch(/^macbook-[a-z0-9]{4}$/);
 
   const input = { title: "Fix login" };
   const { uri } = await one.act({ target: "todo", action: "create", input });

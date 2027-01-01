@@ -4,7 +4,7 @@ import { join, resolve } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { z } from "zod";
 import { PROBLEMS } from "./messages.ts";
-import { folderName, isIgnored, randomId } from "./names.ts";
+import { deviceSlug, isIgnored, randomId } from "./names.ts";
 
 export const policySchema = z.object({
   mirror: z.boolean().optional(),
@@ -76,7 +76,7 @@ export function createConfig(home: string, options: { root?: string; name?: stri
   const name = options.name ?? hostname().replace(/\.(local|lan|home)$/i, "");
   const config: Config = {
     root: resolve(options.root ?? defaultRoot()),
-    device: { id: randomId(20), name, slug: folderName(name) || "device" },
+    device: { id: randomId(20), name, slug: deviceSlug(name) },
     policy: {},
     receiveOnly: false,
   };

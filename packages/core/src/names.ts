@@ -237,6 +237,14 @@ export function safeId(text: string): string {
   return `${slug(text)}-${hash}`;
 }
 
+/**
+ * The directory of a device. Nobody typed this path, so older devices can read it wherever the name has
+ * something in common with the original addresses. Only others, such as 茶庄, stay as they are.
+ */
+export function deviceSlug(name: string): string {
+  return [slug(name, ""), folderName(name)].find((n) => n && !nameProblem(n)) ?? "device";
+}
+
 export function slug(text: string, fallback = "x"): string {
   const s = text
     .toLowerCase()

@@ -25,7 +25,9 @@ function device(dir: string, name: string, command: string) {
     cli,
     sessions,
     async join(invite: string) {
-      const child = run(command, ["join", "--root", root, "--name", name], { env });
+      const child = run(command, ["join", "--root", root, "--name", `${name} MacBook-Pro`], {
+        env,
+      });
       child.child.stdin!.end(invite);
       await child;
     },
@@ -71,7 +73,7 @@ test.runIf(previous)("both releases sync through either server", { timeout: 120_
       if (!url) throw new Error("The server did not start");
       const token = fs.readFileSync(join(data, "access-token"), "utf8").trim();
       const [first, second] = command === current ? [newer, older] : [older, newer];
-      await first.cli("init", "--root", first.root, "--name", "first");
+      await first.cli("init", "--root", first.root, "--name", "First MacBook-Pro");
       await first.cli("connect", url, "--token", token);
       await second.join(await first.cli("invite"));
       const note = "personal/note/plan/index.md";

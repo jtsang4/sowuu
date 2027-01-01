@@ -190,7 +190,7 @@ test("the transcripts example notices a new file on this device", async () => {
   await eventually(async () => {
     const [file] = await json<Listed[]>("ls", "transcript");
     expect(file).toMatchObject({ title: "Call.txt" });
-    expect(file!.uri).toMatch(/^sowuu:\/\/personal\/transcript\/Laptop\/[0-9a-f]{16}$/);
+    expect(file!.uri).toMatch(/^sowuu:\/\/personal\/transcript\/laptop\/[0-9a-f]{16}$/);
   });
 });
 

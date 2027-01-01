@@ -175,7 +175,7 @@ test("whoever comes back sees what is different, also what another device did", 
     `${walk}  Walk  (changed on Dev Box)`,
     "    - two",
     "    + two and more",
-    expect.stringMatching(/^Next time: sowuu changes --since Laptop-\d+-\w{6}$/),
+    expect.stringMatching(/^Next time: sowuu changes --since laptop-\d+-\w{6}$/),
   ];
   // A device that has just joined tells the others its name a moment later.
   await eventually(async () => {
@@ -186,7 +186,7 @@ test("whoever comes back sees what is different, also what another device did", 
   const again = one.split("Next time: sowuu ")[1]!.split(" ");
   expect(again).toContain(walk);
   expect(await laptop.cli(...again)).toMatch(/^Nothing is different\.\nNext time: /);
-  await expect(devbox.cli("changes", "--since", mark)).rejects.toThrow('from the device "Laptop"');
+  await expect(devbox.cli("changes", "--since", mark)).rejects.toThrow('from the device "laptop"');
 });
 
 test("a change says when it was written, if it arrived on another day", () => {
@@ -320,7 +320,7 @@ test("collected content is cleared on all devices, and a deleted item stays away
     fs.mkdirSync(sessions, { recursive: true });
     fs.writeFileSync(join(sessions, `rollout-${id}.jsonl`), text);
     fs.utimesSync(join(sessions, `rollout-${id}.jsonl`), 1_700_000_000, 1_700_000_000);
-    return `sowuu://personal/agent-session/codex/Laptop/${id}`;
+    return `sowuu://personal/agent-session/codex/laptop/${id}`;
   };
   const [first, ...others] = [write(1), write(2), write(3)];
   const add = () => laptop.json<{ id: string }>("sub", "add", "agent-sessions/codex");
@@ -654,7 +654,7 @@ test("a task goes from the list to the end with the commands of its skill", asyn
     await laptop.cli("ls", "todo", "--where", `project=${website.split("/personal/")[1]}`),
   ).toBe(`${task}  Fix the login`);
   expect(await laptop.script("todo/claim", "--task", task.split("/personal/")[1]!)).toBe(
-    `${task}\nClaimed by tester@Laptop`,
+    `${task}\nClaimed by tester@laptop`,
   );
   const id = task.split("/").at(-1)!;
   for (const page of [`todo/${id}`, `personal/todo/${id}/index.md`, task])
@@ -662,7 +662,7 @@ test("a task goes from the list to the end with the commands of its skill", asyn
   await laptop.cli("notify", "on", `todo/${id}`);
   // Another agent of the same kind on the same device has the same name.
   await expect(laptop.script("todo/claim", "--task", task)).rejects.toThrow(
-    "Already claimed by tester@Laptop. Unless that was you, choose another task",
+    "Already claimed by tester@laptop. Unless that was you, choose another task",
   );
   await laptop.script("todo/note", "--task", task, "--text", "It was the clock");
   const about = await laptop.cli("read", task);
@@ -673,7 +673,7 @@ test("a task goes from the list to the end with the commands of its skill", asyn
 
   await laptop.script("todo/edit", "--task", task, "--title", "Fix it", "--clear", "tags,project");
   const edited = await laptop.json<{ meta: object }>("read", task);
-  expect(edited.meta).toEqual({ title: "Fix it", status: "doing", assignee: "tester@Laptop" });
+  expect(edited.meta).toEqual({ title: "Fix it", status: "doing", assignee: "tester@laptop" });
   await expect(laptop.script("todo/edit", "--task", task)).rejects.toThrow("Nothing to change");
   await expect(laptop.script("todo/edit", "--task", task, "--clear", "title")).rejects.toThrow(
     "--clear takes description, project, due, tags, not title",
@@ -691,7 +691,7 @@ test("a task goes from the list to the end with the commands of its skill", asyn
   expect(await laptop.json("run", `"${script}"`, "--task", byHand)).toEqual({
     uri: "sowuu://personal/todo/by-hand",
     dir: byHand,
-    message: "Claimed by tester@Laptop",
+    message: "Claimed by tester@laptop",
     tentative: false,
   });
 
@@ -737,7 +737,7 @@ test("of two devices that claim a task at the same moment, one gets it", async (
       [laptop, devbox].map((device) => device.script("todo/claim", "--task", device.at(path))),
     );
     expect(claims.map((claim) => claim.status).sort()).toEqual(["fulfilled", "rejected"]);
-    const winner = claims[0]!.status === "fulfilled" ? "Laptop" : "Dev Box";
+    const winner = claims[0]!.status === "fulfilled" ? "laptop" : "dev-box";
     const loser = claims.find((claim) => claim.status === "rejected")!;
     expect(String(loser.reason)).toContain(`Already claimed by tester@${winner}`);
     await eventually(() => {
@@ -753,7 +753,7 @@ test("a claim without a connection says that somebody else may have been first",
   server.kill();
   try {
     expect(await laptop.script("todo/claim", "--task", task)).toBe(
-      `${task}\nClaimed by tester@Laptop\nOffline: another device may have been first.`,
+      `${task}\nClaimed by tester@laptop\nOffline: another device may have been first.`,
     );
   } finally {
     await startServer();

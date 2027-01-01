@@ -657,8 +657,7 @@ test("requests that arrive before the extensions run wait for them", async () =>
 });
 
 test("what somebody writes as a title is accepted, and older devices can read a new task", async () => {
-  const core = await startCore(tempDir(), "laptop", {}, "Ann: Work / Home?");
-  expect(core.store.device).toMatchObject({ name: "Ann: Work / Home?", slug: "Ann Work Home" });
+  const core = await startCore(tempDir(), "laptop");
   for (let i = 0; i < 2; i++) {
     const input = { title: "Did she call back? " + "x".repeat(120) };
     const { uri } = await core.act({ target: "personal/todo", action: "create", input });
