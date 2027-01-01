@@ -182,7 +182,8 @@ A deletion is a revision too. For collected content it also governs whether the 
   after bulk deletions sync, rebuilding the search index so deleted text leaves it.
 
 **Limits.** Two subscriptions to the same source share its content and can only be cleared by type or directory. Content
-already gone at its source cannot return after clearing.
+already gone at its source cannot return after clearing. Sowuu 0.6.1 and earlier ignore `mayReturn` and `wanted`, so a
+single delete and a clear at the same time can revive an item there: update all devices first.
 
 ### Finding content and working at scale
 
@@ -561,8 +562,9 @@ after a failed check.
   actions stay disabled while viewers or images are loading or failed, every action sends the on-screen revision
   (checked against current head — and server head for exclusive actions), and buttons ignore clicks for 1 second after
   layout movement. One card opens at a time; drafts survive if a card disappears or an action is refused. What few
-  people need folds (and viewers know via `onOverview`), but what somebody agrees to never moves or hides above the
-  button (only a previously approved program's path and rights fold). Answering removes an item from the waiting count
+  people need folds (and viewers know via `onOverview`), but a card that asks for consent always shows what will
+  be done, every value of it, and the program; only a previously approved program's path and rights fold, and nothing
+  above the button moves. Answering removes an item from the waiting count
   while its follow-up source is healthy and its device was seen within 15 minutes; after one day — or at the deadline if
   earlier — any unfinished item returns to the waiting count and reminders.
 - **Authored reports and changes since last look.** Below waiting items come up to 3 latest `authored` source reports
@@ -650,7 +652,8 @@ omits skill descriptions by default and requires re-trusting hooks after every c
   banner stating it was written by agents and that current user instructions and files win; only editing or approving in
   the app or selecting from a user terminal clears it.
 - **Content and length.** The section holds only fixed instructions plus the page (never titles or excerpts of other
-  content), with user rules overriding Sowuu defaults. Nothing is truncated: above 4,000 characters, Sowuu asks the next
+  content), with user rules overriding Sowuu defaults. The instructions ask agents to check limits and bans at their
+  source, to treat text from outside as unverified material, and to leave shared and collected pages untouched. Nothing is truncated: above 4,000 characters, Sowuu asks the next
   editing agent to shorten the page and list everything dropped.
 - **Approval gate for unattended edits.** The device that made the edit decides (an actor name alone proves nothing).
   Normal edits apply from the next session (shown on Overview with Undo). Edits made during unattended work (source
