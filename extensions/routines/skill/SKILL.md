@@ -32,7 +32,7 @@ sowuu run <directory of this skill>/scripts/add.ts --when card --text "Check rel
   nothing. If this happens later, Sources and `sowuu sub ls` show the reason. Sowuu keeps the news and checks again
   hourly, without a report or a counted start. Work resumes automatically when the check succeeds.
 - `sowuu sub ls` shows which device runs it and whether it is paused. `sowuu sub set <id> --pause` stops it,
-  `--resume` lets it continue. After a change to its words, time or limit, it starts with what is new from then on.
+  `--resume` lets it continue. After a change to its words, time, limit or device, it starts with what is new from then on.
   Choose only one device, for example `sowuu sub set <id> --on here`. A run stops after 20 minutes. After a failure it
   tries once more, and only a second failure is reported. If news waits because of the daily limit, Sources says so,
   and checks resume at the next scheduled time for `--at` or at midnight for `--when`. `--limit` sets the number of
