@@ -424,8 +424,8 @@ program
           );
         }
         for (const need of s.needs) lines.push(describeNeed(need));
-        for (const need of s.retrying ?? [])
-          lines.push(`Failed once, Sowuu tries again: ${describeSubject(need)}`);
+        const retry = s.automaticPause ? "Failed once" : "Failed once, Sowuu tries again";
+        for (const need of s.retrying ?? []) lines.push(`${retry}: ${describeSubject(need)}`);
         for (const need of s.unseen ?? []) lines.push(describeSubject(need));
         for (const r of s.conflicts) lines.push(`Conflict: ${shown(r.dir)}  ${r.title}`);
         for (const p of s.problems) lines.push(`Problem: ${p.path}: ${p.message}`);

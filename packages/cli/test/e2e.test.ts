@@ -369,9 +369,15 @@ test("what is gone or may be old is said wherever it is read, on both devices", 
     }),
   );
   expect(await laptop.cli("sub", "ls")).toMatch(/bees\/scale .*, failed here just now/);
+  await laptop.cli("pause");
+  const stopped = await laptop.cli("status");
+  expect(stopped).toContain("Automatic runs paused");
+  expect(stopped).toContain("The scale did not answer");
+  expect(stopped).not.toContain("Sowuu tries again");
   await expect(laptop.cli("sub", "run", scale)).rejects.toThrow("Not everything could be pulled");
   expect(await laptop.cli("status")).toMatch(new RegExp(`^Attention: Scale: ${why}$`, "m"));
   await laptop.cli("sub", "set", scale, "--pause");
+  await laptop.cli("resume");
   const paused = await laptop.cli("read", "sowuu://personal/hive/meadow");
   expect(paused).toContain("The source is paused");
   expect(paused).not.toContain("may be old");
