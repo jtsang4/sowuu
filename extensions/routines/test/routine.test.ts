@@ -57,7 +57,7 @@ function example(dailyLimit = 24) {
   const scan = vi.fn(async () => {});
   const check = vi.fn(async () => "Codex can start with limited rights");
   const services = { check, work, changes, subscription, scan };
-  function device(id = "pine") {
+  function device(id = "pine", watches = true) {
     const ctx = {
       device: { name: "Pine", id, slug: id },
       settings: { get: async () => dailyLimit },
@@ -75,7 +75,7 @@ function example(dailyLimit = 24) {
       const stop = new AbortController();
       const { signal } = stop;
       const notify = vi.fn();
-      void source.watch!({ params, signal, notify });
+      if (watches) void source.watch!({ params, signal, notify });
       async function poll() {
         for (;;) {
           const answer = await source.changes({ params, signal, cursor: structuredClone(cursor) });
@@ -243,6 +243,29 @@ test("a crash in mid-run costs an attempt. A second crash does not cause a third
   later(3 * MINUTE);
   await expect(c.poll()).rejects.toThrow("until tomorrow");
   expect(work).toHaveBeenCalledTimes(2);
+});
+
+test("a check by hand during a run neither ends it nor starts another", async () => {
+  const { device, edit, work, reports } = example();
+  let finish = () => {};
+  work.mockImplementationOnce(
+    () =>
+      new Promise((resolve) => {
+        finish = () => resolve({ title: "Bring a ladder", body: "On Saturday." });
+      }),
+  );
+  const a = device()(evening);
+  await a.poll();
+  edit("note/diary");
+  later(3 * MINUTE);
+  await a.poll();
+  const byHand = device("pine", false)(evening, a.cursor());
+  await byHand.poll();
+  expect(byHand.cursor()).toEqual(a.cursor());
+  finish();
+  await a.finish();
+  expect(reports().map((r) => r.title)).toEqual(["Bring a ladder"]);
+  expect(work).toHaveBeenCalledOnce();
 });
 
 test("a changed wish needs fresh approval, also on the first check after losing a cursor", async () => {

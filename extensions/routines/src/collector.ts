@@ -249,8 +249,10 @@ export function routine(ctx: Context, use = services): SourceDefinition {
 
       const attempt = state.attempt;
       if (attempt) {
+        // A check by hand runs in another process, which cannot know whether the agent still works.
+        if (!watch) return nothing(state);
         const job = running?.attempt.id === attempt.id ? running : undefined;
-        if (job?.start && watch) {
+        if (job?.start) {
           const start = job.start;
           delete job.start;
           void run(job, start, watch.notify);
