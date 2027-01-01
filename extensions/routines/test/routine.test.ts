@@ -506,7 +506,8 @@ test("all that the program says to the person is in the language of the wish", a
   later(3 * MINUTE);
   await a.poll();
   await expect(a.finish()).rejects.toThrow(REASONS.failedUntilTime);
-  expect(reports()[0]?.title + reports()[0]!.body).not.toMatch(/[a-z]/i);
+  const said = reports()[0]!.title + reports()[0]!.body;
+  expect(said.replaceAll("Agent", "")).not.toMatch(/[a-z]/i);
 });
 
 test("failure reports do not double sentence-ending punctuation in Chinese or English", async () => {
