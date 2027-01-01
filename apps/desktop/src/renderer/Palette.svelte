@@ -1,11 +1,13 @@
 <!-- Search over everything, from anywhere. Without words it offers places to go. -->
 <script lang="ts">
+  import type { FileMatch } from "@sowuu/core/search";
   import { Search } from "@lucide/svelte";
   import { Glyph, shortDate, t } from "@sowuu/ui";
   import { live } from "./core.svelte.ts";
   import { extensionUi } from "./extensions.svelte.ts";
   import { detailOf, deviceNames } from "./kinds.svelte.ts";
   import Highlight from "./Highlight.svelte";
+  import Matches from "./Matches.svelte";
   import { navigation } from "./navigation.svelte.ts";
   import type { View } from "./navigation.svelte.ts";
 
@@ -123,7 +125,13 @@
 {#snippet choice(
   i: number,
   icon: string,
-  item: { title: string; snippet?: string; updated?: number; detail?: string },
+  item: {
+    title: string;
+    matches?: FileMatch[];
+    snippet?: string;
+    updated?: number;
+    detail?: string;
+  },
 )}
   <button
     id="choice-{i}"
@@ -143,7 +151,9 @@
       <span class="block truncate">
         <Highlight text={item.title} words={i === LIMIT ? "" : words} />
       </span>
-      {#if item.snippet}
+      {#if item.matches?.length}
+        <Matches matches={item.matches} {words} compact />
+      {:else if item.snippet}
         <span class="block truncate text-small text-muted">
           <Highlight text={item.snippet} {words} />
         </span>

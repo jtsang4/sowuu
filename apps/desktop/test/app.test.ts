@@ -97,6 +97,22 @@ test("search opens what was found, and the page takes the focus", async () => {
   );
 });
 
+test("the palette and the list name the file containing a match", async () => {
+  demo.write("MacBook", `${NOTE}/files/booking.eml`, "Subject: Booking CC418");
+  await demo.cli("MacBook", "scan");
+  await page.keyboard.press("ControlOrMeta+k");
+  await page.keyboard.type("CC418");
+  await page
+    .getByRole("dialog")
+    .getByRole("option", { name: /files\/booking.eml.*CC418/ })
+    .waitFor();
+  await page.keyboard.press("Escape");
+  const search = page.getByLabel(/^Search in/);
+  await search.fill("CC418");
+  await entry("files/booking.eml").waitFor();
+  await search.fill("");
+});
+
 test("keeps unsaved text, and merges or asks when somebody else was faster", async () => {
   const file = `${NOTE}/index.md`;
   const text = page.getByLabel("Text", { exact: true });

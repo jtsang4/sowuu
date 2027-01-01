@@ -245,6 +245,7 @@ export default {
   Copy: "复制",
   Copied: "已复制",
   "Needs attention": "需要处理",
+  "Other version": "另一版本",
   "Two versions": "有两个版本",
   Compare: "比较",
   "Recent events": "最近事件",
