@@ -28,7 +28,6 @@ function source(ctx: CollectorContext, kind: Input["kind"]): SourceDefinition {
     writes: "personal-source",
     relation: "followed",
     interval: 3600,
-    retry: "interval",
     params: {
       name: {
         type: "string",

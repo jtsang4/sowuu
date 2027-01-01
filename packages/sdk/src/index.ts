@@ -276,8 +276,6 @@ export interface SourceDefinition {
   params?: Record<string, Setting>;
   /** Seconds between checks. */
   interval: number;
-  /** Keep the subscription interval after a failed check. Otherwise the wait doubles. */
-  retry?: "interval";
   /** `own`: the user's own activity. `followed`: other people's content the user follows. */
   relation: "own" | "followed";
   /** Resource path prefix written by this source. It must be inside the manifest's `owns`. */

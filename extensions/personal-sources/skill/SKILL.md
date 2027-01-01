@@ -62,4 +62,4 @@ If there are two, edit the conversion in fix.js and run:
     sowuu run <directory of this skill>/scripts/repair.ts --name club --reader ./fix.js --expect 2
 
 Both samples must pass. Use `sowuu sub run <id>` once to apply the saved input and again for a live check.
-The hourly checks continue even after a failure. Recovery clears the failed sample.
+After a failure the checks go on, later each time, up to six hours apart. Recovery clears the failed sample.

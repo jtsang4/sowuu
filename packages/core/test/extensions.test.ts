@@ -361,38 +361,6 @@ export default defineCollector((ctx) => ctx.processor({
   expect(core.history({ uri }).filter((r) => r.available).length).toBeLessThanOrEqual(2);
 });
 
-test("a source may retry at the subscription interval while still reporting failures", async () => {
-  const dir = tempDir();
-  const source = join(dir, "weather");
-  files(source, {
-    "package.json": feed("weather", "1.0.0"),
-    "src/index.ts": `export default ctx => {
-      for (const id of ["regular", "default"]) ctx.source({
-        id, title: id, interval: 3600, relation: "followed", writes: "feed",
-        retry: id === "regular" ? "interval" : undefined,
-        async changes() { throw new Error("No readings"); },
-        async fetch() { return null; }
-      });
-    };`,
-  });
-  const core = await startCore(dir, "laptop");
-  await core.installExtension(await core.inspectExtension({ source }));
-  const timers = vi.spyOn(globalThis, "setTimeout");
-  onTestFinished(() => timers.mockRestore());
-  for (const [name, delay] of [
-    ["regular", 23000],
-    ["default", 46000],
-  ] as const) {
-    timers.mockClear();
-    const { id } = await core.subscribe({ extension: "weather", source: name, interval: 23 });
-    await eventually(() => {
-      const sub = core.listSubscriptions().find((s) => s.id === id);
-      expect(sub?.state).toMatchObject({ error: "No readings", failures: 1, unavailable: false });
-    });
-    expect(timers.mock.calls.map(([, ms]) => ms)).toContain(delay);
-  }
-});
-
 test("what a source notices while a pull is ending is not put off until the next check", async () => {
   const dir = tempDir();
   files(join(dir, "ticker"), {
