@@ -169,6 +169,15 @@ test("what the program says about files that it set aside reaches the person", a
   expect(result).toEqual({ title: "Evening", body: "It renamed note/diary/CLAUDE.md" });
 });
 
+test("without the command in the PATH, the reason is said", async () => {
+  vi.stubEnv("PATH", "/nowhere");
+  await expect(cli.sowuu(["status"])).rejects.toMatchObject({
+    name: "Unavailable",
+    message: expect.stringContaining("PATH"),
+  });
+  vi.unstubAllEnvs();
+});
+
 test("without cards, a question is in the report in the language of the wish", async () => {
   const ctx = { resources: { list: async () => [] } } as unknown as Context;
   const agent = async () => ({ title: "牙医", report: "", questions: [q] });

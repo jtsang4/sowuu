@@ -5,6 +5,8 @@
   "Report": "报告",
   "Reports": "报告",
   "Wish": "你的要求",
+  "Revisions": "改动后的版本",
+  "Failure": "失败原因",
   "Local time": "当地时间",
   "For example, 19:00": "例如 19:00",
   "Days of the week": "每周哪几天",
@@ -16,5 +18,6 @@
   "Approved text": "已确认的原文",
   "Starts per day across all routines": "这台设备上所有例行安排每天最多启动次数",
   "Claude Code can read your context directory, Codex can read every file your account can access, and both can send what they read to their model providers.": "Claude Code 可以读取你的上下文目录，Codex 可以读取你的账户有权访问的所有文件，两者都可以把读到的内容发给各自的模型提供商。",
-  "Use the routines skill to approve the words and choose one device.": "用 routines 技能确认原文并选定一台设备。"
+  "Use the routines skill to approve the words and choose one device.": "用 routines 技能确认原文并选定一台设备。",
+  "Your agent looks after something you asked for, at a chosen time or after changes. Claude Code can read your context directory, Codex can read every file your account can access, and both can send what they read to their model providers.": "让智能体定时或在内容变化后，照看你交代的事。Claude Code 可以读取你的上下文目录，Codex 可以读取你的账户有权访问的所有文件，两者都可以把读到的内容发给各自的模型提供商。"
 }

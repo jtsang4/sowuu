@@ -2,6 +2,7 @@ import { readFileSync } from "node:fs";
 import { afterEach, expect, test, vi } from "vite-plus/test";
 import type { Context, Resource } from "@sowuu/sdk";
 import add from "../skill/scripts/add.ts";
+import { ACCESS } from "../src/agent.ts";
 import { routine } from "../src/collector.ts";
 import { approval } from "../src/schedule.ts";
 import * as cli from "../src/sowuu.ts";
@@ -104,7 +105,7 @@ test("setting up the same again does not give it a second device", async () => {
     source: "routine",
     id: "t1",
     enabled: true,
-    params: { wish: note.uri, approved: approval(note), limit: 6, at: "19:00", days: ["mon"] },
+    params: { wish: note.uri, approved: [approval(note)], limit: 6, at: "19:00", days: ["mon"] },
     collectors: [{ name: "Birch" }],
   };
   sowuu.mockImplementation(async (args) =>
@@ -150,12 +151,14 @@ test("refuse an unavailable agent before creating a note or a subscription", asy
 
 test("the command, skill and app explain file access before setup", () => {
   const source = routine({} as Context);
-  const notice = source.description!;
+  const notice = ACCESS;
+  expect(source.description).toContain(notice);
   expect(notice).toMatch(/Claude Code.*context directory.*Codex.*every file.*model providers/);
   expect(source.params?.wish?.description).toBe(notice);
   expect(add.description).toContain(notice);
   const skill = readFileSync(new URL("../skill/SKILL.md", import.meta.url), "utf8");
   expect(skill.split("sowuu run")[0]).toContain(notice);
   const zh = JSON.parse(readFileSync(new URL("../zh.json", import.meta.url), "utf8"));
+  expect(zh[source.description!]).toContain(zh[notice]);
   expect(zh[notice]).toMatch(/Claude Code.*上下文目录.*Codex.*所有文件.*模型提供商/);
 });

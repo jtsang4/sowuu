@@ -45,7 +45,7 @@ export default defineScript({
       ).uri;
     const note = await resources.read(uri);
     if (!note || note.conflicted) throw new Error("Choose an existing wish without conflicts");
-    const params: Values = { wish: uri, approved: approval(note), limit };
+    const params: Values = { wish: uri, approved: [approval(note)], limit };
     if (at) params.at = at;
     if (days) params.days = days;
     if (plan.when) params.when = plan.when;

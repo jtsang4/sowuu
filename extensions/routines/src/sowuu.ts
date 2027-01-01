@@ -15,7 +15,13 @@ export function sowuu(
       args,
       { signal, maxBuffer: 8 * 1024 * 1024 },
       (error, out, log) => {
-        if (error) reject(new Error(log.trim() || error.message));
+        if (error?.code === "ENOENT")
+          reject(
+            new Unavailable(
+              "The background process did not find the command sowuu in its PATH. Routines need it, and do not work on Windows yet",
+            ),
+          );
+        else if (error) reject(new Error(log.trim() || error.message));
         else {
           if (log.trim()) notice?.(log.trim());
           resolve(out.trim());

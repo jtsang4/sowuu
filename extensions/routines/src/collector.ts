@@ -86,7 +86,7 @@ function checkWish(wish: Resource | null, params: Values, id: string): asserts w
   if (!wish || wish.conflicted)
     throw new Unavailable("The wish is missing or has a conflict. Restore or resolve it first.");
   const approved = approval(wish);
-  if (params.approved !== approved)
+  if (!listOf(params.approved).includes(approved))
     throw new Unavailable(
       `The wish “${wish.title}” changed. Read it first. To approve these words, run sowuu sub set ${id} approved=${approved}. It then starts with what is new from that moment`,
     );
@@ -188,7 +188,6 @@ async function record(
     : `${failure}. Will try once more in a minute.`;
   const limit = plan.next ? undefined : spent(state, plan.limit, attempt.deviceLimit, next.next);
   const body = [
-    `${local(attempt.start)} · ${ctx.device.name} · [${zh ? "原文" : "Wish"}](${uri})`,
     "body" in result && result.body,
     files.length &&
       `${zh ? "运行期间修改的文件" : "Changed during this run"}\n\n${files.join("\n")}`,
@@ -199,9 +198,9 @@ async function record(
   const meta: Values = {
     date: new Date(attempt.start).toISOString(),
     device: ctx.device.slug,
-    from: uri,
-    revisions,
+    wish: uri,
   };
+  if (revisions.length) meta.revisions = revisions;
   if (failure) meta.failure = failure;
   return { id, content: { title, body, meta }, next };
 }
@@ -225,7 +224,7 @@ export function routine(ctx: Context, use = services): SourceDefinition {
   return {
     id: "routine",
     title: "Routine",
-    description: ACCESS,
+    description: `Your agent looks after something you asked for, at a chosen time or after changes. ${ACCESS}`,
     interval: 30,
     relation: "own",
     writes: "report",
@@ -245,8 +244,9 @@ export function routine(ctx: Context, use = services): SourceDefinition {
         description:
           "If the agent cannot start, Sources shows why and checks again in an hour. This does not count as a start.",
       },
+      // Sowuu puts texts beside the name of a source, and lists not. Nobody wants to read a fingerprint there.
       approved: {
-        type: "string",
+        type: "list",
         label: "Approved text",
         required: true,
         description: "Use the routines skill to approve the words and choose one device.",
@@ -321,7 +321,7 @@ export function routine(ctx: Context, use = services): SourceDefinition {
       if (!watch || running) return nothing(state);
 
       const wish = await ctx.resources.read(uri);
-      if (!wish || wish.conflicted || approval(wish) !== params.approved)
+      if (!wish || wish.conflicted || !listOf(params.approved).includes(approval(wish)))
         checkWish(wish, params, (await use.subscription(params, signal)).id);
 
       if (!state.retry && now < state.next) return nothing(state);

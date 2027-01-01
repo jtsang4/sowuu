@@ -24,7 +24,7 @@ function example(dailyLimit = 24) {
     meta: {},
     files: [],
   } as unknown as Resource;
-  const approved = approval(wish);
+  const approved = [approval(wish)];
   const files = new Map<string, Resource>([[wish.uri, wish]]);
   const log: ResourceChange[] = [];
   const edit = (path: string, file = "index.md", by: ResourceChange["by"] = []) =>
@@ -110,6 +110,11 @@ function example(dailyLimit = 24) {
   const reports = () => [...files.values()].filter((r) => r.uri.includes("/report/"));
   return { files, device, reports, edit, work, changes, wish, subscription, check };
 }
+
+test("no title shows the fingerprint of the approved words", () => {
+  const { approved } = routine({} as Context).params!;
+  expect(approved?.type).toBe("list");
+});
 
 test("a quiet day costs no start or report. After sleep the chosen device catches up once", async () => {
   const { device, edit, reports, work, subscription, check } = example();
@@ -394,7 +399,7 @@ test("a changed wish needs fresh approval, also on the first check after losing 
   later(today);
   await expect(b.poll()).rejects.toThrow("approve");
   expect(work).not.toHaveBeenCalled();
-  const c = device()({ ...evening, approved: approval(wish) });
+  const c = device()({ ...evening, approved: [approval(wish)] });
   await c.poll();
   edit("note/diary");
   later(today);
