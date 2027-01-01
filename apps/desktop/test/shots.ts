@@ -221,6 +221,7 @@ try {
   const mail = writeMail(demo.dir, zh);
   await cli("ext", "add", mail.source, "--yes");
   await page.getByRole("tab").nth(1).click();
+  await page.getByText(zh ? "星标邮件" : "Starred messages").waitFor();
   await page
     .getByRole("button", { name: zh ? "添加" : "Add", exact: true })
     .last()
