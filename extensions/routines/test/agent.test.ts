@@ -191,12 +191,15 @@ test("a routine chooses one device even without sowuu on PATH", async () => {
 
 test("without cards, a question is in the report in the language of the wish", async () => {
   const ctx = { resources: { list: async () => [] } } as unknown as Context;
-  const agent = async () => ({ title: "牙医", report: "", questions: [q] });
+  const mum = "sowuu://personal/%E5%AE%B6%E4%BA%BA/%E5%A6%88%E5%A6%88";
+  const about = [...q.about, mum];
+  const agent = async () => ({ title: "牙医", report: "", questions: [{ ...q, about }] });
   const chinese = { ...wish, body: "提醒我答应过的事。" };
   const result = await work(ctx, chinese, [], signal, { agent, ask: async () => null });
   expect(result.body).toContain("如果不回答：");
   expect(result.body).not.toContain("Without an answer");
   expect(result.body).toContain("[note/diary](sowuu://personal/note/diary)");
+  expect(result.body).toContain(`[家人/妈妈](${mum})`);
 });
 
 test("a summary can count the only news and its mark can already be at the end", async () => {

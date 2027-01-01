@@ -97,6 +97,16 @@ export async function ask(root: string, from: string, q: Question, signal: Abort
 /** The report is in the language of the wish, also where no agent wrote it. */
 export const isChinese = ({ title, body }: Resource) => /\p{Script=Han}/u.test(body || title);
 
+/** An address as the person knows it. An agent may have written one that is not encoded. */
+function shown(uri: string) {
+  const path = uri.replace(/^sowuu:\/\/personal\//, "");
+  try {
+    return decodeURIComponent(path).replace(/[[\]]/g, " ");
+  } catch {
+    return path;
+  }
+}
+
 function inReport(q: Question, zh: boolean) {
   return [
     `**${q.title}**`,
@@ -108,7 +118,7 @@ function inReport(q: Question, zh: boolean) {
     q["step-input"],
     `${zh ? "如果不回答：" : "Without an answer: "}${q.otherwise}`,
     q.until,
-    q.about.map((uri) => `[${uri.replace(/^sowuu:\/\/personal\//, "")}](${uri})`).join(" · "),
+    q.about.map((uri) => `[${shown(uri)}](${uri})`).join(" · "),
   ]
     .filter(Boolean)
     .join("\n\n");
