@@ -126,7 +126,7 @@ export interface ContentSource {
   values: string[];
   /** Null if it was removed, or if several are possible, as for content from Sowuu 0.9.1. */
   subscription: string | null;
-  /** Why nothing new arrives on any device. */
+  /** What stopped collection, including a pause that applies only here. */
   stopped: Outdated | null;
   /** When this device saw last that it is current. Null if only another device can tell. */
   checked: number | null;
@@ -794,6 +794,17 @@ export class Core {
   ): Outdated | null {
     const stops = possible.flatMap(({ subscription: { id, title, enabled }, collectors }) => {
       const about = { subscription: id, title };
+      if (!enabled && this.#config.receiveOnly && collectors.some((c) => c.here)) {
+        // Other devices can still send newer content than the last successful check here.
+        return [
+          {
+            ...about,
+            device: null,
+            kind: "paused",
+            message: "Paused on this device",
+          } satisfies Outdated,
+        ];
+      }
       if (collectors.length === 0) {
         const kind = enabled ? "nobody" : "paused";
         return [{ ...about, device: null, kind } satisfies Outdated];

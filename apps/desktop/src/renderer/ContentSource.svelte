@@ -28,10 +28,12 @@
     call("updateSubscription", { id, enabled: true, undo }),
   );
   const pause = new Task(async () => {
-    const paused = id;
+    if (!source?.subscription) return;
+    const paused = source.subscription;
+    const name = nameOf(source);
     const revision = await call("updateSubscription", { id: paused, enabled: false });
     if (!revision) return;
-    toast(t("Nothing new arrives. What it brought in stays."), {
+    toast(t("Paused {name}. What it brought in stays.", { name }), {
       undo: () => void resume.run(paused, revision),
     });
   });
@@ -71,7 +73,7 @@
             label:
               source.reach === "everywhere"
                 ? t("Pause this source on all devices")
-                : t("Pause this source on this device"),
+                : t("Pause here (syncs if you turn on sending)"),
             run: () => void pause.run(),
           },
         ]

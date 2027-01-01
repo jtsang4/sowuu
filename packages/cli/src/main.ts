@@ -286,7 +286,7 @@ function describeSource(source: ContentSource): string {
     ? "in this trial"
     : source.reach === "everywhere"
       ? "on all devices"
-      : "on this device";
+      : "here (syncs if you turn on sending)";
   const commands = [
     source.canCheck && `Check now: \`${sub} run ${id}\``,
     source.reach &&

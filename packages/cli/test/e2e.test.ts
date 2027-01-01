@@ -334,6 +334,26 @@ test("what is gone or may be old is said wherever it is read, on both devices", 
     `source: "Scale · Apiary", checked just now. Check now: \`sowuu sub run ${scale}\`. ` +
       `Pause it on all devices: \`sowuu sub set ${scale} --pause\``,
   );
+  const item = "sowuu://personal/hive/meadow";
+  await laptop.cli("sync");
+  await devbox.cli("sync");
+  await devbox.cli("config", "--mode", "receive");
+  await eventually(async () =>
+    expect(await devbox.cli("read", item)).toMatch(/collected .* on Laptop\n/),
+  );
+  await devbox.cli("config", "--mode", "full");
+  await laptop.cli("config", "--mode", "receive");
+  expect(await laptop.cli("read", item)).toContain("Pause it here (syncs if you turn on sending)");
+  await laptop.cli("sub", "set", scale, "--pause");
+  await laptop.cli("sync");
+  await devbox.cli("sync");
+  expect(await devbox.cli("read", item)).toContain("Pause it on all devices");
+  expect(await laptop.cli("read", item)).toContain("Paused on this device");
+  await laptop.cli("config", "--mode", "full");
+  await eventually(async () =>
+    expect(await devbox.cli("read", item)).toContain("Resume it on all devices"),
+  );
+  await laptop.cli("sub", "set", scale, "--resume");
   fs.writeFileSync(visits, '["two"]');
   await laptop.cli("sub", "run", calendar);
   expect(await laptop.cli("sub", "ls")).toMatch(/bees\/scale .*, checked here just now/);

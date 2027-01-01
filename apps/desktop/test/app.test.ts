@@ -994,7 +994,7 @@ test("says what is gone at its source, and that content can be old when its sour
   await choose("Pause this source on all devices");
   await paused.waitFor();
   expect(await main.textContent()).not.toContain("May be old");
-  await page.getByText("Nothing new arrives. What it brought in stays.").waitFor();
+  await page.getByText("Paused Hive scale · Apiary. What it brought in stays.").waitFor();
   await button("Undo").last().click();
   await main.getByText(/Apiary · Checked /).waitFor();
   await choose("Pause this source on all devices");
@@ -1014,6 +1014,18 @@ test("says what is gone at its source, and that content can be old when its sour
   await page.getByRole("dialog").getByLabel("Notes").selectOption({ label: "Orchard" });
   await page.getByRole("dialog").getByRole("button", { name: "Save" }).click();
   await main.getByText(/^From Hive scale · Orchard · Checked /).waitFor();
+  await cli("config", "--mode", "receive");
+  await choose("Change what it collects…");
+  await page
+    .getByRole("dialog")
+    .getByText(/Changes stay here until you turn on sending/)
+    .waitFor();
+  await page.keyboard.press("Escape");
+  await choose("Pause here (syncs if you turn on sending)");
+  await main.getByText(/Orchard · Paused on this device/).waitFor();
+  await button("Undo").last().click();
+  await main.getByText(/Orchard · Checked /).waitFor();
+  await cli("config", "--mode", "full");
   await choose("All sources");
   await page.getByText("Hive scale · Orchard", { exact: true }).waitFor();
   await cli("ext", "rm", "bees");

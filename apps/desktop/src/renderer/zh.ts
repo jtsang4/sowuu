@@ -194,7 +194,11 @@ export default {
   "Change this source": "更改这个来源",
   "Change what it collects…": "更改采集内容…",
   "Pause this source on all devices": "在所有设备上暂停这个来源",
-  "Pause this source on this device": "在本机暂停这个来源",
+  "Pause here (syncs if you turn on sending)": "在本机暂停（开启发送后会同步）",
+  "Paused on this device": "已在本机暂停",
+  "Changes stay here until you turn on sending. What it brought in stays.":
+    "更改只在本机生效，开启发送后会同步。已采集的内容仍会保留。",
+  "Paused {name}. What it brought in stays.": "已暂停“{name}”，已采集的内容仍会保留。",
   "Resume this source": "恢复这个来源",
   "The source changed. Check its settings before resuming.":
     "来源已更改。请先检查设置，再恢复采集。",

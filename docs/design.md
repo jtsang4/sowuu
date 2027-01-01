@@ -489,9 +489,10 @@ Most differences between devices then need no rules at all:
 - `sowuu read` and the page of a resource have one line about its source: what it is, whether it is current, and how to
   check it now, change it, or pause it there. Nobody has to know which entry in the settings it was. A pause is for the whole source
   and for all devices, so the button says that before the click. Undo applies only to that pause. If the settings
-  changed meanwhile, the user can still resume the source explicitly. A device that sends no
-  changes offers a pause only for what it collects itself. An item that two subscriptions list stays with the one that
-  brought it in. When that one is paused or removed, the other takes the item over as soon as it lists it again.
+  changed meanwhile, the user can still resume the source explicitly. A device that sends no changes offers a pause
+  only for what it collects itself. Other devices can still send content. The pause syncs if sending is turned on.
+  An item that two subscriptions list stays with the one that brought it in. When that one is paused or removed,
+  the other takes the item over as soon as it lists it again.
 - `Unavailable` says that a device cannot do something. This is no failure. Each device writes a report as
   a system resource: its name, its short name in addresses, system, version, and what does not work. The others show it. Reports do not
   count as unsent changes, and repeated errors do not create new versions. What nobody has to repair, such as

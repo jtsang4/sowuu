@@ -10,6 +10,7 @@ When the user wants all automatic work to stop, run `sowuu pause`. Sources and p
 the other devices as they sync. Check `sowuu status` for devices that have yet to confirm or need an update.
 Saving, history, sync and manual actions continue. Run `sowuu resume` when the user asks to start again.
 To pause just one source, use `sowuu sub set <id> --pause`. It stays paused until `sowuu sub set <id> --resume`.
+In receive-only or mirror mode this change stays here until sending is turned on. Other devices can still collect.
 
 ## One device
 
