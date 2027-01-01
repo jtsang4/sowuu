@@ -13,12 +13,11 @@ sowuu skills            # lists the topics
 sowuu skills <topic>    # prints one
 ```
 
-| The user wants to                                                      | Topic        |
-| ---------------------------------------------------------------------- | ------------ |
-| find, save, or change context, hand over work, or work on a task       | `context`    |
-| have their agents know them from the first answer on                   | `context`    |
-| bring in content from a service, or add a type, an action, or a page   | `extensions` |
-| set up a device, connect devices, run a server, or repair any of these | `sync`       |
+| The user wants to                                                                | Topic        |
+| -------------------------------------------------------------------------------- | ------------ |
+| find or save context, choose a page for agents, hand over work or work on a task | `context`    |
+| bring in content from a service, or add a type, an action, or a page             | `extensions` |
+| set up a device, connect devices, run a server, or repair any of these           | `sync`       |
 
 `sowuu skills` lists more topics: details that these three refer to, and one for each installed extension that says how
 to work with its content.

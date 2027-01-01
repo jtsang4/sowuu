@@ -461,9 +461,10 @@ test("the instructions have the paths of this device", async () => {
     `sowuu run ${laptop.at("skills/todo/scripts/claim.ts")} --task ${laptop.at("personal/todo/k3f9x2")}`,
   );
   expect(about).not.toMatch(/~\/sowuu\/|<directory of this skill>/);
-  expect(await laptop.cli("skills", "context")).toContain(
-    `sowuu read ${laptop.at("personal/note/plan")}`,
-  );
+  const context = await laptop.cli("skills", "context");
+  expect(context).toContain(`sowuu read ${laptop.at("personal/todo/k3f9x2")}`);
+  expect(context).toContain("sowuu agents add <page>");
+  expect(context).toContain("sowuu agents rm");
 });
 
 test("a task goes from the list to the end with the commands of its skill", async () => {
