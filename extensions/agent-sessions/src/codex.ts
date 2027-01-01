@@ -5,7 +5,7 @@ import type { Adapter } from "./adapter.ts";
 import { firstRecord, oldestFirst, piecesIn, recordsOf } from "./files.ts";
 import type { Piece } from "./files.ts";
 import { isObject, textOf, Transcript } from "./session.ts";
-import type { AgentRun, Json, Session, Whole } from "./session.ts";
+import type { AgentRun, Json, Session, Whole, Writer } from "./session.ts";
 
 /** Context that Codex sends in the user's name, such as `<environment_context>…`. */
 const INJECTED = /^\s*<([a-z]+(?:_[a-z]+)+)>[\s\S]*?<\/\1>/;
@@ -17,6 +17,12 @@ function readable(text: string): string {
   return INSTRUCTIONS.test(rest) ? "" : rest;
 }
 
+/** In the terminal, somebody types. An app or `codex exec` can also pass on what a program wrote. */
+function writerOf({ originator, source }: Json): Writer {
+  if (isObject(source)) return "program";
+  return originator === "codex-tui" && source === "cli" ? "user" : "unknown";
+}
+
 export function parseCodex(records: Iterable<unknown>): Session {
   const transcript = new Transcript();
   for (const record of records) {
@@ -26,6 +32,7 @@ export function parseCodex(records: Iterable<unknown>): Session {
     if (record.type === "session_meta" || record.type === "turn_context") {
       if (typeof payload.cwd === "string") transcript.directory ??= payload.cwd;
       if (typeof payload.model === "string") transcript.model = payload.model;
+      if (record.type === "session_meta") transcript.writer = writerOf(payload);
     }
     if (record.type !== "response_item") continue;
     if (payload.type === "message" && Array.isArray(payload.content)) {

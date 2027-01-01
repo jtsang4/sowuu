@@ -4,7 +4,7 @@ import type { Adapter } from "./adapter.ts";
 import { firstRecord, piecesIn, recordsOf } from "./files.ts";
 import type { Piece } from "./files.ts";
 import { isObject, Transcript, without } from "./session.ts";
-import type { AgentRun, Json, Session, Whole } from "./session.ts";
+import type { AgentRun, Json, Session, Whole, Writer } from "./session.ts";
 
 /** Text that Claude Code itself puts into the user's messages. */
 const readableText = without(
@@ -28,6 +28,13 @@ function queued(record: Json): unknown {
   return isPrompt ? prompt : null;
 }
 
+/** Since the end of 2026, Claude Code notes where a message comes from. `sdk` is any program that uses it. */
+function writerOf({ origin, promptSource }: Json): Writer {
+  if (!isObject(origin)) return "unknown";
+  if (origin.kind !== "human") return "program";
+  return promptSource === "typed" ? "user" : "unknown";
+}
+
 /** `ofAgent`: the whole file is a side conversation, which a main one leaves out. */
 export function parseClaude(records: Iterable<unknown>, ofAgent = false): Session {
   const transcript = new Transcript();
@@ -38,6 +45,7 @@ export function parseClaude(records: Iterable<unknown>, ofAgent = false): Sessio
     if (record.isSidechain && !ofAgent) continue;
     const later = queued(record);
     if (later) {
+      transcript.writer = ofAgent ? "program" : "unknown";
       transcript.at(record.timestamp);
       transcript.pieces("User", later, readable);
     }
@@ -46,6 +54,7 @@ export function parseClaude(records: Iterable<unknown>, ofAgent = false): Sessio
     if (record.isMeta || record.isCompactSummary || !isObject(record.message)) continue;
     transcript.at(record.timestamp);
     if (typeof record.cwd === "string") transcript.directory ??= record.cwd;
+    transcript.writer = ofAgent ? "program" : writerOf(record);
     const { content, model } = record.message;
     if (typeof model === "string" && !model.startsWith("<")) transcript.model = model;
     if (record.type === "user") transcript.pieces("User", content, readable);

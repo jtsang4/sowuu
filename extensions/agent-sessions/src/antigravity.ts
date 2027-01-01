@@ -35,6 +35,7 @@ export function parseAntigravity(
     if (key === last) continue;
     last = key;
     transcript.at(record.created_at);
+    transcript.writer = type === "USER_INPUT" ? "unknown" : "program";
     if (type === "USER_INPUT") transcript.pieces("User", content, promptIn);
     if (type === "SYSTEM_MESSAGE" && parent && typeof content === "string") {
       const [, sender, task] = MESSAGE.exec(content) ?? [];

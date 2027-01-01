@@ -93,6 +93,7 @@ finds nothing names what is similar and does nothing. Where a command takes a ty
         notes/2026-12-27T101500-3fa9.md
     agent-session/codex/laptop/019e413c-…/
       index.md
+      said.jsonl                    which words of the page the user wrote, as far as the source knows
       original/session.jsonl.zst    unchanged data from the source
 ```
 
@@ -336,6 +337,9 @@ files belong together (`extensions/agent-sessions/src/adapter.ts`), and everythi
   stays as it was, for example without a project. Claude Code deletes soon, so its transcripts are then read from `original/`.
 - When a conversation gets too long, Claude Code goes on with a summary of its own, in the name of the user. It is left out, because
   the user did not say it.
+- Most of what stands in the name of the user was written by programs: one agent starts another, or a routine begins. What a
+  program surely wrote is not counted as words of the user. What the user surely typed is, where the agent notes it: Claude Code since the
+  end of 2026, Codex in the terminal, Droid. All other messages are unknown, and every answer says so.
 
 **Limits.** Antigravity and the command line program of Grok shorten a transcript when it gets too long. The extension keeps
 what it stored before, but cannot get back what was shortened before it saw it. The format of the command line program of Grok

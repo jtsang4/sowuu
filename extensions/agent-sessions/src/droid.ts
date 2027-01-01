@@ -28,6 +28,8 @@ export function parseDroid(records: Iterable<unknown>): Session & { isNamed: boo
     seen.add(record.id);
     transcript.at(record.timestamp);
     if (visibility === "llm_only") continue;
+    const isTyped = ["cli_tui", "desktop"].includes(String(record.message.userMessageSource));
+    transcript.writer = isTyped ? "user" : "unknown";
     if (role === "user") transcript.pieces("User", content, readable);
     if (role === "assistant") transcript.pieces("Assistant", content);
   }

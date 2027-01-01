@@ -17,7 +17,7 @@ import { KNOWN } from "./known.ts";
 import type { AgentId } from "./known.ts";
 import { pi } from "./pi.ts";
 import { projectOf } from "./project.ts";
-import { isObject, resume } from "./session.ts";
+import { isObject, resumed, saidIn } from "./session.ts";
 import type { Session, Whole } from "./session.ts";
 
 /** A conversation that is still going is saved at most this often. */
@@ -68,6 +68,8 @@ function versionOf(pieces: Piece[], parts: string[] = []): string {
   return `${FORM}-${hashOf(lines)}`;
 }
 
+const pick = ({ title, meta, body }: StoredContent) => ({ title, meta, body });
+
 function sourceFor(agent: AgentId, ctx: CollectorContext): SourceDefinition {
   const { title } = KNOWN[agent];
   const adapter = ADAPTERS[agent];
@@ -98,7 +100,7 @@ function sourceFor(agent: AgentId, ctx: CollectorContext): SourceDefinition {
     const ids = all.map(({ uri }) => uri.slice(uri.lastIndexOf("/") + 1));
     return ids.filter((id) => !found.has(id));
   }
-  /** Reads the transcript that Sowuu kept. Its agents stay as they were stored. */
+  /** Reads the transcript that Sowuu kept, if it alone is enough. Its agents stay as they were stored. */
   async function fromStored(item: string): Promise<Whole | null> {
     const resource = await ctx.resources.read(`sowuu://personal/${prefix}/${item}`);
     if (!resource || !adapter.parse) return null;
@@ -126,7 +128,8 @@ function sourceFor(agent: AgentId, ctx: CollectorContext): SourceDefinition {
       const absorbed = adapter.absorbed?.() ?? [];
       const parts = Map.groupBy(absorbed, ({ into }) => into);
       const isNewForm = !isObject(cursor) || cursor.form !== FORM;
-      const stored = adapter.parse && isNewForm ? await onlyStored() : [];
+      const isPart = new Set(absorbed.map(({ id }) => ctx.safeId(id)));
+      const stored = isNewForm ? (await onlyStored()).filter((item) => !isPart.has(item)) : [];
       // Agents delete old transcripts by themselves. Keeping them is the point, so that is not reported.
       return {
         items: [
@@ -150,8 +153,11 @@ function sourceFor(agent: AgentId, ctx: CollectorContext): SourceDefinition {
     async fetch({ id: item, params: { keepOriginal }, stored }) {
       const conversation = found.get(item.slice(own.length));
       const { id, pieces } = conversation ?? { id: "", pieces: [] };
+      const before = withAgents.read(stored?.body ?? "");
+      const marked = stored?.said?.length ? stored.said : null;
       const whole = conversation ? await adapter.read(id, pieces) : await fromStored(item);
-      if (!whole) return null;
+      if (!whole)
+        return stored && { ...pick(stored), said: marked ?? saidIn(before.text), keepsFiles: true };
       const { session, agents: all } = whole;
       const agents = all.filter((run) => run.session.text);
       if (session.turns === 0 && agents.length === 0) return null;
@@ -165,10 +171,12 @@ function sourceFor(agent: AgentId, ctx: CollectorContext): SourceDefinition {
         }
       }
       // What agents have cleaned up by now stays as it was stored.
-      const before = withAgents.read(stored?.body ?? "");
       const isStored = new Set(stored?.files.map(({ path }) => path));
       const earlier = before.agents.filter(({ file }) => !(file in files) && isStored.has(file));
       const isResumed = session.isCut === true && before.text !== "";
+      const { text, said } = isResumed
+        ? resumed({ text: before.text, said: marked }, session)
+        : session;
       const count = agents.length + earlier.length;
       return {
         title: isResumed ? stored!.title : session.title,
@@ -181,11 +189,8 @@ function sourceFor(agent: AgentId, ctx: CollectorContext): SourceDefinition {
           model: session.model,
           ...(count > 0 && { agents: count }),
         },
-        body: withAgents.body(
-          isResumed ? resume(before.text, session.text) : session.text,
-          agents,
-          earlier,
-        ),
+        said,
+        body: withAgents.body(text, agents, earlier),
         files,
         // Claude Code deletes large outputs after some weeks, also of a session that goes on.
         keepsFiles: true,

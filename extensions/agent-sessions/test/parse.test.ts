@@ -1,7 +1,13 @@
 import { expect, test } from "vite-plus/test";
 import { parseClaude } from "../src/claude.ts";
 import { parseCodex } from "../src/codex.ts";
+import { parseAntigravity } from "../src/antigravity.ts";
+import { parseDroid } from "../src/droid.ts";
+import { parseGrok } from "../src/grok.ts";
+import { parseKimi } from "../src/kimi.ts";
+import { parsePi } from "../src/pi.ts";
 import { resume, Transcript } from "../src/session.ts";
+import type { Session } from "../src/session.ts";
 
 test("Codex: keeps the conversation and leaves out injected context and tool output", () => {
   const message = (role: string, text: string) => ({
@@ -110,4 +116,94 @@ test("a conversation whose beginning is gone goes on from what was stored", () =
   expect(performance.now() - started).toBeLessThan(2000);
   const twice = "## User\n\nOk\n\nOk";
   expect(resume(twice, "## User\n\nOk\n\nOk\n\nMore")).toBe(`${twice}\n\nMore`);
+});
+
+/** `user`, `unknown`, or nothing for what the user surely did not write. */
+const writers = ({ said }: Session) =>
+  Object.fromEntries(said.map(({ text, by }) => [text, by ?? "user"]));
+
+test("Claude Code: who wrote in the name of the user", () => {
+  const user = (content: unknown, origin?: string, promptSource?: string) => ({
+    type: "user",
+    timestamp: "2026-12-01T10:00:00+01:00",
+    message: { role: "user", content },
+    ...(origin && { origin: { kind: origin } }),
+    ...(promptSource && { promptSource }),
+  });
+  const records = [
+    user(
+      [{ type: "text", text: "<system-reminder>x</system-reminder>By train " }],
+      "human",
+      "typed",
+    ),
+    user("From a program", undefined, "sdk"),
+    user("From an older version"),
+    user("A task is done", "task-notification", "system"),
+    user("<command-name>/compact</command-name>", "human", "typed"),
+    user("<command-name>/plan</command-name> <command-args>the trip</command-args>"),
+    user("[Request interrupted by user for tool use]"),
+    user("<chat-selection>Alps</chat-selection>", undefined, "sdk"),
+    user('Report this\n\n<some-message kind="agent" id="1"/>'),
+  ];
+  const session = parseClaude(records);
+  expect(writers(session)).toEqual({
+    "By train": "user",
+    "From a program": "unknown",
+    "From an older version": "unknown",
+    "/plan the trip": "unknown",
+  });
+  expect(session.said[0]).toEqual({ text: "By train", at: "2026-12-01T09:00:00.000Z" });
+  for (const { text } of session.said) expect(session.text).toContain(text);
+  // What an agent is asked to do is what another one wrote.
+  expect(parseClaude(records, true).said).toEqual([]);
+});
+
+test("Codex: only the program in the terminal says that somebody typed", () => {
+  const session = (originator: string, source: unknown) =>
+    writers(
+      parseCodex([
+        { type: "session_meta", payload: { originator, source } },
+        {
+          type: "response_item",
+          payload: { type: "message", role: "user", content: [{ text: "By train" }] },
+        },
+      ]),
+    );
+  expect(session("codex-tui", "cli")).toEqual({ "By train": "user" });
+  expect(session("codex_exec", "exec")).toEqual({ "By train": "unknown" });
+  expect(session("codex-tui", "vscode")).toEqual({ "By train": "unknown" });
+  expect(session("codex-tui", { subagent: "review" })).toEqual({});
+});
+
+test("other agents: unknown, except where they note it", () => {
+  const droid = (text: string, extra: object = {}) => ({
+    type: "message",
+    timestamp: "2026-12-01T10:00:00Z",
+    message: {
+      role: "user",
+      content: [
+        {
+          type: "text",
+          text,
+        },
+      ],
+      ...extra,
+    },
+  });
+  const typed = { userMessageSource: "cli_tui" };
+  expect(writers(parseDroid([droid("By train", typed), droid("By bus")]))).toEqual({
+    "By train": "user",
+    "By bus": "unknown",
+  });
+  const message = { role: "user", content: "By train" };
+  const unknown = { "By train": "unknown" };
+  expect(writers(parseKimi([{ type: "context.append_message", message }]))).toEqual(unknown);
+  const query = "<user_query>By train</user_query>";
+  expect(writers(parseGrok([{ role: "user", content: query }]))).toEqual(unknown);
+  const bash = { role: "bashExecution", command: "ls" };
+  const pi = [message, bash].map((m) => ({ type: "message", message: m }));
+  expect(writers(parsePi(pi))).toEqual(unknown);
+  const task = { type: "SYSTEM_MESSAGE", content: "[Message] sender=a content=Look around" };
+  const input = { type: "USER_INPUT", content: "By train" };
+  expect(writers(parseAntigravity([input, task], "a"))).toEqual(unknown);
 });

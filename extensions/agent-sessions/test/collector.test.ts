@@ -117,7 +117,21 @@ test("Claude Code: a summary that it wrote itself is no message of the user, als
   expect(again.body).toBe(`${text}\n\n## Agents\n\n- [Look](agents/a1.md)`);
   expect(again.files).toEqual({});
   // Without the transcript, what is stored stays.
-  expect(await read(3, before)).toBeNull();
+  const words = "Paint it red";
+  expect(again.said).toEqual([{ text: words, at: "2026-12-01T10:00:00.000Z", by: "unknown" }]);
+  const body = before.body.replace("is being continued", "$& from a previous conversation");
+  expect(await read(3, { ...before, body })).toMatchObject({
+    title: words,
+    meta: before.meta,
+    body,
+    said: [
+      {
+        text: words,
+        by: "unknown",
+      },
+    ],
+    keepsFiles: true,
+  });
   // Once is enough.
   expect((await list(cursor)).items).toHaveLength(1);
 });
@@ -286,6 +300,13 @@ test("Codex: a session goes on from any earlier file, and keeps what is gone the
   await list();
   expect((await read(1, whole)).body).toBe(whole.body);
   const kept = await read(2, other);
+  expect(kept.said!.map(({ text }) => text)).toEqual(["One", "Three", "Other"]);
+  const unmarked = { ...other, said: undefined };
+  expect((await read(2, unmarked)).said!.map(({ text }) => text)).toEqual([
+    "One",
+    "Three",
+    "Other",
+  ]);
   expect(kept).toMatchObject({ title: "One", body: other.body, meta: { date: other.meta!.date } });
   expect(words(await read(2))).toEqual(["Other"]);
 
