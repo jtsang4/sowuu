@@ -20,11 +20,15 @@
       case "answered":
         return meta.consent === "given"
           ? t("The step is done. The remaining work is waiting.")
-          : t("Your answer is saved. The work hasn’t started yet.");
+          : t("Your answer is saved. Work is still pending.");
       case "agreed":
         return isOver(meta)
           ? t("Your approval expired before the step began.")
           : t("You agreed. This step hasn’t started yet.");
+      case "blocked":
+        return t(
+          "A follow-up question could not be saved. Reply to continue, or choose “No longer needed”.",
+        );
       case "done":
         return resource.files.some(({ path }) => RESULT.test(path)) ? t("Done") : t("Answered.");
       case "doing":

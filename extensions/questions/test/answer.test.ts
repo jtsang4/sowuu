@@ -150,7 +150,15 @@ test("a question that is refused and then left out is not lost without a word", 
     { result: "I wrote the message.", questions: [{ title, otherwise: "Nothing is sent." }] },
     { result: "I wrote the message.", questions: [] },
   );
-  expect(await goOn(laptop, path)).toContain(`could not be asked: ${title}`);
+  const result = await goOn(laptop, path);
+  expect(result).toContain(`could not be asked: ${title}`);
+  expect(result).toContain("--title has code");
+  expect((await laptop.question(path)).meta.status).toBe("blocked");
+  expect(await laptop.cli("status")).toContain(laptop.at(path));
+  await expect(goOn(laptop, path)).rejects.toThrow("There is no new answer");
+  expect(asked(place)).toHaveLength(2);
+  await laptop.script("withdraw", "--question", laptop.at(path));
+  expect(await laptop.cli("status")).not.toContain(laptop.at(path));
   // It is told the limits before it runs into them.
   expect(asked(place)[0]!.args.join(" ")).toContain("at most 60 characters");
 });

@@ -8,7 +8,7 @@ export default defineTypes((ctx) => {
     plural: "Questions",
     filters: ["date", "status"],
     date: { field: "until" },
-    overview: { status: ["open", "agreed", "answered", "doing"] },
+    overview: { status: ["open", "agreed", "answered", "doing", "blocked"] },
     actions: {
       agree: {
         title: "Do it",
@@ -20,7 +20,7 @@ export default defineTypes((ctx) => {
       answer: {
         title: "Answer",
         description: "In your own words. This is never consent to a step",
-        when: { status: ["open", "answered", "agreed", "doing", "done"] },
+        when: { status: ["open", "answered", "agreed", "doing", "done", "blocked"] },
         ...answer,
       },
       withdraw: {

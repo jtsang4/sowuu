@@ -366,7 +366,9 @@ another day, so a question also keeps what that one needs (`next.md`).
   for an answer, and for what remains after a step. An answer with nothing left to do finishes the question. Otherwise the
   card stays on the Overview until the work is done or withdrawn. It says where the work waits and why it failed.
   The person can turn on the source there for questions asked on this computer. It is off by default, since each answer
-  can cost a run. The agent that asks tells the person what will happen after they answer.
+  can cost a run. The agent that asks tells the person what will happen after they answer. If a follow-up question
+  still cannot be saved after one correction, the card shows the reason and waits for the person. Work already
+  recorded does not run again.
 
 `extensions/questions/test/NEVER.md` lists what must never happen, with what prevents it. Each line has a test.
 

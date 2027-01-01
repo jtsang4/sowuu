@@ -106,10 +106,10 @@ export async function goOn(question: Resource, call: Call, signal: AbortSignal):
       if (questions.length < before.length) refused = before;
     }
     const open = refused.map(
-      ({ draft }) => `Still open, and could not be asked: ${draft.title as string}`,
+      ({ draft, why }) => `Still open, and could not be asked: ${draft.title as string}\n\n${why}`,
     );
     result = [result.trim(), ...open].join("\n\n");
-    await note(() => resources.update(uri, finish(id, result)));
+    await note(() => resources.update(uri, finish(id, result, { blocked: open.length > 0 })));
     return result;
   } catch (error) {
     await note(() => resources.update(uri, release(id)));

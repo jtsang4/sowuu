@@ -151,7 +151,7 @@ const resultFile = (text: string, actor: string): Record<string, string> => {
 
 /** Nobody has to answer any more. */
 export const withdraw: Action = {
-  when: { status: ["open", "answered", "agreed"] },
+  when: { status: ["open", "answered", "agreed", "blocked"] },
   exclusive: true,
   run: () => ({
     set: { status: "withdrawn", consent: "", agreed: null, trouble: null },
@@ -229,16 +229,18 @@ const mine = (meta: Values, id: string): Working => {
 };
 
 /** What came of it. Answers that came meanwhile are still new, and after a step, what remains is next. */
-export const finish = (id: string, result: string): Action => ({
+export const finish = (id: string, result: string, { blocked = false } = {}): Action => ({
   exclusive: true,
   run({ resource: { meta, files }, actor }) {
     const { answers, kind } = mine(meta, id);
     const isAnswered = newAnswers({ files, meta: { handled: { answers } } }).length > 0;
     const isLeft = files.some(({ path }) => path === NEXT);
     const afterStep = kind === "step" && isLeft;
+    // If a follow-up could not be asked, keep the result in view without repeating the work.
+    const more = afterStep || (isAnswered && isLeft);
     return {
       set: {
-        status: isLeft && (isAnswered || kind === "step") ? "answered" : "done",
+        status: more ? "answered" : blocked ? "blocked" : "done",
         until: null,
         consent: meta.consent === "given" ? "given" : "",
         working: null,
@@ -246,7 +248,7 @@ export const finish = (id: string, result: string): Action => ({
         handled: { answers, ...(afterStep && { step: "new" }) },
       },
       files: resultFile(result, actor),
-      message: "Done",
+      message: blocked ? "A follow-up question could not be saved." : "Done",
     };
   },
 });
