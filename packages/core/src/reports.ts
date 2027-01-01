@@ -32,6 +32,8 @@ export const troubleSchema = z.object({
   offer: z.record(z.string(), z.json()).optional().catch(undefined),
   /** For a source: when everything that it had was here the last time, if that is known. */
   since: z.number().optional(),
+  /** For a source that failed: it has never completed a check on this device. */
+  neverSucceeded: z.boolean().optional(),
   /** When the server last saw the collecting device, independently of any checks. */
   lastSeen: z.number().optional(),
 });
@@ -182,7 +184,14 @@ function canonical(report: DeviceReport, withMinor = true): string {
   const { extensions, subscriptions, quiet, ...rest } = report;
   const list = (troubles: Record<string, Trouble>) =>
     Object.entries(troubles)
-      .map(([id, t]) => [id, t.kind, t.since, withMinor ? t.message : null, canonicalJson(t.offer)])
+      .map(([id, t]) => [
+        id,
+        t.kind,
+        t.since,
+        t.neverSucceeded,
+        withMinor ? t.message : null,
+        canonicalJson(t.offer),
+      ])
       .sort(([a], [b]) => (String(a) < String(b) ? -1 : 1));
   const { name, slug, platform, version, left, note, zone, notified } = rest;
   return JSON.stringify([

@@ -586,6 +586,13 @@ test("names a source whose content may be old, and says that this is all so far"
     await page
       .getByText(/^Booking mail · May be old · No connection · Last up to date: /)
       .waitFor();
+    const never = [
+      { ...about, device: null, kind: "error", message: "No connection", neverSucceeded: true },
+    ];
+    await pretend(app, "status", { ...status, retrying: never });
+    await page.reload();
+    await soFar();
+    await page.getByText("Booking mail · May be old · No connection · Never up to date").waitFor();
     const unseen = [{ ...about, device: "Attic", kind: "unseen", lastSeen: since }];
     await pretend(app, "status", { ...status, unseen });
     await page.reload();

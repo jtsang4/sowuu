@@ -103,6 +103,13 @@ test("a named file needs no further yes, the preview is pinned, and a normal sub
     needs: [],
     retrying: [{ id }],
   });
+  // A source that has never succeeded says so instead of reporting the failure time.
+  const { id: neverId } = JSON.parse(
+    await run("--json", "sub", "add", "personal-sources/file", "name=missing-feed"),
+  );
+  await expect(run("sub", "run", neverId)).rejects.toThrow();
+  expect(await run("status")).toContain("(never up to date)");
+  await run("sub", "rm", neverId);
   fs.writeFileSync(file, first);
   await run("sub", "run", id);
   expect(await script("sample")).toContain("No failed input saved");

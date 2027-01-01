@@ -367,8 +367,10 @@ const sourceName = ({ title, values = [] }: Pick<Need, "title" | "values">) =>
 /** A command to copy, so nothing else is on its line. */
 const hintLine = ({ hint }: Pick<Trouble, "hint">) => (hint ? `\n  ${atRoot(hint, root())}` : "");
 
-const describeTrouble = ({ kind, message, since, lastSeen, hint }: Trouble) =>
-  `${message ?? TROUBLES[kind]}${lastSeen ? ` ${dateAndTime(lastSeen)}` : ""}${since ? ` (last up to date ${dateAndTime(since)})` : ""}${hintLine({ hint })}`;
+const describeTrouble = ({ kind, message, since, neverSucceeded, lastSeen, hint }: Trouble) =>
+  `${message || TROUBLES[kind]}${lastSeen ? ` ${dateAndTime(lastSeen)}` : ""}${
+    since ? ` (last up to date ${dateAndTime(since)})` : neverSucceeded ? " (never up to date)" : ""
+  }${hintLine({ hint })}`;
 
 const describeOutdated = (source: Outdated) => {
   const { device, kind, since } = source;
@@ -380,7 +382,9 @@ const describeOutdated = (source: Outdated) => {
     kind === "error"
       ? since
         ? `last up to date ${dateAndTime(since)}`
-        : "check failed"
+        : source.neverSucceeded
+          ? "never up to date"
+          : "check failed"
       : describeTrouble({ ...source, message: undefined });
   return `${name} may be old (${why})`;
 };

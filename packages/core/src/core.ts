@@ -2373,7 +2373,7 @@ export class Core {
   }
 
   /** Why this device brings in nothing new from a source that it should collect. */
-  #stoppedHere({ enabled, here, blocked, state }: SubscriptionInfo): Trouble | null {
+  #stoppedHere({ enabled, here, blocked, notifies, state }: SubscriptionInfo): Trouble | null {
     if (!here) return null;
     const since = state.lastSuccess === null ? {} : { since: state.lastSuccess };
     if (!enabled) return { kind: "paused", ...since };
@@ -2381,7 +2381,18 @@ export class Core {
     if (state.error === null || !hasFailed(state)) return null;
     const kind = state.unavailable ? "unavailable" : "error";
     const { error, hint, offer } = state;
-    return { kind, message: error, ...since, ...(hint && { hint }), ...(offer && { offer }) };
+    const never =
+      !notifies && state.lastSuccess === null && !state.lastSuccessUnknown
+        ? { neverSucceeded: true }
+        : {};
+    return {
+      kind,
+      ...(error && { message: error }),
+      ...since,
+      ...never,
+      ...(hint && { hint }),
+      ...(offer && { offer }),
+    };
   }
 
   /** The same, if only the user can repair it. */

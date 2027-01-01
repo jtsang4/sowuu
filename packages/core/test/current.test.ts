@@ -477,6 +477,64 @@ test("the result of a check survives a stopped clock and a failure just to watch
   core.updateSubscription({ id, params: { place: "forest" } });
   await fails(core, id);
   expect(stateOf(core, id).lastSuccess).toBeNull();
+  expect(core.status().retrying).toMatchObject([{ id, neverSucceeded: true }]);
+});
+
+test("a failed source keeps its last success time, says when it never worked, and remembers failures across restart", async () => {
+  const dir = tempDir();
+  says(dir, "laptop", { a: "41 kg" });
+  let core = await startCore(dir, "laptop");
+  await install(core, publish(dir, { collector: COLLECTOR }));
+  const { id } = await core.subscribe(SCALE);
+  const first = await core.runSubscription({ id });
+  const workedAt = first.lastSuccess!;
+  expect(workedAt).toBeGreaterThan(0);
+
+  // An empty error message must still be treated as a failure and never turn lastRun into lastSuccess.
+  const failedAt = workedAt + 60_000;
+  core.store.db.setKv(`subscription:${id}`, {
+    ...first,
+    lastRun: failedAt,
+    error: "",
+    unavailable: true,
+    failures: 0,
+  });
+  expect(stateOf(core, id).lastSuccess).toBe(workedAt);
+  expect(core.status().needs).toMatchObject([{ id, kind: "unavailable", since: workedAt }]);
+  expect(core.status().needs[0]?.message).toBeUndefined();
+
+  // Before any check has worked, lastSuccess stays null and the trouble says it never succeeded.
+  core.store.db.setKv(`subscription:${id}`, {
+    ...first,
+    lastRun: failedAt,
+    lastSuccess: null,
+    error: "",
+    unavailable: true,
+    failures: 0,
+  });
+  expect(stateOf(core, id).lastSuccess).toBeNull();
+  expect(core.status().needs).toMatchObject([{ id, kind: "unavailable", neverSucceeded: true }]);
+  expect(core.status().needs[0]?.since).toBeUndefined();
+
+  // Failing twice keeps the source in needs even after a restart and another failure.
+  says(dir, "laptop", null);
+  core.store.db.setKv(`subscription:${id}`, {
+    ...first,
+    lastRun: workedAt,
+    lastSuccess: workedAt,
+    error: null,
+    unavailable: false,
+    failures: 0,
+  });
+  await fails(core, id);
+  await fails(core, id);
+  expect(core.status().needs).toMatchObject([{ id, kind: "error", since: workedAt }]);
+  await core.stop();
+  core = await startCore(dir, "laptop");
+  await eventually(() => expect(extension(core)?.state).toBe("ready"));
+  await fails(core, id);
+  expect(core.status().needs).toMatchObject([{ id, kind: "error", since: workedAt }]);
+  expect(core.status().retrying).toEqual([]);
 });
 
 test("every device knows when none that collects succeeds, and one that does is enough", async () => {

@@ -56,6 +56,8 @@ export interface SubscriptionState {
   lastRun: number | null;
   /** When everything that the source had was here. Null also if only an older version knew it. */
   lastSuccess: number | null;
+  /** True only for a failed state written before `lastSuccess` existed, where it cannot be told apart from never. */
+  lastSuccessUnknown?: boolean;
   lastChange: number | null;
   /** Resources stored since this device first ran it. */
   stored: number;
@@ -609,6 +611,7 @@ export class Subscriptions {
       };
       this.#jobs.set(id, job);
       this.#startOver(id, params, found.source.params ?? {});
+      job.failures = this.#state(id).failures;
       if (!this.#automatic.signal.aborted) this.#start(id, job, found);
     }
     this.#onChange();
@@ -753,16 +756,26 @@ export class Subscriptions {
     const stored = this.#store.db.kv<SubscriptionState>(`subscription:${id}`);
     const running = Boolean(this.#jobs.get(id)?.run);
     const never = { lastRun: null, lastChange: null, stored: 0, error: null };
+    const failed = stored !== undefined && (stored.error !== null || hasFailed(stored));
     // Versions until 0.9.1 updated only lastRun, even if another version had set lastSuccess.
     const lastSuccess =
-      stored && !stored.error && stored.lastRun !== null
-        ? stored.lastRun
-        : (stored?.lastSuccess ?? null);
-    return { ...never, unavailable: false, failures: 0, ...stored, lastSuccess, running };
+      stored && !failed && stored.lastRun !== null ? stored.lastRun : (stored?.lastSuccess ?? null);
+    const lastSuccessUnknown =
+      stored !== undefined && !("lastSuccess" in stored) && failed && lastSuccess === null;
+    return {
+      ...never,
+      unavailable: false,
+      failures: 0,
+      ...stored,
+      lastSuccess,
+      ...(lastSuccessUnknown && { lastSuccessUnknown: true }),
+      running,
+    };
   }
 
   #save(id: string, change: Partial<SubscriptionState>): void {
-    this.#store.db.setKv(`subscription:${id}`, { ...this.#state(id), ...change });
+    const { lastSuccessUnknown: _, ...current } = this.#state(id);
+    this.#store.db.setKv(`subscription:${id}`, { ...current, ...change });
     this.#onChange();
   }
 

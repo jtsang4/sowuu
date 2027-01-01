@@ -396,6 +396,7 @@ export default {
   "Checking…": "正在检查…",
   "Checked {time}": "检查于{time}",
   "Last up to date: {time}": "上次完整更新：{time}",
+  "Never up to date": "尚未成功更新",
   "Not checked yet": "尚未检查",
   "Check now": "立即检查",
   Remove: "移除",
