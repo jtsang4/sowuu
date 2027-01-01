@@ -1107,8 +1107,10 @@ content, and a sentence about something that this user does not have makes the a
 - **What matters in one situation is said by the command, in that situation.** Only who has two versions in front of them needs to know how to
   merge them. `read`, `ls` and `search` report a pause of automatic runs when a result came from a source. In
   `read --json`, `source.automaticPause` is separate from what stopped that source. `status` names the skill with which to answer.
-- **A sentence stays if runs are worse without it, or if it protects something that would be lost**, such as a password that
-  must not be saved. A test limits the length of the general instructions, and fails when they name an extension.
+- **A sentence stays if runs are worse without it or it protects a choice the user must make.** An agent saves a password,
+  token or key in a file only when the user explicitly asks to save it. It then tells the user in one sentence that all
+  their devices and agents can read it as plain text. Keys for sources go through `sowuu ext secret` on the collecting
+  device. A test limits the length of the general instructions and fails when they name an extension.
 
 **Limit.** An agent without a shell or files, such as a chat in a browser, cannot use Sowuu.
 

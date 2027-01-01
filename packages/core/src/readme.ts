@@ -16,6 +16,8 @@ between devices. \`sowuu skills context\` shows what is here.
   note linking to them. A file marked \`gone at its source\` no longer exists there.
 - For two versions, run \`sowuu read <path>\` and inspect the copy in \`conflicts/\`. Ask the user about contradictions.
   Merge before removing the copy.
-- Ask before sending, spending or doing anything irreversible. Never save passwords, tokens or keys.
+- Ask before sending, spending or doing anything irreversible.
+- Save a password, token or key only if the user explicitly asks to save it. In one sentence, confirm saving it
+  and say all their devices and agents can read it as plain text. For source keys use \`sowuu ext secret <id> <name>\`.
 - Say what you did not do. When stopping halfway, record progress and open work where the user keeps it.
 `;

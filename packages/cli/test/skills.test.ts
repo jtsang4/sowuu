@@ -83,7 +83,10 @@ test("an agent working from files or a topic knows when to stop and what to repo
     expect(text).toMatch(/ask before.*send.*spend.*irreversible/i);
     expect(text).toMatch(/what you (?:could not|did not) do/i);
     expect(text).toContain("sowuu ls --unsearched");
-    expect(text).toMatch(/passwords, tokens or keys/);
+    const words = text.replace(/\s+/g, " ");
+    expect(words).toMatch(/password, token or key only if the user explicitly asks to save it/i);
+    expect(words).toMatch(/one sentence.*devices and agents.*plain text/i);
+    expect(words).toContain("sowuu ext secret <id> <name>");
   }
   expect(read(CONTEXT)).toMatch(/LIST\.md.*file tools/);
   expect(read(CONTEXT)).toMatch(/pause a source.*only on request/i);
