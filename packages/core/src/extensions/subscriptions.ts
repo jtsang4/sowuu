@@ -2,7 +2,6 @@ import { Unavailable } from "@sowuu/sdk";
 import type { Changes, FileContent, Json, Values } from "@sowuu/sdk";
 import { z } from "zod";
 import { format, sameJson } from "../document.ts";
-import { GONE_FIELD } from "../messages.ts";
 import type { FileEntry } from "../model.ts";
 import { INDEX, isResourcePath, isWithin, NameSet, randomId, safeId } from "../names.ts";
 import { Settings } from "../settings.ts";
@@ -746,12 +745,6 @@ export class Subscriptions {
       await Promise.all(Array.from({ length: PARALLEL }, worker));
       signal.throwIfAborted();
       for (const gone of changes.deleted ?? []) this.#store.markGone(pathFor(gone));
-      // Versions until 0.9.1 did not write it into the file, and a source may say it only once.
-      for (const path of this.#store.goneUnsaid(`${SPACE}/${source.writes}`)) {
-        this.#store.markGone(path);
-        await new Promise((resolve) => setImmediate(resolve));
-        signal.throwIfAborted();
-      }
       if (!unavailable) {
         const absorbed = changes.absorbed?.filter(({ into }) => !failed.has(into));
         this.#dropAbsorbed(absorbed, pathFor);
@@ -815,14 +808,12 @@ export class Subscriptions {
     if (this.#store.isHeld(path) || !this.#settings.get(id)) return;
     if (content) {
       checkSourceContent(content);
-      const meta: Values = {
+      const meta = {
         title: content.title,
         ...(relation === "followed" && { relation }),
         ...(source.perDevice && { device: this.#store.device.slug }),
         ...content.meta,
       };
-      // It can come from `stored`, and the source has the item.
-      if (meta[GONE_FIELD.name] === GONE_FIELD.value) delete meta[GONE_FIELD.name];
       const files = { ...content.files, [INDEX]: format(meta, content.body) };
       this.#store.put(
         path,

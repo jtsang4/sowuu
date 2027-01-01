@@ -329,7 +329,7 @@ test("what is gone or may be old is said wherever it is read, on both devices", 
         const list = device.read("personal/visit/LIST.md");
         expect(list).toMatch(/Visit at nine.*gone at its source/);
         expect(list).toMatch(/Visit at two\]\S+ [\d-]+$/m);
-        expect(device.read("personal/visit/nine/index.md")).toContain("gone: at its source");
+        expect(device.read("personal/visit/nine/index.md")).toContain("# gone at its source");
       });
       for (const args of [
         ["ls", "visit"],

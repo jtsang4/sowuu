@@ -5,10 +5,10 @@ import { isDeepStrictEqual } from "node:util";
 import type { FileContent, Resource, ResourceSummary, Values } from "@sowuu/sdk";
 import { Blobs } from "./blobs.ts";
 import { Db } from "./db.ts";
-import { linksIn, parse, split, titleOf, update } from "./document.ts";
+import { linksIn, parse, titleOf } from "./document.ts";
 import { mergeRevisions, remainingCopy, sortFiles } from "./merge.ts";
 import type { Reason } from "./messages.ts";
-import { GONE, GONE_FIELD, NOTICES, notSaved, PROBLEMS, REASONS } from "./messages.ts";
+import { GONE, NOTICES, notSaved, PROBLEMS, REASONS } from "./messages.ts";
 import type { ConflictCopy, FileEntry, Kind, Origin, Revision, Snapshot } from "./model.ts";
 import {
   allFiles,
@@ -883,52 +883,14 @@ export class Store {
     return this.rootIsPresent();
   }
 
-  /** What is gone below a prefix although its `index.md` does not say so. */
-  goneUnsaid(prefix: string): string[] {
-    const rows = this.db.all<{ path: string }>(
-      `SELECT path FROM resources r WHERE gone = 1 AND deleted = 0 AND kind = 'synced'
-         AND json_extract(meta, ?) IS NULL AND ${BELOW}`,
-      jsonPath(GONE_FIELD.name),
-      prefix,
-      prefix,
-      prefix,
-      prefix,
-    );
-    return rows.map(({ path }) => path);
-  }
-
-  /** Records whether the item still exists upstream, also in its `index.md` for whoever reads only that. */
+  /** Records whether the item still exists upstream. */
   markGone(path: string, gone = true): void {
-    const { name, value } = GONE_FIELD;
-    const row = this.row(path);
-    if (!row || row.deleted) return;
-    // A source that lists everything asks for each item each time, so this must not read the file.
-    const isMarked = row.gone > 0 === gone;
-    const said = (JSON.parse(row.meta) as Values)[name];
-    if (isMarked && (gone ? said !== undefined : said !== value)) return;
-    if (!this.head(path)?.origin || this.#absorb(path) === "missing") return;
-    const head = this.head(path) as Revision;
-    const files = this.#sayGone(head, gone);
-    if (!head.origin || (isMarked && !files)) return;
-    const { goneUpstream: _, ...rest } = head.origin;
-    const origin = gone ? { ...rest, goneUpstream: true } : rest;
-    this.#commitAndWrite(path, { ...head, origin, files: files ?? head.files }, null);
-  }
-
-  /** The files with a changed `index.md`. Null if it is right already, or cannot be changed here. */
-  #sayGone({ files }: Revision, gone: boolean): FileEntry[] | null {
-    const { name, value } = GONE_FIELD;
-    const index = files.find((f) => f.path === INDEX);
-    const text = index && this.blobs.read(index)?.toString("utf8");
-    if (text === undefined || !split(text)) return null;
-    // A field with this name can also be one of the extension.
-    const said = parse(text).meta[name];
-    if (gone ? said !== undefined : said !== value) return null;
-    const entry = this.blobs.putFile(
-      INDEX,
-      Buffer.from(update(text, { [name]: gone ? value : null })),
-    );
-    return files.map((file) => (file === index ? entry : file));
+    const { origin, deleted } = this.head(path) ?? {};
+    if (!origin || deleted || Boolean(origin.goneUpstream) === gone) return;
+    if (this.#absorb(path) === "missing") return;
+    const { goneUpstream: _, ...rest } = origin;
+    const next = gone ? { ...rest, goneUpstream: true } : rest;
+    this.#commitAndWrite(path, { ...(this.head(path) as Revision), origin: next }, null);
   }
 
   /** Makes an earlier revision current again, as a new revision. */
@@ -1708,7 +1670,7 @@ export class Store {
 
     const isForeign = (rel: string) => [...inner].some((place) => covers(place, rel));
     const foreign = recorded.map((f) => f.path).filter((rel) => isForeign(rel));
-    if (head && sameSnapshot(snapshot, head)) {
+    if (head && sameSnapshot(snapshot, this.#forDisk(head))) {
       if (foreign.some((rel) => !skipped.has(rel))) {
         const all = JSON.stringify([...new Set([...skipped, ...foreign])]);
         this.db.run("UPDATE resources SET skipped = ? WHERE path = ?", all, path);
@@ -1852,12 +1814,38 @@ export class Store {
     });
   }
 
+  /** A local comment, so an older device can bring an item back by clearing only goneUpstream. */
+  readonly #marked = new Map<string, FileEntry>();
+
+  #forDisk(revision: Snapshot): Snapshot {
+    if (revision.kind !== "synced" || !revision.origin?.goneUpstream) return revision;
+    const index = revision.files.find((f) => f.path === INDEX);
+    if (!index) return revision;
+    let marked = this.#marked.get(index.hash);
+    if (!marked || this.blobs.missing(marked).length > 0) {
+      const content = this.blobs.read(index);
+      if (!content) return revision;
+      const first = /^\uFEFF?---[ \t]*\r?\n/.exec(content.toString("utf8", 0, 128));
+      const comment = `# ${GONE}\n`;
+      const start = first ? first[0] + comment : `---\n${comment}---\n`;
+      const rest = content.subarray(Buffer.byteLength(first?.[0] ?? ""));
+      marked = this.blobs.putFile(INDEX, Buffer.concat([Buffer.from(start), rest]));
+      this.#marked.set(index.hash, marked);
+    }
+    return { ...revision, files: revision.files.map((f) => (f === index ? marked : f)) };
+  }
+
   /** What Sowuu left on the disk, by folded file name, without what it could not write. */
   #shown(row: ResourceRow, before: Revision | null): Map<string, Shown> {
     const skipped = new Set(JSON.parse(row.skipped) as string[]);
     const shown = new Map<string, Shown>();
     for (const [rel, entry] of filesOf(before)) {
       if (!skipped.has(rel)) shown.set(fold(rel), [{ ...entry, path: rel }]);
+    }
+    // A previous version of Sowuu left the original file here.
+    if (before?.origin?.goneUpstream && shown.has(INDEX)) {
+      const marked = this.#forDisk(before).files.find((f) => f.path === INDEX);
+      if (marked) shown.get(INDEX)!.push(marked);
     }
     const rows = this.db.all<{ file: string; entries: string }>(
       "SELECT file, entries FROM shown WHERE path = ?",
@@ -1896,7 +1884,11 @@ export class Store {
       path,
     );
     for (const { data } of revisions) {
-      for (const [rel, entry] of filesOf(JSON.parse(data) as Revision)) {
+      const revision = JSON.parse(data) as Revision;
+      const disk = this.#forDisk(revision);
+      const files = filesOf(revision);
+      if (disk !== revision) files.push(...filesOf(disk));
+      for (const [rel, entry] of files) {
         const shown = possible.get(fold(rel)) ?? [null];
         if (shown.some((e) => e?.hash === entry.hash && e.path === rel)) continue;
         possible.set(fold(rel), [...shown, { ...entry, path: rel }]);
@@ -2006,7 +1998,7 @@ export class Store {
     const { files, unusable, inner } = this.#read(path, known);
     this.#recoverPieces(head, files.values());
     const target = isAway ? { ...head, files: [], conflicts: [] } : head;
-    const { wanted, skipped } = this.#layout(target, inner);
+    const { wanted, skipped } = this.#layout(this.#forDisk(target), inner);
 
     for (const [rel, reason] of unusable) {
       if (reason === REASONS.twin) continue;
@@ -2522,6 +2514,7 @@ export class Store {
         }
       }
     });
+    this.#marked.clear();
     const freed = this.blobs.collect(keep);
     if (this.shouldCompact) this.#compact();
     return freed;

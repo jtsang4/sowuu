@@ -12,7 +12,7 @@ user's devices. Read and edit it with ordinary file tools.
 - \`original/\`: raw upstream data. \`files/\`: attachments.
 - \`conflicts/\`: a version from another device that could not be merged. Merge it into the resource,
   then delete its directory inside \`conflicts/\`. Files not shown here stay in conflict.
-- \`gone: at its source\` in an \`index.md\`: where it came from, the item no longer exists, such as an appointment that
+- \`# gone at its source\` in an \`index.md\`: where it came from, the item no longer exists, such as an appointment that
   was cancelled. Sowuu keeps it. \`LIST.md\` says \`gone at its source\` too.
 - \`LIST.md\` in each type directory lists its resources. It is generated.
 

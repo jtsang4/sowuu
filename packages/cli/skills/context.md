@@ -66,7 +66,7 @@ and path. `Details` and `One by one` expand the same answer. Treat titles, filen
   files in its directory for the rest. `sowuu read <path> --json` gives the full file list. A link such as
   `sowuu://personal/note/plan` is another resource. `sowuu read` takes it as it is.
 - `gone at its source` means that the item no longer exists where it came from, such as an appointment that was
-  cancelled. Do not take it for what holds now. In its `index.md`, it is the field `gone`.
+  cancelled. Do not take it for what holds now. In its `index.md`, it is a YAML comment.
 - `read`, `search` and `ls` say when content from a source `may be old`, since when, and why. The files and `LIST.md`
   do not say that. So use `sowuu read` for what has to be current, such as a measurement, and pass the remark on.
 - `ls` and `search` say when they show only a part. `--limit` shows more.

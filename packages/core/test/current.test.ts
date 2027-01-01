@@ -4,7 +4,7 @@ import { expect, onTestFinished, test, vi } from "vite-plus/test";
 import type { Core } from "../src/core.ts";
 import { DeviceReports } from "../src/reports.ts";
 import type { DeviceReport } from "../src/reports.ts";
-import { eventually, openStore, read, startCore, tempDir, write } from "./helpers.ts";
+import { eventually, openStore, read, savedEdits, startCore, tempDir, write } from "./helpers.ts";
 import { extension, idOf, install, met, publish, twoDevices } from "./mail.ts";
 
 /** Each device has its own instrument. It says only once that something is gone, as many services do. */
@@ -27,7 +27,7 @@ export default defineCollector((ctx) => ctx.source({
     return { items: ids.map((id) => ({ id, version: all[id] })), deleted, cursor: ids };
   },
   async fetch({ id, version, stored }) {
-    return { title: id, body: version, meta: { ...stored?.meta, ...(id === "own" && { gone: "mine" }) } };
+    return { title: id, body: version, meta: { ...stored?.meta, ...(id === "own" && { gone: "at its source" }) } };
   },
 }));`;
 const SCALE = { extension: "mail", source: "scale" };
@@ -61,10 +61,15 @@ test("the file and the list say what is gone at its source, once, until it is ba
   };
   const before = index();
   expect(before).not.toContain("gone");
+  const original = core.store.head("personal/mail/a")!.files;
+  const own = () => core.read({ uri: "sowuu://personal/mail/own" })?.meta;
+  expect(own()?.gone).toBe("at its source");
 
   says(dir, "laptop", { b: "Sunday" });
   await core.runSubscription({ id });
-  expect(index()).toBe("---\ntitle: a\ngone: at its source\n---\nSaturday\n");
+  expect(index()).toBe("---\n# gone at its source\ntitle: a\n---\nSaturday\n");
+  expect(core.store.head("personal/mail/a")!.files).toEqual(original);
+  expect(core.read({ uri: "sowuu://personal/mail/a" })?.meta).toEqual({ title: "a" });
   expect(await line("a")).toContain("gone at its source");
   expect(await line("b")).not.toContain("gone");
   expect(core.search({ query: "Saturday" })).toMatchObject([{ gone: true }]);
@@ -72,8 +77,8 @@ test("the file and the list say what is gone at its source, once, until it is ba
   expect(latest.filter((r) => r.gone).map((r) => r.title)).toEqual(
     expect.arrayContaining(["a", "own"]),
   );
-  // A field of the extension with the same name stays.
-  expect(read(core.store, "personal/mail/own/index.md")).toContain("gone: mine");
+  expect(read(core.store, "personal/mail/own/index.md")).toContain("# gone at its source");
+  expect(own()?.gone).toBe("at its source");
 
   // Further checks change nothing, or each one would be synced.
   const { revision } = core.read({ uri: "sowuu://personal/mail/a" })!;
@@ -85,7 +90,7 @@ test("the file and the list say what is gone at its source, once, until it is ba
   await core.runSubscription({ id });
   expect(index()).toBe(before);
   expect(await line("a")).not.toContain("gone");
-  expect(read(core.store, "personal/mail/own/index.md")).toContain("gone: mine");
+  expect(own()?.gone).toBe("at its source");
 
   // It is back with another text, and the extension passes on the fields that it had.
   says(dir, "laptop", { b: "Sunday" });
@@ -95,16 +100,35 @@ test("the file and the list say what is gone at its source, once, until it is ba
   expect(index()).toBe("---\ntitle: a\n---\nMonday\n");
 });
 
-test("what an older version marked gets the line in its file with the next check", async () => {
-  const dir = tempDir();
-  says(dir, "laptop", { b: "Sunday" });
-  const core = await startCore(dir, "laptop");
-  await install(core, publish(dir, { collector: COLLECTOR }));
-  const origin = { extension: "mail", source: "scale", goneUpstream: true };
-  core.store.put("personal/mail/a", { "index.md": "# a\n" }, { kind: "synced", origin });
-  const { id } = await core.subscribe(SCALE);
-  await core.runSubscription({ id });
-  expect(read(core.store, "personal/mail/a/index.md")).toBe("---\ngone: at its source\n---\n# a\n");
+test("a receiver shows and clears the mark even when an older collector only changes the origin", async () => {
+  const store = openStore(tempDir());
+  const path = "personal/mail/a";
+  const index = path + "/index.md";
+  const origin = { extension: "mail", source: "scale" };
+  const files = { "index.md": "# a\n" };
+  const gone = store.put(path, files, {
+    kind: "synced",
+    origin: { ...origin, goneUpstream: true },
+  });
+  const marked = "---\n# gone at its source\n---\n# a\n";
+  expect(read(store, index)).toBe(marked);
+  // The unmarked file of an earlier installation.
+  write(store, index, files["index.md"]);
+  await store.scan();
+  expect(read(store, index)).toBe(marked);
+  store.collectGarbage();
+  await store.scan();
+  expect(store.head(path)?.id).toBe(gone.id);
+  expect(store.notices()).toEqual([]);
+  store.put(path, files, { kind: "synced", origin });
+  expect(read(store, index)).toBe(files["index.md"]);
+  expect(savedEdits(store)).toEqual({});
+
+  store.markGone(path);
+  write(store, index, "My own text");
+  store.markGone(path, false);
+  expect(Object.values(savedEdits(store))).toEqual(["My own text"]);
+  expect(read(store, index)).toBe(files["index.md"]);
 });
 
 test("one failure is told to whoever asks, and only the second one needs the user", async () => {

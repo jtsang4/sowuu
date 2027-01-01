@@ -9,7 +9,7 @@ import type { InstallPlan } from "@sowuu/core/extensions/manager";
 import type { Client } from "@sowuu/core/ipc";
 import { createClient } from "@sowuu/core/ipc";
 import { isWithin } from "@sowuu/core/names";
-import { GONE, GONE_FIELD, refusalsByReason, TROUBLES } from "@sowuu/core/messages";
+import { GONE, refusalsByReason, TROUBLES } from "@sowuu/core/messages";
 import type { Trouble } from "@sowuu/core/reports";
 import type { Outcome } from "@sowuu/sdk/script";
 import { Command } from "commander";
@@ -621,11 +621,8 @@ program
       if (!r) throw new Error(`There is no content at ${path}`);
       const outdated = await client.outdated({ uris: [uri] });
       print({ ...r, outdated }, () => {
-        const meta = Object.entries(r.meta).flatMap(([k, v]) =>
-          // The line above says it.
-          r.gone && k === GONE_FIELD.name && v === GONE_FIELD.value
-            ? []
-            : [`${k}: ${typeof v === "string" ? v : JSON.stringify(v)}`],
+        const meta = Object.entries(r.meta).map(
+          ([k, v]) => `${k}: ${typeof v === "string" ? v : JSON.stringify(v)}`,
         );
         return [
           `# ${r.title}`,

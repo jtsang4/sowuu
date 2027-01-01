@@ -313,7 +313,7 @@ wrote it. Convert it to plain Markdown if most of it is HTML.
 
 **Deleted.** Items that disappeared upstream go into `deleted`. Sowuu keeps these resources and marks
 them: they have `gone: true` in lists, on pages, and with `--json`. `LIST.md`, the command line, and the app say
-"gone at its source", and Sowuu writes `gone: at its source` into the frontmatter of `index.md`. A page that shows
+"gone at its source", and Sowuu adds a local comment `# gone at its source` to the frontmatter of `index.md`. A page that shows
 only what still exists leaves them out with `filter((r) => !r.gone)`. When the user deletes a resource, it does not
 come back unless the user wants it back. Your source needs nothing for that.
 

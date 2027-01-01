@@ -107,10 +107,9 @@ turns a path into the address, since only it knows the present directory. It tak
 - New resources get a random ID. With numbers, two offline devices would both create task 12.
 - `LIST.md` in each type directory makes the random IDs readable. It contains no summary, so it needs
   no model. Sowuu writes it again as soon as something else changes it.
-- What no longer exists at its source is marked with the same words everywhere: `gone at its source` in `LIST.md`,
-  in the command line and in the app, and the field `gone: at its source` in its `index.md`, for whoever reads only the
-  file. Sowuu writes the field when the item disappears and removes it when the item is back, so other checks
-  change nothing. A field `gone` of the extension stays as it is.
+- What no longer exists at its source is marked `gone at its source` in `LIST.md`, the command line and the app.
+  A device also shows it as a YAML comment in the local `index.md`. Only the flag `goneUpstream` in the origin syncs.
+  An older device can set it or clear it, and the extension always gets its own metadata unchanged.
 - Resources refer to each other by address. Sowuu keeps an index of backlinks. A resource has one
   place, and there are no symbolic links.
 - A reference stays when what it refers to is deleted, so that bringing that back restores it. Until

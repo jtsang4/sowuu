@@ -64,10 +64,7 @@ export const NOTICES = {
   refused: "Refused a change from the server.",
 } as const;
 
-/** What Sowuu writes into `index.md` of an item that no longer exists at its source. */
-export const GONE_FIELD = { name: "gone", value: "at its source" } as const;
-/** Marks such an item in lists, in the same words. */
-export const GONE = `${GONE_FIELD.name} ${GONE_FIELD.value}`;
+export const GONE = "gone at its source";
 
 /** Why an extension, or something that it does, does not work on a device, or brings in nothing new. */
 export const TROUBLES = {
