@@ -44,7 +44,7 @@
   const WEEK = 7 * 24 * 3_600_000;
   const ended = $derived(
     (overview?.ended.items ?? []).filter(
-      ({ date }) => (date?.time ?? 0) > Math.min(looked.since.time, Date.now() - WEEK),
+      ({ date }) => (date?.end ?? 0) > Math.min(looked.since.time, Date.now() - WEEK),
     ),
   );
   const moreEnded = $derived(

@@ -140,7 +140,8 @@ async function main(out: string, language: string, dark: boolean, only: string[]
         await cli("scan");
         mark = (JSON.parse(await cli("changes", "--since", "now", "--json")) as ResourceChanges)
           .mark;
-        for (const [path, title, line] of things.slice(0, 3)) put(path, { title }, `${line}.`);
+        for (const [path, title, line] of things.slice(0, 3))
+          put(path, { title }, line + say(".", "。"));
       }
       for (let n = 0; n < (more || 4000); n++) {
         const date = new Date(Date.now() - (n + 2) * 5 * HOUR).toISOString();

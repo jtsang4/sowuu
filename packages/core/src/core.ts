@@ -14,7 +14,8 @@ import type { Outcome } from "@sowuu/sdk/script";
 import type { Config } from "./config.ts";
 import { readConfig, Secrets, writeConfig } from "./config.ts";
 import { changesSince } from "./changes.ts";
-import { dateAt } from "./dates.ts";
+import type { DateValue } from "@sowuu/ui/dates";
+import { dateAt, standingOf } from "./dates.ts";
 import type { TypeDates } from "./dates.ts";
 import { AgentNote } from "./agent-note.ts";
 import type { AgentReport } from "./agent-note.ts";
@@ -167,8 +168,8 @@ interface PossibleSource {
 
 /** A resource that its type puts on the Overview. */
 export interface OverviewItem extends Resource {
-  /** Local end of day or an exact time, in milliseconds. */
-  date: { time: number; wholeDay: boolean; overdue: boolean } | null;
+  /** The date that its type names, if it matters now. Overdue means that it has passed and the thing still waits. */
+  date: (DateValue & { isOverdue: boolean }) | null;
   /** The instructions for agents that say how to work with it, or null if there are none. */
   skill: string | null;
 }
@@ -219,27 +220,11 @@ function startOf(day: string): Date {
   return date;
 }
 
-/** Only the date declared by this type matters. A day lasts through its last local millisecond. */
-function overviewDate(
-  { date }: TypeInfo & { date?: { field: string; overdue?: TypeInfo["overview"] } },
-  meta: Values,
-  now: number,
-): OverviewItem["date"] {
-  const value = date && meta[date.field];
-  if (!date || typeof value !== "string") return null;
-  const text = value.trim();
-  const day = /^(\d{4}-\d{2}-\d{2})(?:T|$)/.exec(text)?.[1];
-  if (!day || new Date(day).toJSON()?.slice(0, 10) !== day) return null;
-  const wholeDay = text === day;
-  const time = Date.parse(wholeDay ? `${day}T23:59:59.999` : text);
-  if (!Number.isFinite(time)) return null;
-  const overdue =
-    time < now &&
-    date.overdue !== undefined &&
-    Object.entries(date.overdue).every(
-      ([field, values]) => meta[field] === undefined || values.includes(meta[field]),
-    );
-  return { time, wholeDay, overdue };
+/** The date that decides whether it still waits. What its type calls closed has none. */
+function overviewDate({ date }: TypeInfo, meta: Values, now: number): OverviewItem["date"] {
+  const standing = date && standingOf(meta, date, now);
+  if (!standing || !("date" in standing)) return null;
+  return { ...standing.date, isOverdue: standing.state === "overdue" };
 }
 
 /** What sources brought in, by prefix or by subscription. */
@@ -717,8 +702,8 @@ export class Core {
       updated: item.updated,
       date: overviewDate(type, item.meta, now),
     }));
-    const byEnd = ({ date }: Pick<OverviewItem, "date">) => date?.time ?? Infinity;
-    const missed = (item: (typeof found)[number]) => byEnd(item) < now && !item.date?.overdue;
+    const byEnd = ({ date }: Pick<OverviewItem, "date">) => date?.end ?? Infinity;
+    const missed = (item: (typeof found)[number]) => byEnd(item) <= now && !item.date?.isOverdue;
     const open = found
       .filter((item) => !missed(item))
       .sort((a, b) => byEnd(a) - byEnd(b) || a.updated - b.updated);
@@ -736,7 +721,7 @@ export class Core {
       unchecked: [...unchecked],
       open: withText(open),
       ended: withText(ended),
-      next: open.find(({ date }) => date && !date.overdue)?.date?.time ?? null,
+      next: open.find(({ date }) => date && !date.isOverdue)?.date?.end ?? null,
       starting:
         this.#state === "starting" ||
         this.extensions.list().some(({ state }) => state === "starting"),

@@ -5,7 +5,7 @@ import { Writable } from "node:stream";
 import { createConfig, defaultHome, NotSetUpError, readConfig, VERSION } from "@sowuu/core";
 import { defaultRoot } from "@sowuu/core/config";
 import type { Collected, ContentSource, Need, Outdated, OverviewItem } from "@sowuu/core/core";
-import { dateOfType, dateText, standingOf } from "@sowuu/core/dates";
+import { dateOfType, dateText, localDay, standingOf } from "@sowuu/core/dates";
 import type { InstallPlan } from "@sowuu/core/extensions/manager";
 import type { Client } from "@sowuu/core/ipc";
 import { createClient } from "@sowuu/core/ipc";
@@ -1063,11 +1063,8 @@ function describeSettings(
 const describeElsewhere = (elsewhere: Extensions[number]["elsewhere"]) =>
   elsewhere.map((trouble) => `    on ${trouble.device}: ${describeTrouble(trouble)}`);
 
-function moment({ time, wholeDay }: NonNullable<OverviewItem["date"]>): string {
-  const at = new Date(time);
-  const day = at.toLocaleDateString("sv");
-  return wholeDay ? day : `${day} ${at.toTimeString().slice(0, 5)}`;
-}
+const moment = ({ start, hasTime }: NonNullable<OverviewItem["date"]>): string =>
+  `${localDay(start)}${hasTime ? ` ${new Date(start).toTimeString().slice(0, 5)}` : ""}`;
 
 /** Enough to decide whether to look at it, or even to answer. */
 const LONGEST_TEXT = 400;
@@ -1080,7 +1077,7 @@ function describeWaiting({ dir, title, body, date, skill }: OverviewItem): strin
   const isLong = text.length > LONGEST_TEXT;
   const part = isLong ? `${text.slice(0, LONGEST_TEXT).trimEnd()} … (see \`sowuu read\`)` : text;
   return [
-    `Waiting: ${shown(dir)}  ${title}${date ? `  (${date.overdue ? "overdue since" : "until"} ${moment(date)})` : ""}`,
+    `Waiting: ${shown(dir)}  ${title}${date ? `  (${date.isOverdue ? "overdue since" : "until"} ${moment(date)})` : ""}`,
     ...part.split("\n").filter((line) => line.trim()),
     ...(skill ? [`How to respond: ${shown(skill)}`] : []),
   ].join("\n    ");

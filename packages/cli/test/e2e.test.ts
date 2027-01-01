@@ -855,8 +855,12 @@ test("status begins with what waits for the user, for agents and for people with
     const files = {
       "package.json": JSON.stringify({ name: "kiln", version: "1.0.0", sowuu: manifest }),
       "types.ts": `import { defineTypes } from "@sowuu/sdk";
-export default defineTypes((ctx) => ctx.type({ id: "firing", title: "Firing", date: { field: "pickup", overdue: { keep: [true] } }, overview: { stage: ["asked"] },
-  create: { run: () => ({ title: "New", body: "" }) } }));`,
+export default defineTypes((ctx) => {
+  const overview = { stage: ["asked"] };
+  ctx.type({ id: "firing", title: "Firing", date: { field: "pickup" }, overview,
+    create: { run: () => ({ title: "New", body: "" }) } });
+  ctx.type({ id: "firing/paid", title: "Paid", date: { field: "pickup", overdue: overview }, overview });
+});`,
       "skill/SKILL.md": "---\nname: kiln\ndescription: Firing for others\n---\n\nAsk first.\n",
     };
     for (const [name, text] of Object.entries(files)) {
@@ -864,7 +868,7 @@ export default defineTypes((ctx) => ctx.type({ id: "firing", title: "Firing", da
       fs.writeFileSync(join(source, name), text);
     }
     const vase =
-      "---\ntitle: Fire two vases?\nstage: asked\nkeep: false\npickup: 2999-03-10T18:00\n---\n# Keep upright\n40 cm high.\n";
+      "---\ntitle: Fire two vases?\nstage: asked\npickup: 2999-03-10T18:00\n---\n# Keep upright\n40 cm high.\n";
     device.write("personal/firing/vase/index.md", vase);
     await device.cli("scan");
     const before = await device.cli("status");
@@ -889,10 +893,7 @@ export default defineTypes((ctx) => ctx.type({ id: "firing", title: "Firing", da
     expect(await device.json("status")).toMatchObject({
       overview: { open: { count: 1, items: [{ title: "Fire two vases?" }] }, ended: { count: 1 } },
     });
-    device.write(
-      "personal/firing/cup/index.md",
-      vase.replace("2999", "2026").replace("false", "true"),
-    );
+    device.write("personal/firing/paid/jug/index.md", vase.replace("2999", "2026"));
     await device.cli("scan");
     expect(await device.cli("status")).toContain("(overdue since 2026-03-10 18:00)");
     for (let i = 0; i < 10; i++) device.write(`personal/firing/next${i}/index.md`, vase);

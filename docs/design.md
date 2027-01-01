@@ -791,8 +791,9 @@ sentence has to be able to rely on it.
   refuses it when there is a newer one, for an exclusive action also when only the server has it. For a second after something
   on the page moved, its buttons do nothing, so that a double click does not answer the next one too.
 - **The earliest date comes first, then the oldest resource.** The type names the field with `date`. Without it,
-  nothing expires. After that date, a resource matching the type's `overdue` condition still waits and is marked
-  overdue. Otherwise it is shown as missed, never as done, and does not count. This also changes while the page is
+  nothing expires. Where a type says what is `overdue`, such a resource still waits after the date and is marked so. Of
+  a type that does not, it is shown as missed, never as done, and does not count. What the type calls closed has no date
+  that matters, and then only `overview` decides. This also changes while the page is
   open. The clock of the device decides only how it is shown. Sowuu changes nothing in the resource.
 - **`sowuu status` says the same** to agents and to people without a window.
 

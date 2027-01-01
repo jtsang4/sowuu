@@ -27,10 +27,9 @@ function dayOf(time: number): string {
 export const moment = (time: number): string =>
   t("{day}, {time}", { day: dayOf(time), time: clock.format(time) });
 
-/** A midnight timestamp belongs to the day it starts. A whole day needs no clock time. */
-export function end({ time, wholeDay }: NonNullable<OverviewItem["date"]>): string {
-  return wholeDay ? dayOf(time) : moment(time);
-}
+/** A whole day needs no clock time. */
+export const end = ({ start, hasTime }: NonNullable<OverviewItem["date"]>): string =>
+  hasTime ? moment(start) : dayOf(start);
 
 /** The local date some days ago, as `2027-01-31`. */
 export function dayBefore(days: number): string {

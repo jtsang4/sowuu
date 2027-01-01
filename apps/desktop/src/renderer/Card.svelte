@@ -108,7 +108,7 @@
   const ui = $derived(type ? extensionUi.stateOf(type.extension) : "loading");
   const isPartial = $derived(broken === item.revision || ui === "failed");
   const unavailable = $derived(isCut || isPartial || ui === "loading");
-  const isSoon = $derived(item.date !== null && item.date.time - Date.now() < 24 * 3_600_000);
+  const isSoon = $derived(item.date !== null && item.date.end - Date.now() < 24 * 3_600_000);
 </script>
 
 <article
@@ -120,7 +120,7 @@
     <span class="flex-1">{type ? t(type.title) : ""}</span>
     {#if item.date}
       <span class={isSoon ? "font-medium text-warn" : undefined}>
-        {item.date.overdue
+        {item.date.isOverdue
           ? t("Overdue since {time}", { time: end(item.date) })
           : t("Until {time}", { time: end(item.date) })}
       </span>

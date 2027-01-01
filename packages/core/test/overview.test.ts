@@ -10,11 +10,11 @@ const TYPES = `
 import { defineTypes } from "@sowuu/sdk";
 export default defineTypes((ctx) => {
   ctx.type({
-    id: "firing", title: "Firing", date: { field: "pickup", overdue: { keep: [true] } }, overview: { stage: ["asked", 2], paid: [true] },
+    id: "firing", title: "Firing", date: { field: "pickup" }, overview: { stage: ["asked", 2], paid: [true] },
     create: { run: () => ({ title: "Firing", body: "" }) },
     actions: { accept: { title: "Accept", when: { stage: ["asked"] }, run: () => ({ set: { stage: "accepted" } }) } },
   });
-  ctx.type({ id: "firing/order", title: "Order", overview: {} });
+  ctx.type({ id: "firing/order", title: "Order", date: { field: "due", overdue: { paid: [false] } }, overview: {} });
   ctx.type({ id: "firing/log", title: "Log" });
   ctx.type({ id: "glaze", title: "Glaze" });
 });`;
@@ -103,17 +103,17 @@ test("what ends first is first, then the oldest, and what has ended is apart", a
   put(core, "firing/new", { date: "2026-02-01" });
   put(core, "firing/vague", { date: "2026-03-01", pickup: "soon" });
   put(core, "firing/today", { date: "2027-03-09", pickup: "2027-03-10" });
-  put(core, "firing/evening", { date: "2027-03-09", keep: "false", pickup: "2027-03-10T18:00" });
+  put(core, "firing/evening", { date: "2027-03-09", pickup: "2027-03-10T18:00" });
   put(core, "firing/week", { date: "2025-01-01", pickup: "2027-03-17" });
-  put(core, "firing/noon", { keep: "false", pickup: "2027-03-10T11:59" });
-  put(core, "firing/yesterday", { keep: "false", pickup: "2027-03-09" });
+  put(core, "firing/noon", { pickup: "2027-03-10T11:59" });
+  put(core, "firing/yesterday", { pickup: "2027-03-09" });
 
   const { open, ended } = await core.overview();
   expect(ids(open)).toEqual(["evening", "today", "week", "old", "new", "vague"]);
-  expect(open.items.map(({ date }) => date?.time ?? null)).toEqual([
+  expect(open.items.map(({ date }) => date?.end ?? null)).toEqual([
     new Date("2027-03-10T18:00").getTime(),
-    new Date("2027-03-10T23:59:59.999").getTime(),
-    new Date("2027-03-17T23:59:59.999").getTime(),
+    new Date("2027-03-11T00:00").getTime(),
+    new Date("2027-03-18T00:00").getTime(),
     null,
     null,
     null,
@@ -130,11 +130,13 @@ test("only the date of the type counts, and some dates pass without ending the w
   put(core, "firing/order/old", { date: "1990-01-01", until: "1991-01-01", pickup: "1992-01-01" });
   put(core, "firing/wrong", { date: "2026-01-01", pickup: "2027-02-30" });
   put(core, "firing/soon", { pickup: "2027-03-10T12:01-04:00" });
-  put(core, "firing/over", { pickup: "2027-03-11T00:00+09:00", keep: "true" });
-  put(core, "firing/missed", { pickup: "2027-03-11T00:00+09:00", keep: "false" });
+  put(core, "firing/missed", { pickup: "2027-03-11T00:00+09:00" });
+  put(core, "firing/order/over", { due: "2027-03-11T00:00+09:00", paid: "false" });
+  // Its type says that the date of a paid order does not count, and still wants it here.
+  put(core, "firing/order/paid", { date: "2026-06-01", due: "2027-03-01", paid: "true" });
   const { open, ended, next } = await core.overview();
-  expect(ids(open)).toEqual(["over", "soon", "old", "wrong"]);
-  expect(open.items[0]?.date).toMatchObject({ overdue: true, wholeDay: false });
+  expect(ids(open)).toEqual(["over", "soon", "old", "wrong", "paid"]);
+  expect(open.items[0]?.date).toMatchObject({ isOverdue: true, hasTime: true });
   expect(ids(ended)).toEqual(["missed"]);
   expect(next).toBe(Date.parse("2027-03-10T16:01Z"));
 });

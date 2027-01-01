@@ -655,10 +655,10 @@ the actions that are possible now. One click or one sentence should be enough, s
 - The app sends the revision on screen as `seen`, also for a viewer that calls `host.act` on its resource. Sowuu refuses a newer revision before calling the action. A script has no `seen`.
 - Use it only for what really waits for the person. A list of all open tasks would hide that.
 
-The earliest date declared by the type comes first, then the oldest resource. For example, with
-`date: { field: "pickup", overdue: { paid: [true] } }`, a paid order stays on the Overview as overdue after
-its pickup date. An unpaid order with `paid: false` appears as missed. Without an `overdue` condition, all past
-dates are missed. Without a declared date there is no end. A whole day lasts through its end on this device.
+The earliest `date` of the type comes first, then the oldest resource. With `date: { field: "pickup" }`, a request
+whose date has passed is too late: it appears as missed and does not wait any more. With
+`date: { field: "due", overdue: { status: ["open"] } }`, it stays as overdue while it is open. With other values no date
+counts, and without `date` nothing ends. Then only `overview` decides whether it waits.
 Include a time zone offset for a moment that must be the same everywhere.
 
 Changing the state of a resource can take it off the Overview. `sowuu status` shows the same to agents,

@@ -360,7 +360,12 @@ test("never applies an answer to what was not on the screen", async () => {
 });
 
 test("the end arrives in the open window, even when nobody writes anything", async () => {
-  ask("late", "Replace the towels?", "", { stage: "urgent", until: at(-24) });
+  // An offer still has to be answered after its date, and a request is too late then.
+  const offer = (stage: string) => {
+    const fields = `title: Replace the towels?\nprice: 40\nstage: ${stage}\nuntil: ${at(-24)}`;
+    demo.write("desk", "personal/offer/towels/index.md", `---\n${fields}\n---\n`);
+  };
+  offer("asked");
   await card("Replace the towels?")
     .getByText(/^Overdue/)
     .waitFor();
@@ -370,7 +375,7 @@ test("the end arrives in the open window, even when nobody writes anything", asy
   await headline("One thing is waiting for you").waitFor();
   expect(await card("Reserve the table?").count()).toBe(0);
   await page.getByText("Ended ").waitFor();
-  ask("late", "Replace the towels?", "", { stage: "no" });
+  offer("no");
   ask("tonight", "Reserve the table?", "", { stage: "no" });
   await headline("Nothing is waiting for you").waitFor();
 });
