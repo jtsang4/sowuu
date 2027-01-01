@@ -443,9 +443,9 @@ test("text that was recognised in a picture is marked in every search", async ()
     `import { defineCollector } from "@sowuu/sdk";
     export default defineCollector((ctx) => {
       ctx.extractor({
-        id: "slip", title: "Slips", extensions: [".slip"], methods: ["text", "ocr"], version: "1",
+        id: "slip", title: "Slips", extensions: [".slip"], methods: ["text", "recognised"], version: "1",
         extract: async () => ({
-          status: "ok", pages: [{ page: 1, method: "ocr", text: "Ferritin 47 after the walk" }],
+          status: "ok", pages: [{ page: 1, method: "recognised", text: "Ferritin 47 after the walk" }],
         }),
       });
     });`,

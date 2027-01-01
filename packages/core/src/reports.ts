@@ -66,7 +66,7 @@ const reportSchema = z.object({
   notified: notifiedSchema.optional().catch(undefined),
   /** File extensions this device's extractors can read, by reading method. */
   extract: z
-    .record(z.string(), z.array(z.enum(["text", "ocr"])))
+    .record(z.string(), z.array(z.enum(["text", "recognised"])))
     .optional()
     .catch(undefined),
 });

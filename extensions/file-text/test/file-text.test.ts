@@ -487,7 +487,7 @@ test.runIf(process.platform === "darwin")(
     const { ext, dir } = startExtension();
     const offers = await ext.describe();
     const imgExt = offers.extractors.find((e) => e.id === "image");
-    if (!imgExt?.methods.includes("ocr")) return;
+    if (!imgExt?.methods.includes("recognised")) return;
 
     const png = join(dir, "pin.png");
     fs.writeFileSync(png, makeTextPng("PIN 4917"));
@@ -499,7 +499,7 @@ test.runIf(process.platform === "darwin")(
     });
     expect(res.status).toBe("ok");
     if (res.status === "ok") {
-      expect(res.pages[0]?.method).toBe("ocr");
+      expect(res.pages[0]?.method).toBe("recognised");
       expect(res.pages[0]?.text).toContain("4917");
     }
   },
@@ -644,7 +644,7 @@ test.runIf(process.platform === "darwin" && process.env.SOWUU_DISABLE_OCR !== "1
     const image = (await ext.describe()).extractors.find((e) => e.id === "image");
     if (!image?.methods.length) return;
     expect(await read("stamped.pdf", makeStampedScan("PIN 4917"))).toMatchObject({
-      pages: [{ method: "ocr", text: expect.stringContaining("4917") as string }],
+      pages: [{ method: "recognised", text: expect.stringContaining("4917") as string }],
     });
     // As a picture, this page would need gigabytes.
     const vast = makeTextPdf([""]).toString("latin1").replace("595 842", "200000 200000");

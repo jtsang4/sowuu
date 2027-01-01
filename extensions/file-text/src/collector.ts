@@ -22,7 +22,7 @@ export default defineCollector(async (ctx) => {
     id: "pdf",
     title: "PDF documents",
     extensions: [".pdf"],
-    methods: ocr.pages ? ["text", "ocr"] : ["text"],
+    methods: ocr.pages ? ["text", "recognised"] : ["text"],
     version: VERSION,
     extract: ({ path, signal }) => readPdf(path, ocr.pages, signal),
   });
@@ -31,7 +31,7 @@ export default defineCollector(async (ctx) => {
     id: "image",
     title: "Pictures",
     extensions: [".png", ".jpg", ".jpeg", ".webp", ".heic"],
-    methods: ocr.pictures ? ["ocr"] : [],
+    methods: ocr.pictures ? ["recognised"] : [],
     version: VERSION,
     async extract({ path, size, signal }) {
       // An icon.
@@ -39,7 +39,7 @@ export default defineCollector(async (ctx) => {
       if (!ocr.pictures) return NO_OCR;
       try {
         const text = await recognise(path, signal);
-        return { status: "ok", pages: [{ page: 1, method: "ocr", text }] };
+        return { status: "ok", pages: [{ page: 1, method: "recognised", text }] };
       } catch (error) {
         signal.throwIfAborted();
         const { killed, stderr } = error as { killed?: boolean; stderr?: string };

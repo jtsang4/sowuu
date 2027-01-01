@@ -69,14 +69,15 @@ test("extractor registers extensions and methods, extracts pages, and validates 
         id: "demo",
         title: "Demo reader",
         extensions: [".demo", ".pic"],
-        methods: ["text", "ocr"],
+        methods: ["text", "recognised"],
         version: "2",
         async extract({ path, name }) {
           const raw = readFileSync(path, "utf8");
           if (raw === "BAD_SHAPE") return { status: "ok" };
           if (raw === "LOCKED") return { status: "password-protected", reason: "Encrypted" };
           if (raw === "EMPTY") return { status: "empty" };
-          if (name.endsWith(".pic")) return { status: "ok", pages: [{ page: 1, method: "ocr", text: raw }] };
+          if (name.endsWith(".pic"))
+            return { status: "ok", pages: [{ page: 1, method: "recognised", text: raw }] };
           return { status: "ok", pages: [{ page: 1, method: "text", text: raw }] };
         },
       });
@@ -88,7 +89,7 @@ test("extractor registers extensions and methods, extracts pages, and validates 
       id: "demo",
       title: "Demo reader",
       extensions: [".demo", ".pic"],
-      methods: ["text", "ocr"],
+      methods: ["text", "recognised"],
       version: "2",
     },
   ]);
@@ -104,7 +105,7 @@ test("extractor registers extensions and methods, extracts pages, and validates 
   fs.writeFileSync(f2, "347,00 EUR");
   expect(await ext.extract({ extractor: "demo", path: f2, name: "b.pic", size: 10 })).toEqual({
     status: "ok",
-    pages: [{ page: 1, method: "ocr", text: "347,00 EUR" }],
+    pages: [{ page: 1, method: "recognised", text: "347,00 EUR" }],
   });
 
   fs.writeFileSync(f1, "LOCKED");

@@ -522,8 +522,8 @@ export interface ProcessorDefinition {
   run(call: { changed: ChangedResource[]; signal: AbortSignal }): Promise<ProcessorOutput[]>;
 }
 
-/** `"text"` when read directly from the file; `"ocr"` when recognised from an image. */
-export type ExtractionMethod = "text" | "ocr";
+/** `"text"` when read directly from the file; `"recognised"` when recognised from a picture, recording, or drawing. */
+export type ExtractionMethod = "text" | "recognised";
 
 /** One page or sheet of text read from a file. */
 export interface ExtractedPage {

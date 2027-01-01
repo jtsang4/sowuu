@@ -196,7 +196,7 @@ export interface Extraction {
 
 /** Recognised text can be wrong, and a part of it is enough to say so. */
 export const methodOf = (pages: readonly { method: ExtractionMethod }[]): ExtractionMethod =>
-  pages.some(({ method }) => method === "ocr") ? "ocr" : "text";
+  pages.some(({ method }) => method === "recognised") ? "recognised" : "text";
 
 /**
  * The text of a file, or null if it has none to search or to compare.

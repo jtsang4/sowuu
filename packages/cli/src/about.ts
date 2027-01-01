@@ -107,7 +107,9 @@ export function describeAbout(found: About, again: string, hasFolder: boolean): 
       hasFolder ? "Also belongs to it:" : "Also names it:",
       others.flatMap((r) => [
         head(r, `  (${day(r.updated)})`),
-        ...(r.snippet ? [`    ${r.method === "ocr" ? "(OCR) " : ""}${oneLine(r.snippet)}`] : []),
+        ...(r.snippet
+          ? [`    ${r.method === "recognised" ? "(OCR) " : ""}${oneLine(r.snippet)}`]
+          : []),
         ...(r.latest ? [`    ${r.latest.path}  ${oneLine(r.latest.text)}`] : []),
       ]),
     ],

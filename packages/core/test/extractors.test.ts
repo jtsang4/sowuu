@@ -21,7 +21,7 @@ const READER = `
   };
   export default defineCollector((ctx) => {
     ctx.extractor({ id: "doc", title: "D", extensions: [".bin"], extract: read("text") });
-    ctx.extractor({ id: "pic", title: "P", extensions: [".pic"], methods: ["ocr"], extract: read("ocr") });
+    ctx.extractor({ id: "pic", title: "P", extensions: [".pic"], methods: ["recognised"], extract: read("recognised") });
   });
 `;
 const binary = (text: string) => Buffer.concat([Buffer.from([0]), Buffer.from(text)]);
@@ -72,7 +72,7 @@ test("extracts text and OCR pages into search and read, marks provenance, and ru
           id: "reader",
           title: "Mock reader",
           extensions: [".bin", ".pic"],
-          methods: ["text", "ocr"],
+          methods: ["text", "recognised"],
           version: "1",
           async extract({ path, name }) {
             appendFileSync(${JSON.stringify(log)}, name + "\\n");
@@ -81,7 +81,7 @@ test("extracts text and OCR pages into search and read, marks provenance, and ru
             if (raw === "BROKEN") return { status: "unreadable", reason: "Corrupt header" };
             if (raw === "BLANK") return { status: "empty" };
             if (name.endsWith(".pic"))
-              return { status: "ok", pages: [{ page: 1, method: "ocr", text: raw }] };
+              return { status: "ok", pages: [{ page: 1, method: "recognised", text: raw }] };
             return {
               status: "ok",
               pages: [
@@ -126,22 +126,24 @@ test("extracts text and OCR pages into search and read, marks provenance, and ru
     expect(ocrHits).toHaveLength(1);
     expect(ocrHits[0]!.matches[0]).toMatchObject({
       path: "receipt.pic",
-      method: "ocr",
+      method: "recognised",
     });
     // It has only one.
     expect(ocrHits[0]!.matches[0]).not.toHaveProperty("page");
   });
 
   const preview = core.read({ uri, preview: true })?.preview;
-  expect(preview?.files.find((f) => f.file === "receipt.pic")).toMatchObject({ method: "ocr" });
+  expect(preview?.files.find((f) => f.file === "receipt.pic")).toMatchObject({
+    method: "recognised",
+  });
   expect(preview?.files.find((f) => f.file === "contract.bin")).toMatchObject({ method: "text" });
 
   const readPic = await core.readFile({ uri, file: "receipt.pic" });
   expect(readPic).toMatchObject({
     extracted: {
       status: "ok",
-      method: "ocr",
-      pages: [{ page: 1, method: "ocr", text: "Total 347.00 EUR" }],
+      method: "recognised",
+      pages: [{ page: 1, method: "recognised", text: "Total 347.00 EUR" }],
     },
   });
 
@@ -247,8 +249,8 @@ test("reports unavailable state and names a peer device that can read the format
           id: "image",
           title: "Pictures",
           extensions: [".jpg"],
-          methods: ["ocr"],
-          extract: async () => ({ status: "ok", pages: [{ page: 1, method: "ocr", text: "Hello" }] }),
+          methods: ["recognised"],
+          extract: async () => ({ status: "ok", pages: [{ page: 1, method: "recognised", text: "Hello" }] }),
         });
       });
     `,
@@ -359,7 +361,7 @@ test("on battery documents are read and pictures wait, unless somebody asks for 
   expect(found("egret")).toEqual([]);
   expect(core.unsearched({}).files.map(({ reason }) => reason)).toEqual(["waiting", "waiting"]);
   expect(await textOf("trip", "b.pic")).toMatchObject({
-    method: "ocr",
+    method: "recognised",
     pages: [{ text: "stork" }],
   });
 
@@ -399,6 +401,6 @@ test("text from a file is marked where something is related, and never taken for
   await eventually(() => expect(found("bittern")).toHaveLength(1));
   const { others } = core.about({ things: [{ address: "personal/note/plan" }] } as never);
   const named = (name: string) => others.find(({ uri }) => uri === at(name));
-  expect(named("scans")).toMatchObject({ method: "ocr" });
+  expect(named("scans")).toMatchObject({ method: "recognised" });
   expect(named("papers")?.latest).toMatchObject({ path: "notes/2026-12-01.md" });
 });

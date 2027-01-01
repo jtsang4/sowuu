@@ -50,7 +50,7 @@ const outputsSchema = z.array(
 const pageSchema = z.strictObject({
   page: z.number().int().positive(),
   label: z.string().optional(),
-  method: z.enum(["text", "ocr"]),
+  method: z.enum(["text", "recognised"]),
   text: z.string(),
 });
 const extractionSchema = z.discriminatedUnion("status", [

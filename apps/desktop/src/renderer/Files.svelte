@@ -160,7 +160,7 @@
               {#if item.similar}
                 <span class="mr-1.5 shrink-0 font-sans text-faint">{t("Similar")}</span>
               {/if}
-              {#if item.method === "ocr"}
+              {#if item.method === "recognised"}
                 <span
                   class="mr-1.5 shrink-0 font-sans font-medium text-warn"
                   title={t("Recognised from a picture. Check amounts and dates in the original.")}

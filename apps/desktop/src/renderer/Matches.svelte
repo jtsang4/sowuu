@@ -30,7 +30,7 @@
     {#if match.similar}
       <span class="mr-1.5 text-faint">{t("Similar")}</span>
     {/if}
-    {#if match.method === "ocr"}
+    {#if match.method === "recognised"}
       <span
         class="mr-1.5 font-medium text-warn"
         title={t("Recognised from a picture. Check amounts and dates in the original.")}

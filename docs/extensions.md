@@ -967,9 +967,9 @@ export default defineCollector((ctx) => {
 
 - `extensions` are ends of file names in small letters. For an end that a built-in extension also reads, yours is used.
 - `path` is a copy for this call, with a name that is safe in a command. `name` is the real one.
-- `methods` says what this device can do: `"text"` for what is in the file as text, `"ocr"` for what is recognised and can be wrong.
+- `methods` says what this device can do: `"text"` for what is in the file as text, `"recognised"` for what is recognised (for example from a picture, recording, or drawing) and can be wrong.
   Without `methods` it is `["text"]`. If a program that you need is missing, give `[]`. Sowuu then does not call `extract`,
-  and names another device that can read such files. What only has `"ocr"` waits while the computer runs on its battery.
+  and names another device that can read such files. What only has `"recognised"` waits while the computer runs on its battery.
 - Each page has a `method` too, and Sowuu marks the recognised ones. `label` is shown instead of the number, for example the name of a sheet, or the
   minute in a recording. A file without pages is one page.
 - Give `{ status: "empty" }` when there is no text. `"password-protected"`, `"unreadable"`, `"too-large"` and `"unavailable"` can have

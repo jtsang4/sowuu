@@ -50,7 +50,7 @@ export async function readPdf(
         // A page that says little is read exactly as it is, unless the picture of it says more.
         if (text === undefined) isPartial = true;
         else if (lengthOf(text) > lengthOf(found.text) + 5)
-          Object.assign(found, { method: "ocr", text });
+          Object.assign(found, { method: "recognised", text });
       }
     } else if (poor.some(({ text }) => !text)) {
       if (poor.length === count && poor.every(({ text }) => !text)) return NO_OCR;
