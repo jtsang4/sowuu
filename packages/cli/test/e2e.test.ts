@@ -137,7 +137,7 @@ test("a failed join leaves no config, directory, or background process behind", 
   await expect(device.cli("status")).rejects.toThrow("not set up");
 });
 
-test("a failed join deletes only its own files, and the next one works", async () => {
+test("a failed join deletes only its own files, and the place can be used again", async () => {
   const device = new Device("patient-join");
   const neighbour = join(dir, "patient-join/new/neighbour.txt");
   const root = join(dir, "patient-join/new/context");
@@ -186,12 +186,9 @@ test("a failed join deletes only its own files, and the next one works", async (
   expect(fs.readdirSync(disk)).toEqual(["keep.txt"]);
   expect(fs.existsSync(root)).toBe(false);
 
-  const { invite } = await laptop.json<{ invite: string }>("invite");
-  expect(await device.cli("join", invite, "--root", root, "--name", "Patient")).toContain("Joined");
-  const { id } = (await device.json<{ id: string; name: string }[]>("devices")).find(
-    ({ name }) => name === "Patient",
-  )!;
-  await laptop.cli("devices", "--remove", id);
+  // Not with an invitation of the laptop, because other tests count the devices of its space.
+  expect(await device.cli("init", "--root", root, "--name", "Patient")).toContain("This device");
+  expect(fs.readFileSync(join(disk, "keep.txt"), "utf8")).toBe("mine");
 });
 
 test("a folder of files can be set up after a failed init without replacing a page", async () => {
@@ -1448,6 +1445,7 @@ export default defineTypes((ctx) => {
   ctx.type({ id: "firing", title: "Firing", date: { field: "pickup" }, overview,
     create: { run: () => ({ title: "New", body: "" }) } });
   ctx.type({ id: "firing/paid", title: "Paid", date: { field: "pickup", overdue: overview }, overview });
+  ctx.type({ id: "firing/glaze", title: "Glaze", date: { field: "dry", overdue: { stage: ["open"] } } });
 });`,
       "skill/SKILL.md": "---\nname: kiln\ndescription: Firing for others\n---\n\nAsk first.\n",
     };
@@ -1494,6 +1492,15 @@ export default defineTypes((ctx) => {
     await device.cli("scan");
     expect(await device.cli("status")).toContain("(pickup: 2026-03-10 18:00, overdue)");
     expect(await device.cli("ls", "firing/paid")).toContain("(pickup: 2026-03-10 18:00, overdue)");
+    // What is overdue without being a question has the same form, also with only a month.
+    device.write(
+      "personal/firing/glaze/bowl/index.md",
+      "---\ntitle: Bowl\nstage: open\ndry: 2026-02\n---\n",
+    );
+    await device.cli("scan");
+    const bowl = `${device.at("personal/firing/glaze/bowl")}  Bowl  (dry: 2026-02, overdue)`;
+    expect(await device.cli("status")).toContain(`Overdue: ${bowl}`);
+    expect(await device.cli("ls", "firing/glaze")).toContain(bowl);
     for (let i = 0; i < 10; i++) device.write(`personal/firing/next${i}/index.md`, vase);
     await device.cli("scan");
     expect(await device.cli("status")).toContain("sowuu status --limit 12");
