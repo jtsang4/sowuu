@@ -3,7 +3,7 @@ import { join } from "node:path";
 import { expect, onTestFinished, test, vi } from "vite-plus/test";
 import { KNOWN } from "../src/core.ts";
 import { openReader } from "../src/reader.ts";
-import { eventually, openStore, read, startCore, tempDir } from "./helpers.ts";
+import { eventually, openStore, read, startCore, tempDir, write } from "./helpers.ts";
 import { install, publish } from "./mail.ts";
 
 const TYPES = `
@@ -295,11 +295,11 @@ test("a resource has a limit for the search, and another version of its text com
   const logs = ["log1", "log2", "log3", "log4", "log5"];
   const note = store.put(path, {
     "index.md": "# Long\n",
-    ...Object.fromEntries(logs.map((word) => [word, text(word)])),
+    ...Object.fromEntries(logs.map((word) => [word.replace("log", "part"), text(word)])),
   });
   const found = () => logs.filter((word) => store.search(word).length > 0);
   expect(found()).toEqual(logs.slice(0, 4));
-  expect(store.unsearched({})).toMatchObject([{ path: "log5", reason: "limit" }]);
+  expect(store.unsearched({})).toMatchObject([{ path: "part5", reason: "limit" }]);
 
   store.integrate(note);
   // It is larger than every other file, and those come in the order of their size.
@@ -336,7 +336,7 @@ test("text is found by its contents, once per resource, with each word in its fi
     "original/also.md": "unabridged",
     "files/report": "%PDF-1.7\ndeadline",
     "image.md": Buffer.from("binary\u0000secret"),
-    invalid: Buffer.from([0xff, 0, 0xaa]),
+    damaged: Buffer.from([0xff, 0, 0xaa]),
     utf16: Buffer.from("\ufeffbookcase", "utf16le"),
   });
   for (const [query, file] of [
@@ -362,14 +362,13 @@ test("text is found by its contents, once per resource, with each word in its fi
   ]);
   expect(store.addresses({ query })).toEqual(["sowuu://" + path]);
   expect(store.countOf({ query })).toBe(1);
-  for (const term of ["secret", "deadline", "unabridged", "invalid"])
-    expect(store.search(term)).toEqual([]);
+  for (const term of ["secret", "deadline", "unabridged"]) expect(store.search(term)).toEqual([]);
   expect(
     store
       .unsearched({ prefix: "papers" })
       .map((f) => f.path)
       .sort(),
-  ).toEqual(["files/report", "image.md", "invalid"]);
+  ).toEqual(["damaged", "files/report", "image.md"]);
   const previous = store.head(path)!;
   store.put(path, { "index.md": "# Trip", "files/plan": "No more boxes." });
   expect(store.search("movers")).toEqual([]);
@@ -568,14 +567,13 @@ test("a folder returns matching files best first, caps per resource, and lists a
   ]);
   expect(archive.moreMatches).toBe(2);
 
-  // 2. Searching inside the single folder lists all 7 matching files with no cap, and every excerpt shows the word early.
+  // 2. Searching inside the single folder lists all 7 matching files with no cap, and every excerpt shows the word.
   const inside = store.search("没回", { prefix: folder });
   expect(inside).toHaveLength(1);
   expect(inside[0]!.matches).toHaveLength(7);
   expect(inside[0]!.moreMatches).toBeUndefined();
   const fang = inside[0]!.matches.find((m) => m.path === "b-方姨来电.md")!;
   expect(fang.snippet).toContain("没回");
-  expect(fang.snippet.indexOf("没回")).toBeLessThanOrEqual(15);
 
   // 3. Multi-word query ranks the file with ALL words strictly before single-word files, even if older and later alphabetically.
   const both = store.search("老梁 200", { prefix: "合唱团" });
@@ -589,4 +587,148 @@ test("a folder returns matching files best first, caps per resource, and lists a
   // 4. Searching a word that occurs only in a sub-file's name finds the folder and names that file.
   const byName = store.search("孙老师", { prefix: "合唱团" });
   expect(byName[0]!.matches[0]!.path).toBe("孙老师来电问总谱.md");
+});
+
+/** A folder with these files and the texts in them, each newer than the one before. */
+async function folderOf(files: Record<string, string | Uint8Array>, path = "personal/note/folder") {
+  const store = openStore(tempDir());
+  let time = 1_700_000_000;
+  for (const [name, text] of Object.entries({ "index.md": "# Folder\n", ...files })) {
+    write(store, `${path}/${name}`, text);
+    fs.utimesSync(join(store.root, path, name), ++time, time);
+  }
+  await store.scan();
+  const found = (query: string, options = {}) =>
+    store.search(query, options).flatMap(({ matches }) => matches.map((match) => match.path));
+  return { store, files: found };
+}
+
+test("letters of any script in one file do not hide the matches in the others", async () => {
+  const { store, files } = await folderOf({
+    "a.md": "İ".repeat(40),
+    "b.md": `${"🎵".repeat(50)} drum ${"🎵".repeat(100)}`,
+    "c.md": "ΟΔΟΣ and crème brûlée",
+    "d.md": "marimba",
+  });
+  expect(files("marimba")).toEqual(["d.md"]);
+  expect(files("BRÛLÉE")).toEqual(["c.md"]);
+  expect(store.search("οδοσ")[0]!.snippet).toContain("ΟΔΟΣ");
+  const { snippet } = store.search("drum")[0]!;
+  expect(snippet).toContain("drum");
+  expect(snippet.isWellFormed()).toBe(true);
+});
+
+test("an excerpt keeps what comes before the word", async () => {
+  const { store } = await folderOf({ "a.md": "We decided not to buy any of the blue tiles." });
+  expect(store.search("tiles")[0]!.snippet).toContain("decided not to buy");
+});
+
+test("the newest file stays first after somebody has looked at the history", async () => {
+  const { store, files } = await folderOf({ "a.md": "oak 1", "b.md": "oak 2", "c.md": "oak 3" });
+  expect(files("oak")).toEqual(["c.md", "b.md", "a.md"]);
+  await store.versions.complete("personal/note/folder");
+  expect(files("oak")).toEqual(["c.md", "b.md", "a.md"]);
+});
+
+test("a few words lead to the files that have most of them, and to each of the words", async () => {
+  const names = Array.from({ length: 30 }, (_, i) => `later ${i}.md`);
+  const { store, files } = await folderOf({
+    "all.md": "slate roof by Oona",
+    "only.md": "zinc",
+    ...Object.fromEntries(names.map((name) => [name, "roof"])),
+  });
+  expect(files("roof slate oona")[0]).toBe("all.md");
+  expect(files("roof zinc")).toHaveLength(5);
+  expect(files("roof zinc")).toContain("only.md");
+  // The title is above the files already. An empty page below it says nothing.
+  expect(files("folder zinc")).toEqual(["only.md"]);
+  expect(files("folder")).toEqual(["index.md"]);
+
+  expect(store.search("roof")[0]!.moreMatches).toBe(26);
+  expect(files("roof", { prefix: "personal/note/folder" })).toHaveLength(31);
+  expect(files("roof", { prefix: "personal/note/folder", limit: 7 })).toHaveLength(7);
+});
+
+test("a search in a very large folder has an end", async () => {
+  const names = Array.from({ length: 70 }, (_, i) => [`${i}.md`, "roof"] as const);
+  const { store } = await folderOf(Object.fromEntries(names));
+  const [found] = store.search("roof", { prefix: "personal/note/folder" });
+  expect(found).toMatchObject({ matches: { length: 50 }, moreMatches: 20 });
+});
+
+test("another version of a file comes after the files as they are, unless it has more of the words", () => {
+  const store = openStore(tempDir());
+  const path = "personal/note/folder";
+  const note = store.put(path, { "index.md": "# Folder\n", "a.md": "oak", "b.md": "oak" });
+  store.integrate(note);
+  const copy = store.blobs.putFile("a.md", Buffer.from("oak and slate"));
+  store.integrate({
+    ...note,
+    id: "next",
+    parent: note.id,
+    conflicts: [{ id: "abcdef", device: "phone", files: [copy], base: [] }],
+  });
+  const found = (query: string) =>
+    store.search(query)[0]!.matches.map(({ path: file, conflict }) => [file, conflict === true]);
+  const other = [expect.stringMatching(/^conflicts\/.+\/a\.md$/), true];
+  expect(found("oak")).toEqual([["a.md", false], ["b.md", false], other]);
+  expect(found("oak slate")[0]).toEqual(other);
+});
+
+test("with many folders, each shows fewer files", async () => {
+  const { store } = await folderOf({});
+  const add = (folder: number) => {
+    for (let n = 0; n < 9; n++) write(store, `personal/note/f${folder}/${n}.md`, "slate");
+    write(store, `personal/note/f${folder}/index.md`, "# F");
+  };
+  const shown = () => new Set(store.search("slate").map(({ matches }) => matches.length));
+  for (let n = 0; n < 3; n++) add(n);
+  // Pages without files cost nothing, so they take nothing from the folders.
+  for (let n = 0; n < 9; n++) write(store, `personal/note/n${n}/index.md`, "# N\n\nslate");
+  await store.scan();
+  expect(shown()).toEqual(new Set([5, 1]));
+  for (let n = 3; n < 12; n++) add(n);
+  await store.scan();
+  expect(store.search("slate", { prefix: "personal/note" })[0]!.moreMatches).toBe(7);
+  expect(shown()).toEqual(new Set([2, 1]));
+});
+
+test("names of files are found, also of a picture, but rank like text and not by their format", async () => {
+  const { store, files } = await folderOf({
+    "sheets/poster roof.pdf": "%PDF-1.7",
+    "roof 1.md": "a",
+    "roof 2.md": "b",
+  });
+  expect(files("poster")).toEqual(["sheets/poster roof.pdf"]);
+  expect(files("pdf")).toEqual([]);
+  for (let i = 0; i < 30; i++) {
+    write(store, `personal/note/n${i}/index.md`, `# Note ${i}\n`);
+    write(store, `personal/note/n${i}/export.json`, "{}");
+  }
+  write(store, "personal/note/format/index.md", "# Format\n\nThe parser takes json with comments.");
+  write(store, "personal/note/house/index.md", "# Roof\n\nIt leaks.");
+  await store.scan();
+  expect(store.search("json").map(({ title }) => title)).toEqual(["Format"]);
+  expect(store.search("roof").map(({ title }) => title)).toEqual(["Roof", "Folder"]);
+});
+
+test("names of files are indexed again after an older Sowuu wrote to the store", async () => {
+  const dir = tempDir();
+  const store = openStore(dir);
+  write(store, "personal/note/folder/index.md", "# Folder\n");
+  write(store, "personal/note/folder/poster.md", "a");
+  await store.scan();
+  // It indexes only the texts.
+  const { db } = store;
+  db.run("DELETE FROM search WHERE rowid IN (SELECT id FROM search_content)");
+  const text = "# Folder\n\n\n\na";
+  db.run(
+    "INSERT INTO search VALUES ('personal/note/folder', 'Folder' || char(10) || 'note/folder', ?)",
+    text,
+  );
+  const parts = '[{"file":"index.md","end":9},{"file":"poster.md","end":12}]';
+  db.run("UPDATE search_files SET parts = ?, size = octet_length(?)", parts, text);
+  db.close();
+  const again = openStore(dir);
+  await eventually(() => expect(again.search("poster")).toHaveLength(1));
 });

@@ -66,11 +66,11 @@ import { readSaid } from "./said.ts";
 import {
   excerpts,
   fieldWith,
-  indexedNames,
   indexedText,
-  MAX_FILE_MATCHES,
+  MAX_FILES_OF_ONE,
   MAX_INDEXED,
   previews,
+  sharedLimit,
 } from "./search.ts";
 import type { FileMatch, Omission } from "./search.ts";
 
@@ -165,7 +165,7 @@ export interface SearchResult extends ResourceSummary {
   /** The first of the matches. */
   snippet: string;
   matches: FileMatch[];
-  /** Additional matching files in this resource omitted by `fileLimit`. */
+  /** How many more files have some of the words. */
   moreMatches?: number;
 }
 
@@ -544,38 +544,42 @@ export class Store {
     return this.db.all<ResourceRow>(sql).map((row) => this.#summary(row));
   }
 
+  /** `fileLimit`: how many files of each resource, and 0 for all. In a single resource, `limit` counts its files. */
   search(
     query: string,
     options: Omit<Filter, "query"> & { limit?: number; fileLimit?: number } = {},
   ): SearchResult[] {
-    const { limit = 20, fileLimit, ...rest } = options;
+    const { limit, fileLimit, ...rest } = options;
     const terms = termsOf(query);
     if (terms.length === 0) return [];
     const { sql, values } = matching({ query, ...rest }, false, this.#dateFor(rest.prefix ?? ""));
     // Sort only row numbers. A common word can match thousands of long documents.
-    const rows = this.db.all<ResourceRow & { body: string; parts: string | null }>(
-      `SELECT r.*, c.c2 AS body, f.parts FROM (
+    const rows = this.db.all<
+      ResourceRow & {
+        body: string;
+        parts: string | null;
+        omitted: string | null;
+        hasFiles: number | null;
+      }
+    >(
+      `SELECT r.*, c.c2 AS body, f.parts, f.omitted, json_array_length(f.parts) > 1 AS hasFiles FROM (
          SELECT r.rowid AS resource, s.id, round(s.score) AS score, ${RESOURCE_TIME} AS updated ${sql}
          ORDER BY score, updated DESC, r.path LIMIT ?
        ) h JOIN resources r ON r.rowid = h.resource JOIN search_content c ON c.id = h.id
        LEFT JOIN search_files f ON f.path = r.path AND f.head = r.head
        ORDER BY h.score, h.updated DESC, r.path`,
       ...values,
-      limit,
+      limit ?? 20,
     );
-    const target = rest.prefix?.normalize();
-    const isOneFolder =
-      !!target &&
-      rows.length === 1 &&
-      (rows[0]!.path === target || rows[0]!.path.slice(rows[0]!.path.indexOf("/") + 1) === target);
-    const maxFiles = fileLimit ?? (isOneFolder ? 0 : MAX_FILE_MATCHES);
+    const only = rest.prefix?.normalize();
+    const share = sharedLimit(rows.filter(({ hasFiles }) => hasFiles).length);
     return rows.map((r) => {
       const indexed = r.parts
-        ? { body: r.body, parts: r.parts }
+        ? { body: r.body, parts: r.parts, omitted: r.omitted }
         : this.#textForSearch(this.revision(r.head)!);
       const summary = this.#summary(r);
-      const { matches, more } = excerpts(indexed.body, indexed.parts, summary, terms, {
-        limit: maxFiles,
+      const { matches, more } = excerpts(indexed, summary, terms, {
+        limit: fileLimit ?? (r.path === only ? (limit ?? MAX_FILES_OF_ONE) : share),
         newer: (files) => this.#fileTimes(r.path, files),
       });
       return {
@@ -588,53 +592,19 @@ export class Store {
   }
 
   /**
-   * Last-known modification time (ms) of matching files inside a resource, from local disk stats and
-   * recorded file history. Point-looked-up when few files match so a 100,000-file folder stays fast.
+   * When each file was written here, as the last look at the disk found it. The history cannot tell it: it has the time
+   * when Sowuu first saw a folder for all of its files, and only once somebody has asked for it. In seconds, because the
+   * order in which files arrived together says nothing.
    */
-  #fileTimes(path: string, files: readonly string[]): Map<string, number> {
-    const times = new Map<string, number>();
-    const note = (file: string, ms: number) => {
-      if (ms > (times.get(file) ?? 0)) times.set(file, ms);
-    };
-    const mtimeMs = (stat: string): number => {
-      const mtimeNs = stat.split(":")[1];
-      return mtimeNs ? Number(BigInt(mtimeNs) / 1_000_000n) : 0;
-    };
-    if (files.length <= 200) {
-      for (const file of files) {
-        const cached = this.db.get<{ stat: string }>(
-          "SELECT stat FROM file_cache WHERE path = ?",
-          `${path}/${file}`,
-        );
-        if (cached) note(file, mtimeMs(cached.stat));
-        const hist = this.db.get<{ time: number | null }>(
-          `SELECT max(v.time) AS time FROM changed_files c JOIN versions v ON v.seq = c.seq
-           WHERE c.path = ? AND c.file = ? AND c.entry IS NOT NULL`,
-          path,
-          file,
-        );
-        if (hist?.time) note(file, hist.time);
-      }
-      return times;
-    }
-    const prefix = `${path}/`;
-    const end = `${path}0`;
-    for (const row of this.db.all<{ file: string; stat: string }>(
-      "SELECT substr(path, ?) AS file, stat FROM file_cache WHERE path >= ? AND path < ?",
-      prefix.length + 1,
-      prefix,
-      end,
-    )) {
-      note(row.file, mtimeMs(row.stat));
-    }
-    for (const row of this.db.all<{ file: string; time: number }>(
-      `SELECT c.file, max(v.time) AS time FROM changed_files c JOIN versions v ON v.seq = c.seq
-       WHERE c.path = ? AND c.entry IS NOT NULL GROUP BY c.file`,
+  #fileTimes(path: string, files: string[]): Map<string, number> {
+    const rows = this.db.all<{ file: string; stat: string }>(
+      `SELECT j.value AS file, c.stat FROM json_each(?) j JOIN file_cache c ON c.path = ? || '/' || j.value`,
+      JSON.stringify(files),
       path,
-    )) {
-      note(row.file, row.time);
-    }
-    return times;
+    );
+    return new Map(
+      rows.map(({ file, stat }) => [file, Math.floor(Number(stat.split(":")[1]) / 1e9)]),
+    );
   }
 
   /**
@@ -2767,9 +2737,7 @@ export class Store {
   #index(revision: Revision, title: string, body?: string): boolean {
     const { path, deleted, kind, id } = revision;
     const text = deleted || kind === "system" ? null : this.#textForSearch(revision, body);
-    const named = text
-      ? indexedNames(title, path, text.parts)
-      : title + "\n" + path.slice(path.indexOf("/") + 1);
+    const named = title + "\n" + path.slice(path.indexOf("/") + 1);
     if (text) {
       this.db.run(
         "INSERT OR REPLACE INTO search_files VALUES (?, ?, ?, ?, ?)",
@@ -2807,9 +2775,8 @@ export class Store {
    * Comparing heads and sizes also catches what an older program did since the last run. */
   #indexOthers(after = "", changed = 0, unreadable: readonly string[] = []): void {
     if (!this.db.sql.isOpen) return;
-    // Earlier stores read 007 as 7, a day without a time as UTC, and indexed no sub-file names.
+    // Earlier stores read 007 as 7 and a day without a time as midnight in UTC.
     const refresh = !this.db.kv("indexed-fields");
-    const refreshNames = !this.db.kv("indexed-file-names");
     const rows = this.db.all<{
       path: string;
       title: string;
@@ -2820,8 +2787,8 @@ export class Store {
     }>(
       `SELECT r.path, r.title, r.head,
            (f.head IS NOT r.head
-             OR instr(ifnull((SELECT c1 FROM search_content WHERE c0 = r.path), ''), r.title || char(10) || substr(r.path,instr(r.path,'/')+1)) != 1
-             OR (? AND json_array_length(f.parts) > 1)
+             OR (SELECT c1 FROM search_content WHERE c0 = r.path) IS NOT r.title || char(10) || substr(r.path,instr(r.path,'/')+1)
+             OR ((f.omitted IS NOT NULL OR json_array_length(f.parts) > 1) AND f.parts ->> '$[0].names' IS NULL)
              OR f.size IS NOT (SELECT octet_length(c2) FROM search_content WHERE c0 = r.path)) AS missing,
            CASE WHEN ? THEN EXISTS (SELECT 1 FROM json_tree(r.meta) WHERE type IN ('integer','real')) END AS numbered,
            CASE WHEN ? AND (r.meta ->> '$.date') GLOB '????-??-??' THEN r.meta ->> '$.date' END AS day
@@ -2830,7 +2797,6 @@ export class Store {
          AND (missing OR numbered OR day IS NOT NULL)
          AND r.path NOT IN (SELECT value FROM json_each(?))
        ORDER BY r.path LIMIT 64`,
-      Number(refreshNames),
       Number(refresh),
       Number(refresh),
       after,
@@ -2839,7 +2805,6 @@ export class Store {
     if (!rows.length) {
       if (unreadable.length) return void setTimeout(() => this.#indexOthers(), 60_000).unref();
       if (refresh) this.db.setKv("indexed-fields", true);
-      if (refreshNames) this.db.setKv("indexed-file-names", true);
       if (this.#indexing) {
         this.#indexing = false;
         this.events.emit("change", []);

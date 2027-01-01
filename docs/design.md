@@ -106,11 +106,14 @@ finds nothing names what is similar and does nothing. Where a command takes a ty
   this saving the folder, since a person wants that and not a file.
 - `index.md` has metadata as YAML frontmatter, then Markdown. Address and type follow from the path,
   so they are not repeated in the file, where they could become wrong.
-- A search finds words across files and indexed file names in one resource. It returns matching files best first
-  (all words, then more of them, then newer) up to five per resource, with a count of the rest and the command that
-  lists all of them, and marks text from a conflict copy as the other version. Searching inside one folder lists all
-  matching files there. `original/` holds raw source data, often another copy of the readable text, and stays out of
-  search.
+- A search finds words across the files of one resource and in their names. It shows the files with the most of them
+  first, and of these the one written last on this device. Each resource shows five, or down to two when
+  many folders match, so that a large one does not push the others out and an agent does not read long lists. Then it
+  says how many more there are and the command that lists them. A search in one resource shows fifty. Each word
+  that is in any file is in one of those shown, as far as there is room. Text from a conflict copy is marked as the other version.
+- Names of files count as much as text, not as a title, and without their ending, or `json` would find every note with
+  an export beside it. Names of files without text, such as pictures, count too.
+- `original/` holds raw source data, often another copy of the readable text, and stays out of search.
 - Search uses the title and body of Markdown and the text of other files as written, including markup.
   It recognises UTF-8 and UTF-16 attachments with a byte order mark by their contents. In a mail it decodes the
   headers and the parts that are text, and in calendars and contacts it joins wrapped lines. It reads up to 1 MB per
@@ -1172,7 +1175,7 @@ An older Sowuu ignores the new entries in device reports. Answers and pauses sti
   only in part, with the reason. A search that finds nothing says how many there are. Both leave out `original/`, the raw
   data of a source, so that one question has one answer, and the list says how many that are. `sowuu read` prints the whole text of a resource and previews up to eight current text attachments.
   With `--json`, it gives the text and the complete file list, and `search` gives the first `snippet`,
-  `matches` with their paths and excerpts, and `moreMatches` when more files in that folder matched.
+  `matches` with their paths and excerpts, and in `moreMatches` how many files more there are.
 - **A search takes what somebody has at hand**: a link, an address, a folder. What belongs to it is what names exactly this, one
   step away and never further, so a page that links to everything leads nowhere. Nothing is guessed from similar words.
   - The answer begins with what the user wrote in these places (`said` of a source), because a ban or a decision often
