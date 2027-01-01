@@ -298,4 +298,5 @@ test("ask documents user-sent copyable drafts and stays within skill word limits
   expect(words("asking.md")).toBeLessThanOrEqual(621);
   const asking = fs.readFileSync(join(skillDir, "asking.md"), "utf8");
   expect(asking).toMatch(/copy and send themselves[\s\S]*step-text[\s\S]*step-words/);
+  expect(asking).toMatch(/same person in the same message is \*\*one card\*\*/);
 });

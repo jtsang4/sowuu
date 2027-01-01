@@ -25,6 +25,8 @@ Offer one, never two: put the agent part first and the rest in `next`. Name what
 
 ## One matter, one card
 
+What goes to the same person in the same message is **one card**, not separate cards per point — put the combined message in `step-text` and use `instead` for partial or alternate outcomes.
+
 Check all open cards first. Don't re-ask to reword. Replace an open card (`replaces` + one-sentence `because` naming what changed and where) **only** if a yes to it would now do the wrong thing.
 
 Info-only cards are only for harm or missed deadlines (title states what to do/avoid; one choice like “Got it”). Everything else stays in your reply or report.
