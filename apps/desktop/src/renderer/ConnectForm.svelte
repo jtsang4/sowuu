@@ -2,7 +2,8 @@
   import { Button, Labeled, Problem, Section, t, Tabs } from "@sowuu/ui";
   import { call, Task } from "./core.svelte.ts";
 
-  const { onrecovery }: { onrecovery: (code: string) => void } = $props();
+  const { onrecovery }: { onrecovery: (value: { server: string; code: string }) => void } =
+    $props();
   let mode = $state<"new" | "join" | "recover">("new");
   let server = $state("");
   let secret = $state("");
@@ -12,7 +13,11 @@
   const send = async () => {
     if (mode === "join") await call("join", { invite: secret });
     else if (mode === "recover") await call("join", { server, recoveryCode: secret });
-    else onrecovery((await call("connect", { server, token: secret.trim() })).recoveryCode);
+    else {
+      const normalized = server.trim().replace(/\/+$/, "");
+      const { recoveryCode } = await call("connect", { server: normalized, token: secret.trim() });
+      onrecovery({ server: normalized, code: recoveryCode });
+    }
   };
   const connect = new Task(send, { inForm: true });
 </script>

@@ -2353,13 +2353,15 @@ program
   .requiredOption("--token <token>", "access token from the server data directory")
   .action(
     withClient(async (client, server: string, { token }: { token: string }) => {
-      const result = await client.connect({ server, token });
-      print(result, () =>
+      const normalized = server.trim().replace(/\/+$/, "");
+      const result = await client.connect({ server: normalized, token });
+      print({ ...result, server: normalized }, () =>
         [
           "Connected.",
+          `Server: ${normalized}`,
           `Recovery code: ${result.recoveryCode}`,
-          "Keep it somewhere safe. It is not shown again, and without it nobody can read your",
-          "context if you lose all your devices.",
+          "Keep both somewhere safe. The code is not shown again, and if you lose all your devices",
+          "you need both to recover your context (`sowuu join --server <url> --recovery <code>`).",
           "Add another device: run `sowuu invite` here and `sowuu join` there.",
         ].join("\n"),
       );
@@ -2490,7 +2492,14 @@ program
   .action(
     withClient(async (client) => {
       const code = await client.renewRecoveryCode();
-      print({ code }, () => `${code}\nThe previous code no longer works.`);
+      const server = (await client.status()).spaces[0]?.server;
+      print({ code, ...(server && { server }) }, () =>
+        [
+          ...(server ? [`Server: ${server}`] : []),
+          `Recovery code: ${code}`,
+          "Keep both somewhere safe. The previous code no longer works.",
+        ].join("\n"),
+      );
     }),
   );
 

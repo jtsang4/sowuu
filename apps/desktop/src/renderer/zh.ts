@@ -572,8 +572,8 @@ export default {
   "Recent events": "最近事件",
   Dismiss: "忽略",
   "Your recovery code": "你的恢复码",
-  "Keep it somewhere safe outside this device. It is shown only once. If you lose all devices, nothing else can decrypt your context.":
-    "请把它保存在本机以外的安全位置。它只显示一次。如果所有设备都丢失，只有它能解密你的内容。",
+  "Keep both the server address and the code somewhere safe outside this device. The code is shown only once. If you lose all devices, you need both to recover your context.":
+    "请把服务器地址和恢复码一起保存在本机以外的安全位置。恢复码只显示一次。如果所有设备都丢失，恢复内容时两者缺一不可。",
   "I have saved it": "我已保存",
   "Sowuu is not running": "Sowuu 未运行",
   "Sowuu's background process is not responding.": "Sowuu 的后台进程没有响应。",

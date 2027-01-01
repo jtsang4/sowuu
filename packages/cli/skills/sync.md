@@ -73,8 +73,8 @@ sowuu sync                                                # wait for a sync on t
 ```
 
 - Use the server's HTTPS address instead for other computers.
-- `connect` prints a recovery code once. The user has to keep it. Without it and without a device, nobody
-  can read the context again. Do not write it into a file or repeat it later.
+- `connect` and `recovery-code` print the server address and recovery code together once. The user has to keep both. Without them and without a device, nobody
+  can read the context again. Do not write the code into a file or repeat it later.
 - An invitation gives access to everything. Pass it only through the standard input:
   `printf %s "$INVITATION" | sowuu join`.
 - A machine without a screen works the same. Add `sowuu service install`, and on Linux

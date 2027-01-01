@@ -9,7 +9,7 @@
     space: Awaited<ReturnType<Client["status"]>>["spaces"][number];
     /** ID of this device. */
     here: string;
-    onrecovery: (code: string) => void;
+    onrecovery: (value: { server: string; code: string }) => void;
   }
   const { space, here, onrecovery }: Props = $props();
 
@@ -20,7 +20,9 @@
   const invite = new Task(async () => {
     invitation = await call("invite", {});
   });
-  const renew = new Task(async () => onrecovery(await call("renewRecoveryCode", {})));
+  const renew = new Task(async () =>
+    onrecovery({ server: space.server, code: await call("renewRecoveryCode", {}) }),
+  );
   const revoke = new Task((device: string) => call("revoke", { device }));
   const sync = new Task(() => call("sync"));
   const disconnect = new Task(() => call("disconnect", {}));

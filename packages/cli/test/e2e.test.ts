@@ -1967,3 +1967,16 @@ test("sowuu search hints at Deleted when nothing live matches", async () => {
   expect(byBody).toContain("1 resource in Deleted (not searched by body)");
   expect(byBody).toContain("sowuu ls --deleted");
 });
+
+test("sowuu connect and sowuu recovery-code print server address and recovery code together", async () => {
+  const d = new Device("recovery-pair");
+  onTestFinished(async () => void (await d.cli("daemon", "stop")));
+  await d.cli("init", "--root", d.root, "--name", "Owner");
+  const serverUrl = `http://127.0.0.1:${port}`;
+  const connected = await d.cli("connect", serverUrl, "--token", token);
+  expect(connected).toContain(`Server: ${serverUrl}`);
+  expect(connected).toMatch(/Recovery code: [A-Z0-9-]{39}/);
+  const rotated = await d.cli("recovery-code");
+  expect(rotated).toContain(`Server: ${serverUrl}`);
+  expect(rotated).toMatch(/Recovery code: [A-Z0-9-]{39}/);
+});

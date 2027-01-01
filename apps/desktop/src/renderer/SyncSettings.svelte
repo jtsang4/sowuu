@@ -7,9 +7,9 @@
   import SpaceSettings from "./SpaceSettings.svelte";
 
   const status = live("status");
-  let recovery = $state<string | null>(null);
+  let recovery = $state<{ server: string; code: string } | null>(null);
   const movedAside = new Set(["read-only", "mirror", "in-the-way"]);
-  const onrecovery = (code: string) => (recovery = code);
+  const onrecovery = (value: { server: string; code: string }) => (recovery = value);
 </script>
 
 {#if status.data}
@@ -46,10 +46,12 @@
 {#if recovery !== null}
   <Dialog title={t("Your recovery code")} onclose={() => (recovery = null)} required>
     <div class="space-y-4">
-      <CopyBox text={recovery} />
+      <CopyBox
+        text={`${t("Server address")}: ${recovery.server}\n${t("Recovery code")}: ${recovery.code}`}
+      />
       <p class="text-muted">
         {t(
-          "Keep it somewhere safe outside this device. It is shown only once. If you lose all devices, nothing else can decrypt your context.",
+          "Keep both the server address and the code somewhere safe outside this device. The code is shown only once. If you lose all devices, you need both to recover your context.",
         )}
       </p>
       <div class="flex justify-end">
