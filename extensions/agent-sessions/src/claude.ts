@@ -143,6 +143,6 @@ export const claude: Adapter = {
   find: async (directories) => group(await piecesIn(directories)),
   read: (_, pieces) => read(pieces),
   name: nameOf,
-  typed: (directories) => history.in(beside(directories)),
+  typed: (directories) => history.in(beside(directories, ["projects"])),
   parse: parseClaude,
 };

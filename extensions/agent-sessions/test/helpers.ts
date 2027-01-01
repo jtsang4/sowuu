@@ -39,6 +39,7 @@ export async function open(
   sowuu = new Map<string, { dir: string }>(),
 ) {
   const sources: SourceDefinition[] = [];
+  let listCalls = 0;
   const context = {
     device: { slug: "laptop" },
     safeFileName: (name: string) => name,
@@ -48,7 +49,10 @@ export async function open(
       return text;
     },
     resources: {
-      list: async () => [...sowuu.keys()].map((n) => ({ uri: `sowuu://personal/x/laptop/${n}` })),
+      list: async () => {
+        listCalls++;
+        return [...sowuu.keys()].map((n) => ({ uri: `sowuu://personal/x/laptop/${n}` }));
+      },
       read: async (uri: string) => (sowuu.get(uri.split("/").at(-1)!) as Resource) ?? null,
     },
     folderName: sharedNameOf,
@@ -68,7 +72,7 @@ export async function open(
       stored: (stored as StoredContent) ?? null,
     }))!;
   };
-  return { list, read };
+  return { list, read, listCalls: () => listCalls };
 }
 export const names = (files: object = {}) => Object.keys(files).sort();
 export const unpack = (content: unknown) => zstdDecompressSync(content as Uint8Array).toString();

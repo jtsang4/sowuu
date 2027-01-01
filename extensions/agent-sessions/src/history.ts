@@ -1,6 +1,7 @@
-import { join } from "node:path";
+import * as fs from "node:fs/promises";
+import { basename, join } from "node:path";
 import type { Said } from "@sowuu/sdk";
-import { pieceOf, recordsOf } from "./files.ts";
+import { pieceOf } from "./files.ts";
 import { BACKGROUND, isCommand, isObject, textOf, Transcript } from "./session.ts";
 import type { Json, Session } from "./session.ts";
 
@@ -66,8 +67,19 @@ export class History {
       if (!piece) continue;
       const version = `${piece.size} ${piece.time}`;
       const known = this.#files.get(file);
-      const lines = known?.version === version ? known.lines : await this.#linesOf(file);
-      now.set(file, { version, lines });
+      if (known?.version === version) {
+        now.set(file, known);
+        continue;
+      }
+      const read = await this.#linesOf(file);
+      if (!read) {
+        if (known) now.set(file, { version: "", lines: known.lines });
+        continue;
+      }
+      const after = await pieceOf(file, file);
+      const stable =
+        !read.hasPartial && after !== null && `${after.size} ${after.time}` === version;
+      now.set(file, { version: stable ? version : "", lines: read.lines });
     }
     this.#files = now;
     const all = [...now.values()].flatMap(({ lines }) => lines);
@@ -77,15 +89,40 @@ export class History {
     );
   }
 
-  async #linesOf(file: string): Promise<Line[]> {
-    const records = [...(await recordsOf(file))];
-    return records.flatMap((record) => (isObject(record) && this.#read(record)) || []);
+  async #linesOf(file: string): Promise<{ lines: Line[]; hasPartial: boolean } | null> {
+    const content = await fs.readFile(file).catch(() => null);
+    if (!content) return null;
+    const lines: Line[] = [];
+    let hasPartial = false;
+    for (let from = 0; from < content.length;) {
+      const end = content.indexOf(10, from);
+      const raw = content.toString("utf8", from, end < 0 ? undefined : end);
+      from = end < 0 ? content.length : end + 1;
+      if (!raw.trim()) continue;
+      try {
+        const record: unknown = JSON.parse(raw);
+        const parsed = isObject(record) ? this.#read(record) : null;
+        if (parsed) lines.push(parsed);
+      } catch {
+        hasPartial = true;
+      }
+    }
+    return { lines, hasPartial };
   }
 }
 
-/** The file with this name beside each directory with conversations. */
-export const beside = (directories: string[], name = "history.jsonl") =>
-  directories.map((directory) => join(directory, "..", name));
+/**
+ * The file with this name beside standard session subdirectories (such as `projects` or `sessions`),
+ * or inside another configured directory so a custom path never reads outside it.
+ */
+export const beside = (
+  directories: string[],
+  subfolders: readonly string[],
+  name = "history.jsonl",
+) =>
+  directories.map((directory) =>
+    subfolders.includes(basename(directory)) ? join(directory, "..", name) : join(directory, name),
+  );
 
 const plain = (text: string) => text.replace(/\s+/g, " ").trim();
 const MARK = /\[(?:Pasted text|Image|\.{3}Truncated text) #\d+[^\]]*\]/;

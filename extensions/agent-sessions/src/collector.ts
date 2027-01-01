@@ -106,9 +106,18 @@ function sourceFor(agent: AgentId, ctx: CollectorContext): SourceDefinition {
     const ids = all.map(({ uri }) => uri.slice(uri.lastIndexOf("/") + 1));
     return ids.filter((id) => !found.has(id));
   }
+  /** IDs already stored under `prefix`, cached once per `changes` cycle so `gone` does not list them one by one. */
+  let elsewhere: Promise<Set<string>> | null = null;
   /** Whether it is there from the time when this device had another name. */
   async function isElsewhere(id: string): Promise<boolean> {
-    return (await ctx.resources.list(prefix)).some(({ uri }) => uri.endsWith(`/${id}`));
+    elsewhere ??= ctx.resources
+      .list(prefix)
+      .then((all) => new Set(all.map(({ uri }) => uri.slice(uri.lastIndexOf("/") + 1))))
+      .catch((error: unknown) => {
+        elsewhere = null;
+        throw error;
+      });
+    return (await elsewhere).has(id);
   }
   /** Reads the transcript that Sowuu kept, if it alone is enough. Its agents stay as they were stored. */
   async function fromStored(item: string): Promise<Whole | null> {
@@ -132,6 +141,7 @@ function sourceFor(agent: AgentId, ctx: CollectorContext): SourceDefinition {
     async changes({ params: { directory }, cursor }) {
       const directories = typeof directory === "string" ? [directory] : adapter.directories;
       places.clear();
+      elsewhere = null;
       const conversations = await adapter.find(directories);
       // An address can have only some characters.
       found = new Map([...conversations].map(([id, pieces]) => [ctx.safeId(id), { id, pieces }]));

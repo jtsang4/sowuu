@@ -113,7 +113,8 @@ class Codex implements Adapter {
   absorbed = () => this.#absorbed;
   name = nameOf;
   readonly #history = new History(READERS.codex);
-  typed = (directories: string[]) => this.#history.in(beside(directories));
+  typed = (directories: string[]) =>
+    this.#history.in(beside(directories, ["sessions", "archived_sessions"]));
 
   /** The files of each conversation: its own, the newest first, and then those of its agents. */
   async find(directories: string[]): Promise<Map<string, Piece[]>> {

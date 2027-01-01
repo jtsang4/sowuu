@@ -1,6 +1,7 @@
 import * as fs from "node:fs";
 import { join } from "node:path";
 import { expect, test } from "vite-plus/test";
+import { History, READERS } from "../src/history.ts";
 import { directory, id, open } from "./helpers.ts";
 
 const DAY = 24 * 3_600_000;
@@ -150,4 +151,45 @@ test("Antigravity and Grok: the same from their histories", async () => {
   const grok = await open("grok", dir);
   expect((await grok.list()).items).toHaveLength(1);
   expect((await grok.read(2)).said).toMatchObject([{ text: "By bus" }]);
+});
+
+test("custom directories do not read history outside them, and a live write is not cached partial", async () => {
+  const { dir, write } = directory();
+  write("history.jsonl", [line(1, "Outside the configured folder")]);
+  fs.mkdirSync(join(dir, "subset"));
+  const claude = await open("claude-code", join(dir, "subset"));
+  expect((await claude.list()).items).toEqual([]);
+
+  // Pointing Codex at its home directory still finds history inside it.
+  write("codex-home/history.jsonl", [
+    { session_id: id(2), ts: ago(40) / 1000, text: "Inside home" },
+  ]);
+  const codex = await open("codex", join(dir, "codex-home"));
+  expect((await codex.list()).items.map((item) => item.id)).toEqual([`laptop/${id(2)}`]);
+
+  // A half-written line is skipped without poisoning the cache even if size and mtime match afterwards.
+  const file = join(dir, "live.jsonl");
+  const complete = `${JSON.stringify(line(3, "Finished line"))}\n`;
+  const finished = `${complete}${JSON.stringify(line(3, "Second"))}\n`;
+  const truncated = `${finished.slice(0, -2)}  `;
+  expect(Buffer.byteLength(truncated)).toBe(Buffer.byteLength(finished));
+  const time = new Date(ago(1));
+  fs.writeFileSync(file, truncated);
+  fs.utimesSync(file, time, time);
+  const history = new History(READERS.claude);
+  expect((await history.in([file])).get(id(3))).toHaveLength(1);
+  fs.writeFileSync(file, finished);
+  fs.utimesSync(file, time, time);
+  expect((await history.in([file])).get(id(3))).toHaveLength(2);
+
+  // Fetching several gone conversations checks stored IDs once per cycle, not once per item.
+  write("multi/history.jsonl", [
+    { session_id: id(10), ts: ago(40) / 1000, text: "First gone" },
+    { session_id: id(11), ts: ago(40) / 1000, text: "Second gone" },
+    { session_id: id(12), ts: ago(40) / 1000, text: "Third gone" },
+  ]);
+  const multi = await open("codex", join(dir, "multi"));
+  await multi.list({ form: 3 });
+  await Promise.all([multi.read(10), multi.read(11), multi.read(12)]);
+  expect(multi.listCalls()).toBe(1);
 });
