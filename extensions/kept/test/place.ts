@@ -15,6 +15,7 @@ import { promisify } from "node:util";
 import { afterAll, beforeEach, vi } from "vite-plus/test";
 import type { Resource, Values } from "@sowuu/sdk";
 import { call, createClient, NotRunningError } from "../../../packages/core/src/ipc.ts";
+import { removeDir } from "../../../packages/core/test/remove-dir.ts";
 
 const CLI = join(import.meta.dirname, "../../../packages/cli/dist/main.mjs");
 const run = promisify(execFile);
@@ -79,7 +80,7 @@ export class Place {
     this.disconnect(true);
     this.#way?.close();
     await Promise.allSettled([serverExited, ...this.#devices.map((d) => d.stop())]);
-    fs.rmSync(this.dir, { recursive: true, force: true, maxRetries: 10 });
+    removeDir(this.dir);
   }
 
   /** What it prints and how it ends can change while a test runs. */

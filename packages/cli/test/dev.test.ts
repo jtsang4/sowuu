@@ -5,6 +5,7 @@ import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { afterAll, expect, test } from "vite-plus/test";
+import { removeDir } from "../../core/test/remove-dir.ts";
 
 // Works on extensions the way an agent does that knows only the installed program.
 const REPOSITORY = join(import.meta.dirname, "../../..");
@@ -86,7 +87,7 @@ const edit = (file: string, change: (text: string) => string) =>
 
 afterAll(async () => {
   await Promise.all(trials.map((extension) => dev(extension, "daemon", "stop")));
-  fs.rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
+  removeDir(dir);
 });
 
 test("a new extension works at once and leaves the user's own context alone", async () => {

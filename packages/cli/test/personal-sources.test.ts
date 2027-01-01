@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { promisify } from "node:util";
 import { afterAll, beforeAll, expect, test } from "vite-plus/test";
+import { removeDir } from "../../core/test/remove-dir.ts";
 
 const dir = fs.realpathSync(fs.mkdtempSync(join(tmpdir(), "sources ")));
 const home = join(dir, "home");
@@ -26,7 +27,7 @@ beforeAll(async () => {
 });
 afterAll(async () => {
   await run("daemon", "stop");
-  fs.rmSync(dir, { recursive: true, force: true, maxRetries: 10 });
+  removeDir(dir);
 });
 
 test("even a preview needs permission to run a program or use a key", async () => {

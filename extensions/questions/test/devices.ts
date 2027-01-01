@@ -7,6 +7,7 @@ import { delimiter, dirname, join, sep } from "node:path";
 import { pathToFileURL } from "node:url";
 import { promisify } from "node:util";
 import { vi } from "vite-plus/test";
+import { removeDir } from "../../../packages/core/test/remove-dir.ts";
 
 // Real processes, as somebody has them after installing the package.
 const CLI = join(import.meta.dirname, "../../../packages/cli/dist/main.mjs");
@@ -140,7 +141,7 @@ class Agent {
       serverExited,
       ...this.devices.map((device) => device.cli("daemon", "stop")),
     ]);
-    fs.rmSync(this.dir, { recursive: true, force: true, maxRetries: 5 });
+    removeDir(this.dir);
   }
 }
 

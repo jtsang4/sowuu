@@ -8,6 +8,7 @@ import { DatabaseSync } from "node:sqlite";
 import { pathToFileURL } from "node:url";
 import { createClient } from "@sowuu/core/ipc";
 import { afterAll, beforeAll, describe, expect, test, vi } from "vite-plus/test";
+import { removeDir } from "../../core/test/remove-dir.ts";
 
 const CLI = join(import.meta.dirname, "../dist/main.mjs");
 const dir = fs.realpathSync(fs.mkdtempSync(join(tmpdir(), "sowuu-sandbox-")));
@@ -536,7 +537,7 @@ afterAll(async () => {
     start(process.execPath, [CLI, "daemon", "stop"], { SOWUU_HOME: join(work, "copy") }),
   ]);
   server.kill();
-  fs.rmSync(dir, { recursive: true, force: true, maxRetries: 5 });
+  removeDir(dir);
 });
 
 /** Not all at once, because each one needs processes. */

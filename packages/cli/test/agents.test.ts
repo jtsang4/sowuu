@@ -6,6 +6,7 @@ import { promisify } from "node:util";
 import { afterAll, beforeAll, expect, test, vi } from "vite-plus/test";
 import { AGENT_VARIABLES } from "@sowuu/core/agent-files";
 import { describeDevice } from "../src/agents.ts";
+import { removeDir } from "../../core/test/remove-dir.ts";
 
 // Real processes with a home directory of their own. The one of whoever runs the tests stays as it is.
 const CLI = join(import.meta.dirname, "../dist/main.mjs");
@@ -63,7 +64,7 @@ beforeAll(async () => {
 });
 afterAll(async () => {
   await cli("daemon", "stop");
-  fs.rmSync(dir, { recursive: true, force: true, maxRetries: 5 });
+  removeDir(dir);
 });
 
 test("one command lets the agents know a page, and one takes it back", async () => {

@@ -7,6 +7,7 @@ import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { promisify } from "node:util";
 import { expect, onTestFinished, test, vi } from "vite-plus/test";
+import { removeDir } from "../../../packages/core/test/remove-dir.ts";
 
 // The real command and the real background process. Only ntfy is not the real one.
 const CLI = join(import.meta.dirname, "../../../packages/cli/dist/main.mjs");
@@ -62,7 +63,7 @@ globalThis.setInterval = (run, time, ...rest) => every(run, time === 60_000 ? 20
     (await promisify(execFile)(process.execPath, [CLI, ...args], { env })).stdout.trim();
   onTestFinished(async () => {
     await sowuu("daemon", "stop").catch(() => {});
-    fs.rmSync(dir, { recursive: true, force: true, maxRetries: 10 });
+    removeDir(dir);
   });
   const later = (minutes: number) => fs.writeFileSync(clock, String(shift + minutes * MINUTE));
   later(0);

@@ -14,6 +14,7 @@ import { call, serve } from "@sowuu/core/ipc";
 import { afterAll, beforeAll, expect, onTestFinished, test, vi } from "vite-plus/test";
 import { shown } from "../src/places.ts";
 import { describeChanges } from "../src/changes.ts";
+import { removeDir } from "../../core/test/remove-dir.ts";
 
 // Real processes, real sockets, real files: what a user has after installing the package.
 const CLI = join(import.meta.dirname, "../dist/main.mjs");
@@ -111,7 +112,7 @@ afterAll(async () => {
     serverExited,
     ...[laptop, devbox].map((device) => device.cli("daemon", "stop")),
   ]);
-  fs.rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
+  removeDir(dir);
 });
 
 test("a failed join leaves no config, directory, or background process behind", async () => {
@@ -2128,7 +2129,7 @@ test("daemon stop waits until the background process has actually exited", async
   expect(pid).toBeGreaterThan(0);
   await d.cli("daemon", "stop");
   expect(() => process.kill(pid, 0)).toThrow();
-  fs.rmSync(d.home, { recursive: true, force: true });
+  removeDir(d.home);
 });
 
 test("daemon stop ends a starting extension's worker before returning", async () => {
@@ -2159,7 +2160,9 @@ test("daemon stop ends a starting extension's worker before returning", async ()
     join(extDir, "collector.ts"),
     `import { writeFileSync } from "node:fs";
 import { defineCollector } from "@sowuu/sdk";
-// Outlives an abrupt daemon exit long enough to catch ` + "`daemon stop`" + ` returning before the worker dies.
+// Outlives an abrupt daemon exit long enough to catch ` +
+      "`daemon stop`" +
+      ` returning before the worker dies.
 process.prependListener("disconnect", () => {
   const until = Date.now() + 500;
   while (Date.now() < until) {}

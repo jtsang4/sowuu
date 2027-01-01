@@ -6,6 +6,7 @@ import { promisify } from "node:util";
 import { createClient } from "@sowuu/core/ipc";
 import { expect, onTestFinished, test, vi } from "vite-plus/test";
 import { stopDaemon } from "../src/launch.ts";
+import { removeDir } from "../../core/test/remove-dir.ts";
 
 const CLI = join(import.meta.dirname, "../dist/main.mjs");
 const run = promisify(execFile);
@@ -16,7 +17,7 @@ function world() {
   const stops: (() => unknown)[] = [];
   onTestFinished(async () => {
     for (const stop of stops.reverse()) await stop();
-    fs.rmSync(dir, { recursive: true, force: true, maxRetries: 10 });
+    removeDir(dir);
   });
   const device = (name: string, zone: string) => {
     const home = join(dir, name, "home");

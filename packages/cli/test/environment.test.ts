@@ -9,6 +9,7 @@ import { createConfig } from "@sowuu/core";
 import { createClient } from "@sowuu/core/ipc";
 import { expect, onTestFinished, test, vi } from "vite-plus/test";
 import { stopDaemon } from "../src/launch.ts";
+import { removeDir } from "../../core/test/remove-dir.ts";
 
 const CLI = join(import.meta.dirname, "../dist/main.mjs");
 const run = promisify(execFile);
@@ -55,7 +56,7 @@ eval "$2"
   };
   onTestFinished(async () => {
     await stopDaemon(home);
-    fs.rmSync(dir, { recursive: true, force: true, maxRetries: 10 });
+    removeDir(dir);
   });
   const check = () =>
     cli("run", join(dir, "context/skills/agent-providers/scripts/run.ts"), "--check");

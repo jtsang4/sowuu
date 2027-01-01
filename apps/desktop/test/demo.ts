@@ -8,6 +8,7 @@ import { promisify } from "node:util";
 import { AGENT_VARIABLES } from "@sowuu/core/agent-files";
 import { _electron } from "playwright";
 import type { ElectronApplication, Locator, Page } from "playwright";
+import { removeDir } from "../../../packages/core/test/remove-dir.ts";
 
 const APP = join(import.meta.dirname, "..");
 const CLI = join(APP, "../../packages/cli/dist/main.mjs");
@@ -227,6 +228,6 @@ export class Demo {
         await this.cli(name, "daemon", "stop").catch(() => {});
       }
     }
-    fs.rmSync(this.dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
+    removeDir(this.dir);
   }
 }

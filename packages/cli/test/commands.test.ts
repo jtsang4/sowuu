@@ -5,6 +5,7 @@ import { join, relative } from "node:path";
 import { createInterface } from "node:readline";
 import { afterAll, expect, test } from "vite-plus/test";
 import { OUTSIDE } from "../src/dev.ts";
+import { removeDir } from "../../core/test/remove-dir.ts";
 
 const REPOSITORY = join(import.meta.dirname, "../../..");
 const CLI = join(import.meta.dirname, "../dist/main.mjs");
@@ -40,7 +41,7 @@ async function ask(
 afterAll(async () => {
   worker.stdin.end();
   await new Promise((resolve) => worker.once("close", resolve));
-  fs.rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
+  removeDir(dir);
 });
 
 const ROOTS = ["packages", "extensions", "apps", "docs", "skills", "README.md"];

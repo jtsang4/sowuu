@@ -5,6 +5,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { promisify } from "node:util";
 import { expect, test, vi } from "vite-plus/test";
+import { removeDir } from "../../core/test/remove-dir.ts";
 
 const previous = process.env.SOWUU_PREVIOUS_COMMAND;
 const current = join(import.meta.dirname, "../dist/main.mjs");
@@ -161,7 +162,7 @@ test.runIf(previous)("both releases sync through either server", { timeout: 120_
       } finally {
         server.kill();
         await closed;
-        fs.rmSync(dir, { recursive: true, force: true, maxRetries: 5 });
+        removeDir(dir);
       }
     }
   }

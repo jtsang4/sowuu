@@ -5,6 +5,7 @@ import { join } from "node:path";
 import { promisify } from "node:util";
 import * as zlib from "node:zlib";
 import { afterAll, beforeAll, expect, test, vi } from "vite-plus/test";
+import { removeDir } from "../../core/test/remove-dir.ts";
 
 const CLI = join(import.meta.dirname, "../dist/main.mjs");
 const run = promisify(execFile);
@@ -156,7 +157,7 @@ beforeAll(async () => {
 
 afterAll(async () => {
   await cli("daemon", "stop").catch(() => {});
-  fs.rmSync(dir, { recursive: true, force: true, maxRetries: 5 });
+  removeDir(dir);
 });
 
 test("built-in file-text indexes PDF and DOCX into search and read, and reports unavailable OCR", async () => {

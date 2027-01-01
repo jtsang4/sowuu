@@ -6,6 +6,7 @@ import { promisify } from "node:util";
 import { createConfig } from "@sowuu/core/config";
 import { expect, onTestFinished, test } from "vite-plus/test";
 import { stopDaemon } from "../src/launch.ts";
+import { removeDir } from "../../core/test/remove-dir.ts";
 
 const DIST = join(import.meta.dirname, "../dist");
 const CLI = join(DIST, "main.mjs");
@@ -150,7 +151,7 @@ test("status loads only the lean CLI entry when talking to the daemon", async ()
   };
   onTestFinished(async () => {
     await stopDaemon(home);
-    fs.rmSync(dir, { recursive: true, force: true, maxRetries: 10 });
+    removeDir(dir);
   });
   await run(process.execPath, [CLI, "daemon", "start"], { env });
   const { stdout, probe } = await measure(["status"], env);
