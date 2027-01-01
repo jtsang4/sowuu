@@ -28,7 +28,8 @@ export default defineScript({
       empty,
       live: {
         device: call.device.id,
-        prefix: name + "-" + randomUUID().slice(0, 12),
+        // Another device can have a source of the same name.
+        prefix: `${name}-${call.device.id.slice(0, 4)}`,
         code,
         good,
         forms: good.forms,

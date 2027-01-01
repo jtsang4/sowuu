@@ -78,7 +78,7 @@ function source(ctx: CollectorContext, kind: Input["kind"]): SourceDefinition {
       }
 
       const found = new Map<string, SourceContent>();
-      const idOf = (key: string) => live.prefix + "/" + hash(key);
+      const idOf = (key: string) => live.prefix + "/" + ctx.safeId(key);
       const items = (live.pending?.sample ?? live.good).rows.map((row) => {
         const id = idOf(row.id);
         const entry = {
