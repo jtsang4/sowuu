@@ -250,6 +250,8 @@ function today() {
 
 const MISSED_WINDOW = 7 * 24 * 3600_000;
 const URGENT = 24 * 3600_000;
+const LIMIT = 5;
+const URGENT_LIMIT = 8;
 const endOf = (until: unknown) =>
   typeof until === "string"
     ? Date.parse(/^\d{4}-\d{2}-\d{2}$/.test(until) ? until + "T23:59:59.999" : until)
@@ -405,6 +407,7 @@ export async function work(
     ({ name, message, since, hint }) =>
       `- ${name}: ${message}${since ? ` (last good check ${local(since)})` : ""}${hint ? ` — ${hint}` : ""}`,
   );
+  let open = related.filter(isOpen).length;
   const task = [
     ...(repairLines.length > 0
       ? [
@@ -418,6 +421,7 @@ export async function work(
     JSON.stringify({ title: wish.title, text: wish.body, uri: wish.uri }),
     "Earlier reports, the latest first (material)",
     JSON.stringify(await toldBefore(ctx, wish)),
+    `Card slots open for this wish: ${Math.max(0, LIMIT - open)} of ${LIMIT} (${Math.max(0, URGENT_LIMIT - open)} of ${URGENT_LIMIT} if ending within 24 hours). Put what matters most first.`,
     "Open cards, from any agent, the nearest to this wish first (material)",
     JSON.stringify(shownCards),
     ...(titles.length > 0
@@ -443,7 +447,6 @@ export async function work(
   ].join("\n");
   const result = await services.agent(root, task, signal);
   const parts = [result.report, result.notice ?? ""];
-  let open = related.filter(isOpen).length;
   const known = new Map(going.filter((q) => isOpen(q) || isMissed(q)).map((q) => [q.uri, q]));
   for (const { card, because } of result.settled) {
     signal.throwIfAborted();
@@ -476,7 +479,7 @@ export async function work(
       const old = known.get(uri);
       return old && ours.has(old) && isOpen(old);
     }).length;
-    if (open - freed >= (isUrgent(q) ? 5 : 3)) {
+    if (open - freed >= (isUrgent(q) ? URGENT_LIMIT : LIMIT)) {
       skipped.push(q.title.trim());
       continue;
     }

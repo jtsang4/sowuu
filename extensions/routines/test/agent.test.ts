@@ -204,45 +204,48 @@ test("long cards, many long answers, skipped answer files and invalid report dat
   expect(task.length).toBeLessThan(20_000);
 });
 
-test("only three questions can be open for the wish, including earlier ones", async () => {
-  const open = {
-    title: "One?",
-    uri: "sowuu://personal/question/one",
+test("only five questions can be open for the wish, including earlier ones, and the task states remaining slots", async () => {
+  const open = ["one", "two", "three"].map((name) => ({
+    title: `${name}?`,
+    uri: `sowuu://personal/question/${name}`,
     meta: { from: wish.uri, status: "open" },
-  };
+  }));
   const followUp = {
-    title: "Two?",
-    uri: "sowuu://personal/question/two",
-    meta: { from: open.uri, status: "open" },
+    title: "Four?",
+    uri: "sowuu://personal/question/four",
+    meta: { from: open[0]!.uri, status: "open" },
   };
   const missed = {
     title: "Old?",
     uri: "sowuu://personal/question/old",
-    meta: { ...open.meta, until: "2000-01-01" },
+    meta: { ...open[0]!.meta, until: "2000-01-01" },
   };
   const ctx = {
-    resources: { list: async () => [open, followUp, missed], read: async () => null },
+    resources: { list: async () => [...open, followUp, missed], read: async () => null },
   } as unknown as Context;
-  const agent = async () => ({
+  const agent = vi.fn(async (_root: string, _task: string) => ({
     title: "One",
     report: "One report.",
     questions: [q, q, q],
     settled: [],
-  });
+  }));
   const ask = vi.fn(
     async (_root: string, _from: string, _draft: typeof q) => "sowuu://personal/question/new",
   );
   const result = await work(ctx, wish, [], signal, { agent, ask, withdraw });
+  const task = agent.mock.calls[0]![1];
+  expect(task).toContain("Card slots open for this wish: 1 of 5 (4 of 8 if ending within 24 hours).");
+  expect(task).toContain("Put what matters most first.");
   expect(ask).toHaveBeenCalledOnce();
   expect(result.body).not.toContain("sowuu://personal/question/new");
-  expect(result.body).toContain("3 questions are open. 2 more not put on a card:");
+  expect(result.body).toContain("5 questions are open. 2 more not put on a card:");
   expect(result.body).toContain(`- ${q.title}`);
 });
 
-test("questions ending within 24 hours can be filed up to five open, and unfiled titles stand in the report", async () => {
+test("questions ending within 24 hours can be filed up to eight open, and unfiled titles stand in the report", async () => {
   vi.useFakeTimers({ toFake: ["Date"], now: new Date(2027, 2, 3, 18, 0) });
   onTestFinished(() => void vi.useRealTimers());
-  const open = ["one", "two", "three"].map((name) => ({
+  const open = ["one", "two", "three", "four", "five"].map((name) => ({
     title: name,
     uri: `sowuu://personal/question/${name}`,
     meta: { from: wish.uri, status: "open" },
@@ -263,7 +266,8 @@ test("questions ending within 24 hours can be filed up to five open, and unfiled
       soon("Later next week?", 48),
       soon("Drive Mum tomorrow at 17:15?", 23),
       soon("Confirm delivery tonight?", 4),
-      soon("Sixth urgent question?", 2),
+      soon("Answer Noe before 19:00?", 1),
+      soon("Ninth urgent question?", 2),
     ],
     settled: [],
   });
@@ -274,10 +278,11 @@ test("questions ending within 24 hours can be filed up to five open, and unfiled
   expect(ask.mock.calls.map(([, , draft]) => draft.title)).toEqual([
     "Drive Mum tomorrow at 17:15?",
     "Confirm delivery tonight?",
+    "Answer Noe before 19:00?",
   ]);
-  expect(result.body).toContain("5 questions are open. 2 more not put on a card:");
+  expect(result.body).toContain("8 questions are open. 2 more not put on a card:");
   expect(result.body).toContain("- Later next week?");
-  expect(result.body).toContain("- Sixth urgent question?");
+  expect(result.body).toContain("- Ninth urgent question?");
   expect(result.body).not.toContain("- Drive Mum tomorrow at 17:15?");
 });
 
@@ -632,8 +637,8 @@ test("a question that nothing changes stays out of the report, and one without i
   expect(badDraft.body).toContain("There is no post among the scripts");
 });
 
-test("duplicate replaces entries do not bypass the three open question limit", async () => {
-  const all = ["one", "two", "three"].map((name) => ({
+test("duplicate replaces entries do not bypass the five open question limit", async () => {
+  const all = ["one", "two", "three", "four", "five"].map((name) => ({
     uri: `sowuu://personal/question/${name}`,
     title: name,
     dir: "/nowhere",
@@ -658,7 +663,7 @@ test("duplicate replaces entries do not bypass the three open question limit", a
 });
 
 test("a card that takes the place of another needs no place of its own", async () => {
-  const all = ["one", "two", "three"].map((name) => ({
+  const all = ["one", "two", "three", "four", "five"].map((name) => ({
     uri: `sowuu://personal/question/${name}`,
     title: name,
     dir: "/nowhere",
