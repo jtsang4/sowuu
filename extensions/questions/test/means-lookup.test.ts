@@ -48,6 +48,24 @@ test("paths with spaces, quotes, and subcommands are found", async () => {
   });
   for (const given of [`${file} send --to jo@example.org`, `'${file}' send`])
     expect(await findMeans(given, "/context")).toMatchObject({ path: file });
+  // Forward slashes work on every platform, and full paths to .exe/.cmd/.bat work on Windows.
+  const slashed = file.replaceAll("\\", "/");
+  expect(await findMeans(slashed, "/context")).toMatchObject({ path: slashed });
+  if (process.platform === "win32") {
+    for (const ext of [".exe", ".cmd", ".bat"]) {
+      const target = join(dir, `tool${ext}`);
+      fs.writeFileSync(target, "@echo ok\r\n");
+      expect(await findMeans(target, "/context")).toMatchObject({
+        name: `tool${ext}`,
+        path: target,
+      });
+      const fwd = target.replaceAll("\\", "/");
+      expect(await findMeans(fwd, "/context")).toMatchObject({ name: `tool${ext}`, path: fwd });
+    }
+    const bare = join(dir, "bare-script");
+    fs.writeFileSync(bare, "#!/bin/sh\necho ok\n");
+    expect(await findMeans(bare, "/context")).toBeNull();
+  }
 });
 
 test("what comes with the system is no means by its name alone, and what the person installed is", async () => {

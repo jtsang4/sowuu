@@ -399,9 +399,14 @@ test("multi-device settings name the target computer, propose the asking device,
       "wish=sowuu://personal/note/wish",
       "at=08:00",
     );
-    const mailer = join(pair.dir, "remote/bin/bureau-mailer");
+    const mailerName = process.platform === "win32" ? "bureau-mailer.cmd" : "bureau-mailer";
+    const mailer = join(pair.dir, "remote/bin", mailerName);
     fs.mkdirSync(join(pair.dir, "remote/bin"), { recursive: true });
-    fs.writeFileSync(mailer, "#!/bin/sh\necho ok\n", { mode: 0o755 });
+    fs.writeFileSync(
+      mailer,
+      process.platform === "win32" ? "@echo ok\r\n" : "#!/bin/sh\necho ok\n",
+      { mode: 0o755 },
+    );
     const askScript = join(pair.root("remote"), "skills/questions/scripts/ask.ts");
     await pair.cli(
       "remote",
@@ -446,7 +451,7 @@ test("multi-device settings name the target computer, propose the asking device,
     p.setDefaultTimeout(process.env.CI ? 20_000 : 10_000);
     // Remote cards name remote-box in the visible program line and before the path, and offer to turn on go-on for remote-box directly.
     const qCard = p.getByRole("article", { name: "Send quote to Karin?" });
-    await qCard.getByText("with bureau-mailer on remote-box", { exact: true }).waitFor();
+    await qCard.getByText(`with ${mailerName} on remote-box`, { exact: true }).waitFor();
     await qCard.getByText(`remote-box · ${mailer}`, { exact: true }).waitFor();
     await qCard.getByRole("button", { name: "Turn on for remote-box" }).waitFor();
     await p.getByRole("button", { name: /Log follow-up task\?/ }).click();
