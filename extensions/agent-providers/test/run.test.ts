@@ -601,3 +601,21 @@ write("old/.claude/agents/a.md", "changed"); write("old/.claude/skills/b/SKILL.m
   await run({ task: "x", rights: "full" });
   expect(fs.existsSync(join(note, "new/.mcp.json"))).toBe(true);
 });
+
+test.skipIf(onWindows)(
+  "limited run fails instead of silently dropping the user's agent page",
+  async () => {
+    put("claude", CLAUDE);
+    const brokenCli = join(dir, "broken-sowuu.mjs");
+    fs.writeFileSync(brokenCli, "process.stderr.write('daemon down\\n'); process.exit(1);\n");
+    const prevCli = process.env.SOWUU_CLI;
+    process.env.SOWUU_CLI = brokenCli;
+    try {
+      await expect(run({ task: "x" })).rejects.toThrow("Could not read the user's agent page");
+      expect(fs.existsSync(join(dir, "calls"))).toBe(false);
+    } finally {
+      if (prevCli === undefined) delete process.env.SOWUU_CLI;
+      else process.env.SOWUU_CLI = prevCli;
+    }
+  },
+);

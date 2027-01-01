@@ -139,7 +139,8 @@ export class AgentNote {
     const row = this.#row;
     if (!row || !this.isOn(this.#store.device.id) || row.agreed.text === null) return null;
     const body = bodyOf(row.agreed.text);
-    return body || null;
+    // Neutralize standalone @ imports just as #write() does for instruction files.
+    return body ? body.replace(/(?<![\p{L}\p{N}])@(?=\S)/gu, "＠") : null;
   }
 
   describe() {

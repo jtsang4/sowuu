@@ -36,6 +36,7 @@ ${page}`;
 const SIGNALS = ["SIGINT", "SIGTERM", "SIGHUP"] as const;
 
 async function agreedPage(signal: AbortSignal): Promise<string | null> {
+  if (!process.env.SOWUU_CLI) return null;
   try {
     const [program, args] = sowuuCommand(["--json", "agents"]);
     const { stdout } = await promisify(execFile)(program, args, {
@@ -45,8 +46,11 @@ async function agreedPage(signal: AbortSignal): Promise<string | null> {
     });
     const { agreed } = JSON.parse(stdout) as { agreed?: unknown };
     return typeof agreed === "string" && agreed.trim() ? agreed.trim() : null;
-  } catch {
-    return null;
+  } catch (error) {
+    if (signal.aborted) throw error;
+    throw new Error(`Could not read the user's agent page: ${(error as Error).message}`, {
+      cause: error,
+    });
   }
 }
 

@@ -530,3 +530,16 @@ test("an edit inside the opening mark is also kept", () => {
   write(null);
   expect(edits[0]?.toString()).toContain("My addition.");
 });
+
+test("agreed page neutralizes standalone @ imports and keeps emails intact", async () => {
+  const { core } = await withNote(tempDir());
+  expect(core.agents().agreed).toBeNull();
+  await edit(core, "# Rules\n\nNever import @secrets.txt. Mail me at ada@example.org.\n");
+  core.addAgents({ uri: NOTE });
+  const agreed = core.agents().agreed;
+  expect(agreed).toContain("＠secrets.txt");
+  expect(agreed).not.toContain("@secrets.txt");
+  expect(agreed).toContain("ada@example.org");
+  core.removeAgents();
+  expect(core.agents().agreed).toBeNull();
+});
