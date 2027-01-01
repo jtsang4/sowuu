@@ -556,7 +556,8 @@ test("an answer with work left can resume its source, show a failure and be with
   await reason.waitFor();
   expect(await reason.count()).toBe(1);
   await shown.getByRole("button", { name: title }).click();
-  await shown.waitFor({ state: "hidden" });
+  // The page of the card is an article with this title too, so the card only seems to go for a moment.
+  await main().getByRole("heading", { level: 1, name: title }).waitFor();
   await reason.waitFor();
   await sidebar(/^Overview/).click();
   expect(await list()).toHaveLength(1);
