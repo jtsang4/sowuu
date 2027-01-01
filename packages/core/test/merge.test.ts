@@ -162,6 +162,21 @@ test("an addition keeps its heading, list parent and side of a fence or header",
   );
 });
 
+test("a replacement cannot give another person credit for a payment or turn instructions into an example", () => {
+  const list = "## Ada\n- Keys returned\n- Unit 2\n- Deposit due\n";
+  const table = "## Ada\r\n\r\n| Item | Status |\r\n|---|---|\r\n| Rent | Due |\r\n";
+  const steps = "Before leaving\nClose the windows\nLock the door\nTurn off the lights\n";
+  for (const [before, mine, other] of [
+    [list, list.replace("due", "paid"), list.replace("- Unit", "## Ben\n- Unit")],
+    [table, table.replace("Due", "Paid"), table.replace("| Item", "## Ben\r\n\r\n| Item")],
+    [steps, steps.replace("door", "gate"), "~~~text\n" + steps + "~~~\n"],
+    [steps, steps.replace("door", "gate"), "## Optional\n" + steps],
+  ] as const) {
+    expect(mergeText(before, mine, other), other).toBeNull();
+    expect(mergeText(before, other, mine), mine).toBeNull();
+  }
+});
+
 test("sections that two devices begin follow each other, and a task can follow a sentence", () => {
   const day = "# Monday\n\n";
   const [ran, read] = ["## Morning\n\nRan.\n", "## Evening\n\nRead.\n"];

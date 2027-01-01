@@ -479,7 +479,7 @@ function placesIn(lines: string[]): Above[][] {
 }
 
 /**
- * Whether what each device added still belongs to what it was written under. A heading or a fence from the other device
+ * Whether what each device wrote still belongs to what it was written under. A heading or a fence from the other device
  * could have come in between. That a heading got another name, or is gone, changes nothing for the lines below it.
  */
 function staysInPlace(base: string, ours: string, theirs: string, merged: string): boolean {
@@ -490,13 +490,6 @@ function staysInPlace(base: string, ours: string, theirs: string, merged: string
   const b = base.split("\n");
   const m = merged.split("\n");
   const inMerged = placesIn(m);
-  const count = (lines: string[], is: (line: string) => boolean) => lines.filter(is).length;
-  /** Numbers of the lines that are new, not only different. */
-  const addedIn = (lines: string[], is: (line: string) => boolean) =>
-    differences(b, lines).flatMap(({ old, now }) => {
-      const isMore = count(lines.slice(...now), is) > count(b.slice(...old), is);
-      return isMore ? lines.slice(...now).flatMap((l, n) => (is(l) ? [now[0] + n] : [])) : [];
-    });
   const without = (list: Above[], others: Above[]) =>
     list.filter((a) => !others.some(({ level, line }) => level === a.level && line === a.line));
 
@@ -504,7 +497,15 @@ function staysInPlace(base: string, ours: string, theirs: string, merged: string
     const places = placesIn(side);
     const inOther = placesIn(other);
     /** Headings and fences that did not only get another name. */
-    const fresh = new Set(addedIn(other, isMark).map((n) => inOther[n]!.at(-1)?.line));
+    const fresh = new Set<string>();
+    for (const { old, now } of differences(b, other)) {
+      const marks = other.slice(...now).filter(isMark);
+      if (marks.length <= b.slice(...old).filter(isMark).length) continue;
+      for (let n = now[0]; n < now[1]; n++) {
+        const mark = inOther[n]!.at(-1);
+        if (mark && isMark(other[n]!)) fresh.add(mark.line);
+      }
+    }
     const isMoved = (was: Above[], now: Above[]) => {
       const gone = new Set(without(was, now).map(({ level }) => level));
       return without(now, was).some(({ level, line }) => fresh.has(line) || !gone.has(level));
@@ -517,10 +518,15 @@ function staysInPlace(base: string, ours: string, theirs: string, merged: string
       while (i < old[0]) at.set(i++, j++);
       [i, j] = [old[1], now[1]];
     }
-    return addedIn(side, (line) => !isBlank(line)).every((n) => {
-      const place = at.get(n);
-      return place === undefined || !isMoved(places[n]!, inMerged[place]!);
-    });
+    // A replacement belongs under its original heading just as much as a new line does.
+    for (const { now } of differences(b, side)) {
+      for (let n = now[0]; n < now[1]; n++) {
+        const place = at.get(n);
+        if (place !== undefined && !isBlank(side[n]!) && isMoved(places[n]!, inMerged[place]!))
+          return false;
+      }
+    }
+    return true;
   };
   const [o, t] = [ours.split("\n"), theirs.split("\n")];
   return (!others[1] || stays(o, t)) && (!others[0] || stays(t, o));

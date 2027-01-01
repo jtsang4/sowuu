@@ -474,9 +474,11 @@ passages between those lines. At each gap Sowuu keeps identical additions once. 
 a paragraph, both stay, with a blank line between them if each had one above. Partial overlaps, ambiguous
 repetitions and unfinished lines in competing additions keep both versions. Metadata still follows its field rules.
 In the header of any other file, different additions keep both versions, since a field can be there only once.
-Sowuu also keeps both versions of a Markdown text when a new heading, fence or list item would change where the other addition
-belongs. Other edits of headings are like those of any line: a heading can get another name or go away while somebody
-writes below it, and a device can add a section while another changes a line elsewhere.
+In Markdown, a new heading or fence can give a line written on the other device a different meaning.
+Sowuu checks where both added and replaced lines would land and keeps both versions if that happens.
+A heading can still get another name or go away while somebody writes below it. A device can also add a
+section while another changes a line elsewhere. Competing list entries stay separate when a continuation
+could attach to the wrong item.
 Two complete additions can still contradict each other, such as two phone numbers under one heading, or break the order of
 a numbered list. Sowuu cannot know this. The device that combines them names the file in a notice.
 
