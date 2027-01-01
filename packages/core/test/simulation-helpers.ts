@@ -173,11 +173,24 @@ async function simulate(seed: number): Promise<void> {
     }
     tokens.get(path)!.push(token);
   };
+  /** Files and directories that can move: not the page, a copy, or what Sowuu is writing now. */
+  const movable = (m: Machine, path: string) => {
+    const root = m.store.dirOf(path);
+    return entriesOf(root).filter((file) => {
+      const rel = relativeTo(root, file);
+      return rel !== "index.md" && !rel.startsWith("conflicts") && !rel.includes(".sowuu-");
+    });
+  };
   const append = (m: Machine) => {
     const path = pick(paths);
     const page = `${path}/index.md`;
+    const others = movable(m, path).filter((f) => isFile(f) && !f.endsWith(".bin"));
     const file =
-      read(m.store, page) === null || chance(0.5) ? page : spelled(m, `${path}/notes/n.md`);
+      read(m.store, page) === null || chance(0.5)
+        ? page
+        : others.length > 0 && chance(0.5)
+          ? relativeTo(m.store.root, pick(others))
+          : spelled(m, `${path}/notes/n.md`);
     const token = `<t${++count}>`;
     write(m.store, file, (read(m.store, file) ?? "") + token + "\n");
     tokens.get(path)!.push(token);
@@ -248,15 +261,28 @@ async function simulate(seed: number): Promise<void> {
     world.fault = () => {};
   };
   const move = (m: Machine) => {
-    const root = m.store.dirOf(pick(paths));
-    const choices = entriesOf(root).filter((path) => {
-      const rel = relativeTo(root, path);
-      return rel !== "index.md" && !rel.startsWith("conflicts") && !rel.includes(".sowuu-");
-    });
+    const path = pick(paths);
+    const choices = movable(m, path);
     if (!choices.length) return;
     const file = pick(choices);
-    const target = join(dirname(file), pick(["moved", "another place"]));
-    if (!fs.existsSync(target)) fs.renameSync(file, target);
+    const dir = pick([
+      dirname(file),
+      join(m.store.dirOf(path), pick(["notes", "box", "box/inner"])),
+    ]);
+    const target = join(dir, pick(["moved", "another place", basename(file)]));
+    if (fs.existsSync(target) || target.startsWith(file + sep)) return;
+    fs.mkdirSync(dir, { recursive: true });
+    fs.renameSync(file, target);
+  };
+  /** Files with the same text, or none, cannot be told apart when they move. */
+  const addEqual = (m: Machine) => {
+    const path = pick(paths);
+    if (read(m.store, `${path}/index.md`) === null) return;
+    const text = pick(["", "equal\n"]);
+    for (const name of ["box/one", "box/two"]) {
+      const file = spelled(m, `${path}/${name}`);
+      if (read(m.store, file) === null) write(m.store, file, text);
+    }
   };
   const changeCase = (m: Machine) => {
     const inside = paths.flatMap((path) => entriesOf(m.store.dirOf(path)));
@@ -267,6 +293,10 @@ async function simulate(seed: number): Promise<void> {
     const other = name === name.toLowerCase() ? name.toUpperCase() : name.toLowerCase();
     if (process.platform === "linux" && fs.existsSync(join(dirname(file), other))) return;
     fs.renameSync(file, join(dirname(file), other));
+  };
+  /** As after the server was restored from a backup: nobody knows any more what both had. */
+  const forget = (m: Machine) => {
+    if (chance(0.3)) m.store.startOver("personal", m.membership.space);
   };
   const lock = (m: Machine) => {
     const inside = paths.flatMap((path) => entriesOf(m.store.dirOf(path)));
@@ -373,6 +403,8 @@ async function simulate(seed: number): Promise<void> {
       "remove",
       "reshape",
       "move",
+      "equal",
+      "forget",
       "case",
       "lock",
       "unlock",
@@ -392,6 +424,8 @@ async function simulate(seed: number): Promise<void> {
     else if (action === "append") ifPossible(() => append(m));
     else if (action === "reshape") ifPossible(() => reshape(m));
     else if (action === "move") ifPossible(() => move(m));
+    else if (action === "equal") ifPossible(() => addEqual(m));
+    else if (action === "forget") forget(m);
     else if (action === "case") ifPossible(() => changeCase(m));
     else if (action === "lock") lock(m);
     else if (action === "unlock") unlock(m.store.root);
@@ -622,6 +656,100 @@ async function simulateCollecting(seed: number): Promise<void> {
   for (const m of world.machines) m.store.close();
 }
 
+/**
+ * People add lines to the same lists, begin the same pages, and move files and folders, mostly offline.
+ * The other simulation does all of this too, but its trouble leaves few chances to combine anything.
+ * Returns how often additions of two devices were combined.
+ */
+async function simulateFolder(seed: number): Promise<number> {
+  const { chance, pick } = random(seed);
+  const world = new World();
+  for (const name of ["laptop", "desktop", "devbox"]) await world.add(name);
+  const folder = "personal/note/archive";
+  const start = ["list.md", "a/one.md", "a/two.md", "a/b/three.md", "c/four.md"];
+  let count = 0;
+  const line = () => `<t${++count}>\n`;
+  for (const file of start) write(world.machines[0]!.store, `${folder}/${file}`, `# ${file}\n`);
+  for (const file of ["same/1", "same/2"])
+    write(world.machines[0]!.store, `${folder}/${file}`, "equal\n");
+  write(world.machines[0]!.store, `${folder}/index.md`, "---\nstatus: open\n---\n# Archive\n");
+  await world.settle();
+  /** In files and lines that somebody deleted. An edit elsewhere can still bring them back. */
+  const mayGo = new Set<string>();
+
+  const filesIn = (m: Machine) =>
+    entriesOf(m.store.dirOf(folder))
+      .map((file) => relativeTo(m.store.root, file))
+      .filter((file) => !/\/(index\.md|conflicts(\/.*)?)$/.test(file));
+  const change = (m: Machine) => {
+    const path = (file: string) => join(m.store.root, file);
+    const files = filesIn(m).filter((file) => isFile(path(file)));
+    const action = pick(["add", "add", "add", "add", "begin", "move", "move", "delete", "drop"]);
+    if (action === "begin") {
+      const page = pick(["personal/note/monday/index.md", "personal/note/tuesday/index.md"]);
+      const file = pick([page, `${folder}/new/${pick(["x", "y"])}.md`]);
+      write(m.store, file, `${read(m.store, file) ?? "# Page\n"}${line()}`);
+    } else if (action === "add") {
+      const file = pick([...files, `${folder}/index.md`, `${folder}/list.md`]);
+      const lines = (read(m.store, file) ?? "").split(/(?<=\n)/).filter(Boolean);
+      // At the end, or right below the last heading.
+      const top = lines.findLastIndex((l) => l.startsWith("#")) + 1;
+      lines.splice(chance(0.7) ? lines.length : top, 0, line());
+      write(m.store, file, lines.join(""));
+    } else if (action === "move") {
+      const from = pick(filesIn(m));
+      if (!from) return;
+      const to = `${folder}/${pick(["", "a/", "c/", "d/e/"])}${pick([basename(from), "moved", "other"])}`;
+      if (fs.existsSync(path(to)) || to.startsWith(from + "/")) return;
+      const above = to.split("/").slice(3, -1);
+      if (above.some((_, i) => files.includes([folder, ...above.slice(0, i + 1)].join("/"))))
+        return;
+      fs.mkdirSync(dirname(path(to)), { recursive: true });
+      fs.renameSync(path(from), path(to));
+    } else if (files.length > 0) {
+      const file = pick(files);
+      const text = read(m.store, file)!;
+      const lines = text.split(/(?<=\n)/);
+      const gone = action === "delete" ? text : pick(lines);
+      for (const token of tokensIn(gone)) mayGo.add(token);
+      if (action === "delete") fs.rmSync(path(file));
+      else write(m.store, file, lines.filter((l) => l !== gone).join(""));
+    }
+  };
+  for (let step = 0; step < STEPS; step++) {
+    const m = pick(world.machines);
+    const action = pick(["change", "change", "change", "scan", "sync"]);
+    if (action === "change") change(m);
+    else if (action === "scan") await m.store.scan();
+    else {
+      const isOffline = chance(0.2);
+      world.fault = () => {
+        if (isOffline && chance(0.2)) throw new Unplugged();
+      };
+      await m.cycle().catch((error: Error) => {
+        if (!(error instanceof Unplugged || error.cause instanceof Unplugged)) throw error;
+        m.restart();
+      });
+      world.fault = () => {};
+    }
+  }
+  await world.settle();
+
+  const [first, ...others] = world.machines as [Machine, ...Machine[]];
+  const expected = visible(first.store);
+  for (const m of others) expect(visible(m.store), m.name).toEqual(expected);
+  const all = tokensIn(Object.values(expected).join("\n"));
+  const written = Array.from({ length: count }, (_, i) => `<t${i + 1}>`);
+  expect(written.filter((token) => !mayGo.has(token) && !all.includes(token))).toEqual([]);
+  for (const [file, text] of Object.entries(expected)) {
+    const here = tokensIn(text);
+    expect(new Set(here).size, `twice in ${file}`).toBe(here.length);
+  }
+  const notices = world.machines.flatMap((m) => m.store.notices());
+  for (const m of world.machines) m.store.close();
+  return notices.filter((n) => n.kind === "both-added").length;
+}
+
 const BATCH = 10;
 
 export function runSimulationShard(shard: number, shards: number): void {
@@ -648,5 +776,21 @@ export function runSimulationShard(shard: number, shards: number): void {
         }
       });
     }
+    const last = Math.min(first + BATCH, end);
+    test(
+      `edits follow moves and additions stay, seeds from ${first}`,
+      { timeout: 180_000 },
+      async () => {
+        let combined = 0;
+        for (let seed = first; seed < last; seed++) {
+          try {
+            combined += await simulateFolder(seed);
+          } catch (error) {
+            throw new Error(`Seed ${seed}: ${(error as Error).message}`, { cause: error });
+          }
+        }
+        if (last - first === BATCH) expect(combined).toBeGreaterThan(0);
+      },
+    );
   }
 }

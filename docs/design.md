@@ -1017,8 +1017,10 @@ at random. Files become directories, change the case of their names, cannot be r
 change while Sowuu writes and right after it. The context directory goes away and comes back. The app
 and agents write at the same time. At the end, all devices must have the same files, and every piece of
 text that was written must still be there: in the resource, in a conflict copy, or in `saved-edits`.
-Somebody who comes back to a device at any moment must hear of everything that is different, and of nothing else. In a second
-simulation, all devices collect from one service, while people delete, clear, and want things back. Other tests use real processes, a real
+Somebody who comes back to a device at any moment must hear of everything that is different, and of nothing else.
+In another one, people mostly add lines, begin the same pages, and move files and folders while offline. It fails when
+additions were never combined, so that it cannot pass without testing them. In a third, all devices collect from one
+service, while people delete, clear, and want things back. Other tests use real processes, a real
 server, and the real app window. The same tests run against the packaged app on each system.
 
 ## References
