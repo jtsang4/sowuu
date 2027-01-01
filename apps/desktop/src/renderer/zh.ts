@@ -711,6 +711,8 @@ export default {
   "There is a file where the directory should be": "这个位置已经有一个同名文件",
   "No server answers at this address": "这个地址没有服务器响应",
   "There is no Sowuu server at this address": "这个地址上没有 Sowuu 服务器",
+  "{server} answered {status}. Try again shortly, or check the server.":
+    "{server} 返回了 {status}。请稍后再试，或检查服务器。",
   "This is not a complete invitation. Copy it again from the other device.":
     "邀请内容不完整，请从另一台设备重新复制。",
   "Start here": "从本机开始",

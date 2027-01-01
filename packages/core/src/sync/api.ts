@@ -64,8 +64,12 @@ export class Api {
             body: JSON.stringify(json),
           };
     const response = await this.request(path, request);
-    if (!response.ok) throw await errorFrom(response);
+    if (!response.ok) throw await this.errorFrom(response);
     return (await response.json()) as T;
+  }
+
+  errorFrom(response: Response): Promise<ApiError> {
+    return errorFrom(response, this.#server);
   }
 
   forgetProtocol(): void {
@@ -85,7 +89,7 @@ export class Api {
     }).catch((error: unknown) => {
       throw new Error("No server answers at this address", { cause: error });
     });
-    if (response.status >= 500) throw await errorFrom(response);
+    if (response.status >= 500) throw await this.errorFrom(response);
     const info = serverInfoSchema.safeParse(await response.json().catch(() => null));
     if (!response.ok || !info.success) throw new Error("There is no Sowuu server at this address");
     // The first servers announced only the one protocol they spoke.
@@ -140,7 +144,7 @@ export class SpaceApi {
     if (response.status === 422) {
       return { status: "incomplete", ...((await response.json()) as MissingBlobs) };
     }
-    throw await errorFrom(response);
+    throw await this.#api.errorFrom(response);
   }
 
   async isAccepted(revision: string): Promise<number | null> {
@@ -162,13 +166,13 @@ export class SpaceApi {
       token: this.#token,
       body: content as Uint8Array<ArrayBuffer>,
     });
-    if (!response.ok) throw await errorFrom(response);
+    if (!response.ok) throw await this.#api.errorFrom(response);
     await response.arrayBuffer();
   }
 
   async download(id: string): Promise<Uint8Array> {
     const response = await this.#api.request(`${this.#base}/blobs/${id}`, { token: this.#token });
-    if (!response.ok) throw await errorFrom(response);
+    if (!response.ok) throw await this.#api.errorFrom(response);
     return new Uint8Array(await response.arrayBuffer());
   }
 
@@ -204,7 +208,7 @@ export class SpaceApi {
       token: this.#token,
       signal,
     });
-    if (!response.ok || !response.body) throw await errorFrom(response);
+    if (!response.ok || !response.body) throw await this.#api.errorFrom(response);
     // The server may have been updated while we were disconnected.
     this.#api.forgetProtocol();
     onChange();
@@ -235,13 +239,16 @@ export class SpaceApi {
   }
 }
 
-async function errorFrom(response: Response): Promise<ApiError> {
+async function errorFrom(response: Response, server: string): Promise<ApiError> {
   const text = await response.text().catch(() => "");
-  let message = text.slice(0, 300);
   try {
-    message = (JSON.parse(text) as { error?: string }).error ?? message;
+    const { error } = JSON.parse(text) as { error?: unknown };
+    if (typeof error === "string" && error.trim()) return new ApiError(response.status, error);
   } catch {
     // Not from Sowuu, for example a proxy's error page.
   }
-  return new ApiError(response.status, message || `The server answered ${response.status}`);
+  return new ApiError(
+    response.status,
+    `${server} answered ${response.status}. Try again shortly, or check the server.`,
+  );
 }

@@ -2,7 +2,7 @@
   import type { Client } from "@sowuu/core/ipc";
   import { ago, Button, ConfirmButton, Dialog, Row, Rows, Section, t } from "@sowuu/ui";
   import CopyBox from "./CopyBox.svelte";
-  import { call, live, Task } from "./core.svelte.ts";
+  import { call, live, sayError, Task } from "./core.svelte.ts";
 
   interface Props {
     space: Awaited<ReturnType<Client["status"]>>["spaces"][number];
@@ -37,7 +37,7 @@
   hint={t("It stores only encrypted content and cannot read names or text.")}
 >
   <Rows>
-    <Row title={space.server} detail={progress} error={space.error && t(space.error)}>
+    <Row title={space.server} detail={progress} error={space.error && sayError(space.error)}>
       <Button disabled={sync.busy} onclick={sync.run}>{t("Sync now")}</Button>
       <ConfirmButton
         label={t("Disconnect")}

@@ -127,13 +127,20 @@ export function live<M extends keyof Client>(
 }
 
 /** What the extension says comes after a beginning that is always the same. */
-function sayError(message: string): string {
+export function sayError(message: string): string {
   if (message.startsWith(BUILT_IN)) {
     // A command to turn it on is for the command line. Here, the switch is in the list.
     const lines = message.split("\n");
     const say = (start: string) =>
       lines.filter((l) => l.startsWith(start)).map((l) => t(start) + l.slice(start.length));
     return [...say(BUILT_IN), ...say(FROM_NPM)].join(" · ");
+  }
+  const answered = /^(.+) answered (\d+)\. Try again shortly, or check the server\.$/.exec(message);
+  if (answered) {
+    return t("{server} answered {status}. Try again shortly, or check the server.", {
+      server: answered[1]!,
+      status: answered[2]!,
+    });
   }
   if (!message.startsWith(CANNOT_ACT)) return t(inWindow(message));
   const reason = t(message.slice(CANNOT_ACT.length));

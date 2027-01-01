@@ -1596,3 +1596,31 @@ test.each([
     expect(savedEdits(m.store)).toEqual({});
   }
 });
+
+test("a proxy error page names the server, the status, and what to do instead of printing HTML", async () => {
+  const html =
+    "<!doctype html><html><head><title>502 Bad Gateway</title></head><body><h1>502 Bad Gateway</h1><p>nginx</p></body></html>";
+  for (const status of [502, 503]) {
+    const api = new Api(
+      "https://sync.example/",
+      async () => new Response(html, { status, headers: { "content-type": "text/html" } }),
+    );
+    await expect(api.check()).rejects.toThrow(
+      `https://sync.example answered ${status}. Try again shortly, or check the server.`,
+    );
+    const error = await api.check().catch((e: Error) => e.message);
+    expect(error).not.toContain("<html");
+  }
+  // A JSON error from Sowuu itself still comes through unchanged, while a later proxy page does not.
+  let calls = 0;
+  const api = new Api("https://sync.example", async () => {
+    calls++;
+    if (calls === 1) return Response.json({ service: "sowuu", protocol: 2, minProtocol: 1 });
+    if (calls === 2) return Response.json({ error: "Access denied" }, { status: 401 });
+    return new Response(html, { status: 503, headers: { "content-type": "text/html" } });
+  });
+  await expect(api.json("/v1/spaces/x/devices")).rejects.toThrow("Access denied");
+  await expect(api.json("/v1/spaces/x/devices")).rejects.toThrow(
+    "https://sync.example answered 503. Try again shortly, or check the server.",
+  );
+});
