@@ -440,6 +440,7 @@ test("a folder with only subfolders can have one first page above all of them", 
   store.createIndex(NOTE, "");
   await store.scan();
   expect(store.problems()).toEqual([]);
+  expect(read(store, `${NOTE}/index.md`)).toBe("# a1\n");
   expect(store.head(NOTE)?.files).toHaveLength(3);
 });
 

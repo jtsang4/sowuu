@@ -1458,7 +1458,8 @@ export class Store {
     }
     if (fs.readdirSync(dir).some((name) => fold(name) === INDEX))
       throw new Error(PROBLEMS.hasIndex);
-    fs.writeFileSync(join(dir, INDEX), text && !text.endsWith("\n") ? text + "\n" : text, {
+    const content = text.trim() ? text : `# ${basename(dir)}`;
+    fs.writeFileSync(join(dir, INDEX), content.endsWith("\n") ? content : content + "\n", {
       flag: "wx",
     });
   }

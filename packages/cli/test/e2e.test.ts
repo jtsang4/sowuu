@@ -157,6 +157,11 @@ test("a folder of files can be set up after a failed init without replacing a pa
   expect(await device.cli("read", folder)).toContain("Read Map.md first.");
   expect(device.read("new/personal/note/books/Map.md")).toBe("map");
   await expect(device.cli("scan", "--create-index", folder)).rejects.toThrow("already");
+
+  const bare = join(root, "personal/note/harbor-archive");
+  device.write("new/personal/note/harbor-archive/pier.md", "pier");
+  await device.cli("scan", "--create-index", bare);
+  expect(device.read("new/personal/note/harbor-archive/index.md")).toBe("# harbor-archive\n");
 });
 
 test("one resource, file or byte has its own form", async () => {
