@@ -54,6 +54,7 @@ export interface Reader {
   /** When the background process changed something last, if it does not run any more. */
   endedAt: number | null;
   zone: string | null;
+  status: ReturnType<Core["status"]>;
   close: () => void;
 }
 
@@ -89,6 +90,7 @@ export async function openReader(home: string): Promise<Reader> {
       client: clientFor(core, known),
       endedAt,
       zone: known.status.zone,
+      status: core.status(),
       close: () => core.store.close(),
     };
   } catch (error) {

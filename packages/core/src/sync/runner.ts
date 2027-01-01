@@ -7,6 +7,8 @@ export interface SpaceStatus extends SyncStatus {
   /** Why the last attempt failed. */
   error: string | null;
   lastSync: number | null;
+  /** Another device belongs to this space. */
+  hasOthers?: boolean;
 }
 
 const POLL = 5 * 60_000;
@@ -36,6 +38,7 @@ export class SyncRunner {
   constructor(space: SpaceSync, onStatus: (state: SpaceStatus["state"]) => void) {
     this.space = space;
     this.#onStatus = onStatus;
+    this.#lastSync = space.lastSync?.() ?? null;
   }
 
   start(): void {
@@ -138,6 +141,7 @@ export class SyncRunner {
       this.#listenNow();
       this.#failures = 0;
       this.#lastSync = Date.now();
+      this.space.noteSynced?.(this.#lastSync);
       this.#set("idle", null);
       this.#later(POLL);
     } catch (error) {

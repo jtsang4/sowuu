@@ -261,9 +261,12 @@ async function startingDevice() {
   const original = new Core(home);
   await original.start();
   const { recoveryCode } = await original.connect(server);
+  await original.sync();
   await original.stop();
 
   const core = new Core(home);
+  const lastSync = core.status().spaces[0]?.lastSync ?? null;
+  expect(lastSync).not.toBeNull();
   const resume = Promise.withResolvers<void>();
   vi.spyOn(core.store, "scan").mockReturnValueOnce(resume.promise);
   const socket = await serve(core, () => {});
@@ -274,14 +277,14 @@ async function startingDevice() {
     await new Promise((done) => socket.close(done));
     if (core.store.db.sql.isOpen) await core.stop();
   });
-  return { core, server, recoveryCode, starting, resume: resume.resolve };
+  return { core, server, recoveryCode, starting, resume: resume.resolve, lastSync };
 }
 
 test("the first answer already knows the space and sync waits for the scan", async () => {
-  const { core, starting, resume, server, recoveryCode } = await startingDevice();
+  const { core, starting, resume, server, recoveryCode, lastSync } = await startingDevice();
   const { home } = core;
   await expect(call(home, "status")).resolves.toMatchObject({
-    spaces: [{ server: server.server, lastSync: null }],
+    spaces: [{ server: server.server, lastSync }],
   });
   await expect(call(home, "invite")).resolves.toMatch(/^sowuu-invite-/);
   await expect(call(home, "connect", server)).rejects.toThrow("already connected");
@@ -293,7 +296,7 @@ test("the first answer already knows the space and sync waits for the scan", asy
   core.configure({ receiveOnly: false });
   const syncing = core.sync();
   await new Promise((resolve) => setTimeout(resolve, 400));
-  expect(core.status().spaces).toMatchObject([{ lastSync: null, unsent: 1 }]);
+  expect(core.status().spaces).toMatchObject([{ lastSync, unsent: 1 }]);
   resume();
   await starting;
   await syncing;
@@ -370,4 +373,39 @@ test("aborting a subscription closes the event connection promptly", async () =>
   );
   expect(seen).toEqual(["status"]);
   expect(server.listening).toBe(true);
+});
+
+test("lastSync survives an offline restart and hasOthers tracks whether another device belongs to the space", async () => {
+  const dir = tempDir();
+  const server = await startServer(dir);
+  const homeA = join(dir, "a");
+  createConfig(homeA, { root: join(dir, "root-a"), name: "Laptop" });
+  const a = new Core(homeA);
+  await a.start();
+  await a.connect(server);
+  await a.sync();
+  expect(a.status().spaces[0]).toMatchObject({ hasOthers: false });
+  const syncedAt = a.status().spaces[0]!.lastSync;
+  expect(syncedAt).toBeTypeOf("number");
+
+  const b = await startCore(dir, "Studio");
+  await b.join({ invite: await a.invite() });
+  await eventually(() => {
+    expect(a.status().spaces[0]?.hasOthers).toBe(true);
+    expect(b.status().spaces[0]?.hasOthers).toBe(true);
+  });
+  await a.stop();
+
+  // Restart a after stopping the server: it remembers lastSync from before instead of reporting null.
+  await server.close();
+  const restarted = new Core(homeA);
+  onTestFinished(() => restarted.stop());
+  await restarted.start();
+  await eventually(() => {
+    expect(restarted.status().spaces[0]).toMatchObject({
+      state: "offline",
+      hasOthers: true,
+    });
+  });
+  expect(restarted.status().spaces[0]!.lastSync).toBeGreaterThanOrEqual(syncedAt!);
 });

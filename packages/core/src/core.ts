@@ -839,15 +839,36 @@ export class Core {
     return this.#pauseStatus();
   }
 
+  #spaceHasOthers(name: string, space: string): boolean {
+    const self = this.store.device.id;
+    const others = name === "personal" ? this.#others() : new Map<string, DeviceReport>();
+    if ([...others.values()].some((r) => !r.left)) return true;
+    const members = this.store.db.kv<{ id: string }[]>(`sync:${space}:members`) ?? [];
+    return members.some((m) => m.id !== self && !others.get(m.id)?.left);
+  }
+
   status() {
     const status = this.#known?.status ?? this.#deviceStatus();
     const spaces: SpaceStatus[] = this.#known
       ? this.#known.connections.map((connection) => {
           const { name } = connection;
           const space = this.store.db.kv<string>(`space:${name}`)!;
-          return { ...connection, ...syncStatus(this.store, name, space, !status.receiveOnly) };
+          const lastSync =
+            connection.lastSync ?? this.store.db.kv<number>(`sync:${space}:lastSync`) ?? null;
+          return {
+            ...connection,
+            lastSync,
+            ...syncStatus(this.store, name, space, !status.receiveOnly),
+            hasOthers: this.#spaceHasOthers(name, space),
+          };
         })
-      : [...this.#spaces.values()].map((runner) => runner.status());
+      : [...this.#spaces.values()].map((runner) => ({
+          ...runner.status(),
+          hasOthers: this.#spaceHasOthers(
+            runner.space.membership.name,
+            runner.space.membership.space,
+          ),
+        }));
     return {
       ...status,
       resources: this.store.count(),

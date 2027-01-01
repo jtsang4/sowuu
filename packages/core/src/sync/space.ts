@@ -199,6 +199,14 @@ export class SpaceSync {
     return syncStatus(this.#store, this.membership.name, this.membership.space, this.sends);
   }
 
+  lastSync(): number | null {
+    return this.#store.db.kv<number>(`${this.#key}:lastSync`) ?? null;
+  }
+
+  noteSynced(time: number): void {
+    if (this.#store.db.sql.isOpen) this.#store.db.setKv(`${this.#key}:lastSync`, time);
+  }
+
   /** Highest server change shown up to `upto`, with its random mark and no earlier commit missing or refused. */
   syncedPlace(upto: number): Place | null {
     let ceiling = this.#position.seq;

@@ -99,8 +99,10 @@ export async function startServer(dir: string, name = "server") {
   const dataDir = join(dir, name);
   const server = new SyncServer({ dataDir, storage: new DiskStorage(join(dataDir, "blobs")) });
   const { port, close } = await listen(server, { port: 0, hostname: "127.0.0.1" });
-  onTestFinished(() => close());
-  return { server: `http://127.0.0.1:${port}`, token: server.accessToken };
+  let closed: Promise<void> | undefined;
+  const stop = () => (closed ??= close());
+  onTestFinished(stop);
+  return { server: `http://127.0.0.1:${port}`, token: server.accessToken, close: stop };
 }
 
 /** The same numbers for the same seed. */
