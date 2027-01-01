@@ -62,6 +62,7 @@ interface Shot {
   dark: boolean;
 }
 const shot = process.env.SOWUU_SHOT ? (JSON.parse(process.env.SOWUU_SHOT) as Shot) : null;
+if (shot) app.setActivationPolicy?.("prohibited");
 let window: BrowserWindow | null = null;
 const send = (event: AppEvent) => window?.webContents.send("event", event);
 let notify: ReturnType<typeof watchNotifications> | undefined;

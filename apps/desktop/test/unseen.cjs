@@ -22,7 +22,9 @@ app.on("web-contents-created", (_, contents) => {
   contents.on("frame-created", (_, { frame }) => {
     frame?.on("dom-ready", () => {
       const write = `async (text) => console.debug(${JSON.stringify(COPIED)} + text)`;
-      frame.executeJavaScript(`if (navigator.clipboard) navigator.clipboard.writeText = ${write}`);
+      frame
+        .executeJavaScript(`if (navigator.clipboard) navigator.clipboard.writeText = ${write}`)
+        .catch(() => {});
     });
   });
 });
