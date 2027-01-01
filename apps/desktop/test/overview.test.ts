@@ -1176,6 +1176,18 @@ test("counts what is news to the person, each thing once", async () => {
   await show([
     change("Answered", "codex", { files: [file("index.md", ["stage: yes"], ["stage: asked"])] }),
     change("Shorter", "codex", { files: [file("index.md", [], ["Bring the ladder."])] }),
+    change("Arrival", "codex", {
+      files: [file("index.md", ["Now arriving at nine."], ["They arrive at 19:30"])],
+    }),
+    change("Budget", "codex", {
+      files: [
+        file(
+          "index.md",
+          ["Budget omitted."],
+          ["Approved budget: EUR 1575.", "Reserve fund: EUR 8000."],
+        ),
+      ],
+    }),
     change("Said", "codex", {
       files: [
         file("index.md", fields),
@@ -1188,10 +1200,12 @@ test("counts what is news to the person, each thing once", async () => {
   ]);
   const rows = async () =>
     (await changes.getByRole("listitem").allTextContents()).map((row) => row.replace(/\s+/g, " "));
-  await headline("4 changes").waitFor();
+  await headline("6 changes").waitFor();
   expect(await rows()).toEqual([
     expect.stringMatching(/^ ?Answered Codex/),
-    expect.stringContaining("Shorter Something was removed"),
+    expect.stringContaining("Shorter Removed: Bring the ladder."),
+    expect.stringContaining("Arrival Now arriving at nine. (before: They arrive at 19:30)"),
+    expect.stringContaining("Budget Removed 2 lines: Approved budget: EUR 1575."),
     expect.stringContaining("Said Only after six."),
     expect.stringContaining("Scanned plan.pdf"),
   ]);

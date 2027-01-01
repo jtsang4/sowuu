@@ -72,7 +72,6 @@
     const hunks = change?.change === "added" ? [] : (change?.hunks ?? []);
     if (!shown || !("text" in shown)) return changedLines(hunks);
     const whole = wholeText(shown.text, hunks);
-    if (only === undefined) return whole.filter((line) => line.mark !== "removed");
     return whole.length > LONG && hunks.length > 0 ? changedLines(hunks) : whole;
   });
   const isMarked = (mark: string) => lines.some((line) => line.mark === mark);
@@ -139,7 +138,6 @@
     large: () => t("This is too much text to compare"),
   };
   const intoView = (node: HTMLElement) => {
-    if (only === undefined) return;
     void lines;
     node.querySelector("ins, del")?.scrollIntoView({ block: "center" });
   };

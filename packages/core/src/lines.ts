@@ -9,6 +9,62 @@ export const plain = (line: string): string =>
     .replace(/^[\s#>*+-]+|[*_`]/g, "")
     .trim();
 
+const FIELD_LINE = /^(---|[a-z][\w-]*:(\s.*)?|\s*-\s+sowuu:.*)$/;
+const PROSE_FILE = /\.(?:md|markdown|txt)$/i;
+const TOKENS = /\p{Script=Han}|[\p{L}\p{N}]+/gu;
+
+/** Prose lines from a diff, skipping frontmatter fields in Markdown files. */
+export function proseLines(path: string, lines: readonly string[]): string[] {
+  if (!PROSE_FILE.test(path)) return [];
+  let isField = false;
+  return lines.flatMap((line) => {
+    isField =
+      /\.(?:md|markdown)$/i.test(path) && (FIELD_LINE.test(line) || (isField && /^\s/.test(line)));
+    return (!isField && plain(line)) || [];
+  });
+}
+
+/**
+ * Text genuinely lost in a change, ignoring pure additions and punctuation/tiny rewordings.
+ * Returns the most significant removed line and total removed line count, or null if nothing meaningful was lost.
+ * `now` is the line that stands in its place, unless the change removed more than it wrote.
+ */
+export function lostText(
+  files: readonly {
+    path: string;
+    added?: number;
+    removed?: number;
+    places?: readonly { removed: readonly string[]; added: readonly string[] }[];
+  }[],
+): { text: string; lines: number; now?: string } | null {
+  const sum = (numbers: number[]) => numbers.reduce((total, n) => total + n, 0);
+  const removed = sum(
+    files.map((f) => f.removed ?? sum((f.places ?? []).map((p) => p.removed.length))),
+  );
+  const added = sum(files.map((f) => f.added ?? sum((f.places ?? []).map((p) => p.added.length))));
+  const places = files.flatMap(({ path, places = [] }) =>
+    places.map((p) => ({ old: proseLines(path, p.removed), new: proseLines(path, p.added) })),
+  );
+  const written = places.flatMap((p) => p.new);
+  const kept = new Set(written.flatMap((line) => line.toLowerCase().match(TOKENS) ?? []));
+  for (const place of places) {
+    for (const [i, line] of place.old.entries()) {
+      const missing = (line.toLowerCase().match(TOKENS) ?? []).filter((w) => !kept.has(w));
+      if (!missing.length) continue;
+      const substantive =
+        written.length === 0 ||
+        removed > added ||
+        missing.length >= 3 ||
+        missing.join("").length >= 12 ||
+        missing.some((w) => /\d/.test(w));
+      if (!substantive) continue;
+      const now = removed > added ? undefined : place.new[i];
+      return { text: line, lines: Math.max(removed, 1), ...(now && { now }) };
+    }
+  }
+  return null;
+}
+
 export interface Difference {
   old: Range;
   now: Range;

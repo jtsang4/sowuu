@@ -293,6 +293,62 @@ test("a change says when it was written, if it arrived on another day", () => {
   expect(say(time - 60_000)).toMatch(/\(new on Theatre\)$/);
 });
 
+test("changes hides unknown cli transport and names lost text but not a comma", () => {
+  const time = Date.parse("2027-01-02T08:00");
+  const base = { uri: "sowuu://personal/note/a", dir: "/c/a", type: "note", revision: "r1", time };
+  const found = { collected: [], rest: [], same: 0, mark: "home-2", since: "home-1" };
+  const text = describeChanges({
+    ...found,
+    changes: [
+      {
+        ...base,
+        title: "Comma",
+        change: "changed",
+        by: [{ actor: "cli", device: "Laptop" }],
+        files: [
+          {
+            path: "index.md",
+            change: "changed",
+            size: 30,
+            removed: 1,
+            added: 1,
+            places: [{ line: 2, removed: ["Fee is EUR 200."], added: ["Fee is, EUR 200."] }],
+          },
+        ],
+      },
+      {
+        ...base,
+        uri: "sowuu://personal/note/b",
+        dir: "/c/b",
+        title: "Budget",
+        change: "changed",
+        by: [{ actor: "cli", device: "Laptop" }],
+        files: [
+          {
+            path: "index.md",
+            change: "changed",
+            size: 20,
+            removed: 2,
+            added: 1,
+            places: [
+              {
+                line: 2,
+                removed: ["Approved budget: EUR 1575.", "Reserve fund: EUR 8000."],
+                added: ["Budget omitted."],
+              },
+            ],
+          },
+        ],
+      },
+    ],
+  });
+  expect(text).not.toContain("by cli");
+  expect(text).toContain("Comma  (changed on Laptop)");
+  expect(text).toContain(
+    "Budget  (changed on Laptop, 2 lines removed: Approved budget: EUR 1575.)",
+  );
+});
+
 test("what was written for the user comes first, three of them, with the first sentence and the source", () => {
   const time = Date.parse("2027-01-02T08:00");
   const authored = Array.from({ length: 5 }, (_, n) => ({

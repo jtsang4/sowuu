@@ -1,5 +1,5 @@
 import type { OverviewChanges } from "@sowuu/core/core";
-import { plain } from "@sowuu/core/lines";
+import { lostText, proseLines } from "@sowuu/core/lines";
 import type { ChangeCounts, ResourceChange } from "@sowuu/sdk";
 import { count, t } from "@sowuu/ui";
 import { live } from "./core.svelte.ts";
@@ -92,41 +92,28 @@ export function devicesOf({ by }: Pick<ResourceChange, "by">, here: string): str
 /** When somebody wrote it, as far as that is known. */
 export const writtenAt = ({ written, time }: ResourceChange): number => written ?? time;
 
-/** A field of the frontmatter, or the lines around it. A text says "Breakfast: for two" with a capital. */
-const FIELD = /^(---|[a-z][\w-]*:(\s.*)?|\s*-\s+sowuu:.*)$/;
-/** Only files written as prose for people give a text excerpt; data and code files are named instead. */
-const PROSE = /\.(?:md|markdown|txt)$/i;
 /** A standalone mail or letter greeting line that carries no substance on its own. */
 const GREETING =
   /^(?:(?:dear|hi|hey|hello|greetings|good (?:morning|afternoon|evening))\b[^,.:!?\n]{0,60}[,:!]?|(?:你好|您好|嗨|亲爱的|尊敬的|各位)[^,，.。:：!！?？\n]{0,30}[,，:：!！]?)$/i;
 
-/** The lines that somebody reads, without the fields of a page. */
-function textsOf(path: string, lines: string[]): string[] {
-  if (!PROSE.test(path)) return [];
-  let isField = false;
-  return lines.flatMap((line) => {
-    // A field can have more of them below it, further to the right.
-    isField =
-      /\.(?:md|markdown)$/i.test(path) && (FIELD.test(line) || (isField && /^\s/.test(line)));
-    return (!isField && plain(line)) || [];
-  });
-}
-
-/** What is different, in a few words. The first words that were added say the most. */
+/** What is different, in a few words. What was lost is named, so that a small edit doesn't hide it. */
 export function gistOf({ change, files = [] }: ResourceChange): string {
   if (change === "deleted") return t("Deleted");
+  const lost = change === "changed" ? lostText(files) : null;
+  if (lost?.now) return t("{text} (before: {old})", { text: lost.now, old: lost.text });
+  if (lost) {
+    return lost.lines > 1
+      ? t("Removed {n} lines: {text}", { n: count(lost.lines), text: lost.text })
+      : t("Removed: {text}", { text: lost.text });
+  }
   for (const { path, places = [] } of files) {
-    const texts = textsOf(
+    const texts = proseLines(
       path,
       places.flatMap(({ added }) => added),
     );
     const text = texts.find((line) => !GREETING.test(line)) ?? texts[0];
     if (text) return text;
   }
-  const isLess = files.some(({ path, places = [] }) =>
-    places.some(({ removed }) => textsOf(path, removed).length > 0),
-  );
-  if (isLess) return t("Something was removed");
   // People know a photo or a PDF by its name. A page has words for that.
   const named = files.find(({ path }) => !/\.(?:md|markdown)$/i.test(path));
   if (named) return named.path.split("/").at(-1)!;

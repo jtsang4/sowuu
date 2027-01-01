@@ -9,6 +9,7 @@ import type {
 } from "@sowuu/sdk";
 import { INDEX, uriOf } from "@sowuu/core/names";
 import { localDay } from "@sowuu/core/dates";
+import { lostText } from "@sowuu/core/lines";
 import { AUTHORED_FIRST } from "@sowuu/core/messages";
 import { shown } from "./places.ts";
 
@@ -58,8 +59,11 @@ function describeChange(
   command: (path: string) => string,
 ): string[] {
   const { dir, title, files = [], moreFiles = 0, shortened } = change;
+  const lost = change.change === "changed" ? lostText(files) : null;
   const notes = [
     `${change.change}${describeAuthors(change)}`,
+    lost &&
+      `${lost.now ? "before" : `${plural(lost.lines, "line")} removed`}: ${inLine(lost.text.slice(0, 80))}`,
     describeDelay(change),
     change.conflicted && "CONFLICT",
     change.gone && "gone at its source",
@@ -105,7 +109,11 @@ function describeHidden(changes: ResourceChange[], command: (path: string) => st
 }
 
 export const describeAuthor = ({ actor, device }: ChangeAuthor) =>
-  inLine([actor && `by ${actor}`, `on ${device ?? "another device"}`].filter(Boolean).join(" "));
+  inLine(
+    [actor && actor !== "cli" && `by ${actor}`, `on ${device ?? "another device"}`]
+      .filter(Boolean)
+      .join(" "),
+  );
 
 function describeAuthors({ by, origin }: ResourceChange): string {
   const source = origin && `from ${[origin.extension, origin.source].filter(Boolean).join("/")}`;
@@ -166,7 +174,7 @@ function describeCollected(group: CollectedChanges, command: string): string[] {
   const { origin, actor, type, titles } = group;
   const source = [origin.extension, origin.source].filter(Boolean).join("/");
   return [
-    `${type} from ${inLine(source)}: ${describeCounts(group)}${actor ? ` by ${inLine(actor)}` : ""}`,
+    `${type} from ${inLine(source)}: ${describeCounts(group)}${actor && actor !== "cli" ? ` by ${inLine(actor)}` : ""}`,
     ...titles.map((title) => `    ${inLine(title)}`),
     `    More: ${command}`,
   ];

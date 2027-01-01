@@ -229,9 +229,13 @@ test("a text that stands alone looks as it did", async () => {
   demo.write("laptop", `${note}/index.md`, "# Alone\n\nAnother line.\n");
   await main().getByText("Another line.").waitFor();
   await openVersions();
-  await dialog().getByText("Marked lines are new in this version").waitFor();
+  await dialog()
+    .getByText("Marked lines are new in this version, crossed out ones were removed")
+    .waitFor();
   expect(await dialog().locator("ins").allTextContents()).toEqual(["Another line."]);
-  expect(await dialog().locator("del").count()).toBe(0);
+  expect(await dialog().locator("del").allTextContents()).toEqual([
+    "See [this](other.md) and [[that]].",
+  ]);
   await version(1).click();
   await dialog().getByRole("button", { name: "Restore this version" }).click();
   await eventually(() =>

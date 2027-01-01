@@ -257,7 +257,9 @@ export default {
   "{n} brought back": "恢复 {n}",
   New: "新增",
   "Brought back": "已恢复",
-  "Something was removed": "删去了一些内容",
+  "{text} (before: {old})": "{text}（原来：{old}）",
+  "Removed: {text}": "已删去：{text}",
+  "Removed {n} lines: {text}": "已删去 {n} 行：{text}",
   "Some changes may be missing before {time}.": "{time}之前的变化可能不完整。",
   "Imported automatically": "自动导入",
   "You’ll see what your agents did and what they need from you here.":

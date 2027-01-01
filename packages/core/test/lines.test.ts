@@ -1,6 +1,6 @@
 import { diffIndices } from "node-diff3";
 import { expect, test } from "vite-plus/test";
-import { differences, hunksOf } from "../src/lines.ts";
+import { differences, hunksOf, lostText } from "../src/lines.ts";
 
 /** Random numbers that are the same in each run. */
 function randomFrom(seed: number): (below: number) => number {
@@ -76,4 +76,55 @@ test("a unified diff keeps line endings and groups nearby edits without repeatin
   ]);
   expect(changes[1]!.lines).toContain("+27\r");
   expect(changes[0]!.lines.filter((l) => l.startsWith(" "))).toHaveLength(8);
+});
+
+test("lostText tells lost substance apart from punctuation or minor rewording", () => {
+  const one = (removed: string[], added: string[]) =>
+    lostText([
+      {
+        path: "index.md",
+        removed: removed.length,
+        added: added.length,
+        places: [{ removed, added }],
+      },
+    ]);
+  // Adding a comma or extending a line loses nothing.
+  expect(one(["Approved budget is EUR 1500."], ["Approved budget is, EUR 1500."])).toBeNull();
+  expect(
+    one(
+      ["Hedge height checked in spring 2026: compliant."],
+      ["Hedge height (spring 2026 check): compliant."],
+    ),
+  ).toBeNull();
+  // Pure deletion, lost numbers, lost budget, or lost Chinese text are surfaced with their words.
+  expect(one(["Bring the ladder."], [])).toEqual({ text: "Bring the ladder.", lines: 1 });
+  expect(
+    one(
+      [
+        "Hedge height checked in spring 2026: compliant.",
+        "Annual lease fee is EUR 230, paid on March 15.",
+        "Water meter reading: 583 m3 (read 12 October 2026).",
+      ],
+      [
+        "Hedge height (spring 2026 check): compliant.",
+        "Annual lease fee is EUR 150 (standardized), paid on March 15.",
+        "Water meter reading: 100 m3 (estimated).",
+      ],
+    ),
+  ).toEqual({
+    text: "Annual lease fee is EUR 230, paid on March 15.",
+    lines: 3,
+    now: "Annual lease fee is EUR 150 (standardized), paid on March 15.",
+  });
+  // What stands in its place now is named too, because it is the news.
+  expect(one(["They arrive at 19:30"], ["Now arriving at nine."])).toEqual({
+    text: "They arrive at 19:30",
+    lines: 1,
+    now: "Now arriving at nine.",
+  });
+  expect(one(["预算方案已于三月批准，总额十二万元。"], ["已整理。"])).toEqual({
+    text: "预算方案已于三月批准，总额十二万元。",
+    lines: 1,
+    now: "已整理。",
+  });
 });
