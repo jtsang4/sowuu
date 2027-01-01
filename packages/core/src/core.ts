@@ -60,7 +60,7 @@ import { VERSION } from "./version.ts";
 import { Watcher } from "./watcher.ts";
 import { decodeFiles } from "./wire.ts";
 import type { SentFiles } from "./wire.ts";
-import { currentZone, isZone, latestZone, setZone } from "./zone.ts";
+import { currentZone, newestFirst, setZone, zoneName } from "./zone.ts";
 import type { Zone } from "./zone.ts";
 
 export interface CoreEvents {
@@ -362,7 +362,7 @@ export class Core {
   #away = new Set<string>();
   #dates: TypeDates | undefined;
   /** Of this device itself. */
-  #ownZone = "";
+  #ownZone: string | undefined;
   #zone = "";
 
   constructor(home: string, options: CoreOptions = {}) {
@@ -628,7 +628,7 @@ export class Core {
       pid: process.pid,
       root: this.store.root,
       device: this.store.device,
-      zone: this.#latestZone()?.name ?? null,
+      zone: this.#latestZone() ?? null,
       policy: this.store.policy,
       receiveOnly: this.#config.receiveOnly,
       devices: this.#devices(),
@@ -1439,18 +1439,27 @@ export class Core {
     return this.#spaces.size > 0 ? this.#reports.others() : new Map();
   }
 
-  /** Where the person is, as far as somebody used the app on any device. */
-  #latestZone(): Zone | undefined {
+  #zones(): Zone[] {
     const others = [...this.#others().values()].map(({ zone }) => zone);
-    const known = [this.store.db.kv<Zone>("zone"), ...others];
-    return latestZone(known.filter((zone) => zone && isZone(zone.name)));
+    return newestFirst([this.store.db.kv<Zone>("zone"), ...others]);
+  }
+
+  /** The latest name this version of Node.js understands. */
+  #latestZone(): string | undefined {
+    for (const zone of this.#zones()) {
+      const name = zoneName(zone.name);
+      if (name) return name;
+    }
   }
 
   /** Somebody uses the app on this device. */
   here({ zone }: { zone: string }): void {
-    const latest = this.#latestZone();
-    if (zone === latest?.name || !isZone(zone)) return;
-    this.store.db.setKv("zone", { name: zone, turn: (latest?.turn ?? 0) + 1 } satisfies Zone);
+    const name = zoneName(zone);
+    if (!name) return;
+    // A newer device may know a name that we do not. Our turn still comes after its turn.
+    const [latest] = this.#zones();
+    if (latest && name === zoneName(latest.name)) return;
+    this.store.db.setKv("zone", { name, turn: (latest?.turn ?? 0) + 1 } satisfies Zone);
     this.#followZone();
     this.events.emit("status");
   }
@@ -1460,8 +1469,8 @@ export class Core {
    * or writes dates uses the zone of its process.
    */
   #followZone(): void {
-    if (!this.#ownZone) return;
-    const zone = this.#latestZone()?.name ?? this.#ownZone;
+    if (this.#ownZone === undefined) return;
+    const zone = this.#latestZone() ?? this.#ownZone;
     if (zone === this.#zone) return;
     this.#zone = zone;
     setZone(zone);

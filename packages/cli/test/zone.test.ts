@@ -66,6 +66,17 @@ export default defineTypes((ctx) => {
   });
 });`;
 
+test("a server whose own zone has no name can still follow the app", async () => {
+  const shelf = world().device("shelf", "UTC0");
+  await shelf.sowuu("init", "--root", shelf.root, "--name", "shelf");
+  const note = join(shelf.root, "personal/note/call");
+  fs.mkdirSync(note, { recursive: true });
+  fs.writeFileSync(join(note, "index.md"), "---\ntitle: Call\ndate: 2027-03-05T20:00Z\n---\n");
+  await shelf.sowuu("scan");
+  await shelf.client.here({ zone: "Asia/Kolkata" });
+  expect(await shelf.sowuu("ls", "note", "--since", "2027-03-06")).toContain("Call");
+});
+
 test("a server on another clock reads and writes dates where the person is", async () => {
   const { dir, device, server } = world();
   const { url, token } = await server();

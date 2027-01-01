@@ -4,11 +4,45 @@ import { dirname, join } from "node:path";
 import { expect, onTestFinished, test, vi } from "vite-plus/test";
 import { Core } from "../src/core.ts";
 import { createConfig, readConfig } from "../src/config.ts";
+import { format } from "../src/document.ts";
 import { call, serve, socketPath, subscribe } from "../src/ipc.ts";
 import { eventually, files, openStore, startCore, startServer, tempDir } from "./helpers.ts";
 
 const NOTE = "sowuu://personal/note/one";
 const write = (text: string) => ({ uri: NOTE, files: { "index.md": text } });
+
+test("only named zones count, and a device can take its turn after an unfamiliar name", async () => {
+  const dir = tempDir();
+  const original = process.env.TZ;
+  onTestFinished(() => {
+    if (original === undefined) delete process.env.TZ;
+    else process.env.TZ = original;
+  });
+  const core = await startCore(dir, "desk");
+  await core.connect(await startServer(dir));
+  const report = (name: string, turn: number) => {
+    const meta = { name: "Other", platform: "linux", version: "1", zone: { name, turn } };
+    core.store.put(
+      "personal/system/device/other",
+      { "index.md": format(meta, "") },
+      { kind: "system" },
+    );
+    core.store.flush();
+  };
+  core.here({ zone: "Europe/Berlin" });
+  for (const name of ["", "../UTC", "UTC\0more", "+0530", "Nowhere/City"]) {
+    report(name, 8);
+    expect(core.status().zone, name).toBe("Europe/Berlin");
+  }
+  core.here({ zone: "Asia/Shanghai" });
+  expect(core.store.db.kv("zone")).toEqual({ name: "Asia/Shanghai", turn: 9 });
+  report("UTC", 1e100);
+  expect(core.status().zone).toBe("Asia/Shanghai");
+  report("asia/shanghai", 10);
+  expect(core.status().zone).toBe("Asia/Shanghai");
+  core.here({ zone: "Asia/Shanghai" });
+  expect(core.store.db.kv("zone")).toEqual({ name: "Asia/Shanghai", turn: 9 });
+});
 
 test("a device can leave, come back, and move to another server", async () => {
   const dir = tempDir();
