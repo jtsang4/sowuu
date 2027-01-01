@@ -458,16 +458,14 @@ async function each<T>(items: T[], work: (item: T) => Promise<void>): Promise<vo
 }
 
 /** Compared again if something happened in between, such as the end of a minute. */
-const SNAPSHOT = "Local snapshot. Recent changes may be missing.\n";
+const SNAPSHOT =
+  "Local snapshot. Recent changes may be missing. Check the file itself when that matters.\n";
 const expectSame = (way: (...args: string[]) => Promise<Result>, args: string[], code = 0) =>
   vi.waitFor(
     async () => {
       const [there, here] = await Promise.all([way(...args), outside(...args)]);
       const command = args.filter((arg) => arg !== "--json");
-      const local =
-        command[0] === "daemon" ||
-        command[0] === "service" ||
-        (command[0] === "skills" && command[1] === "context");
+      const local = command[0] === "daemon" || command[0] === "service";
       expect(here.code, args.join(" ") + " " + here.err).toBe(code);
       expect(there, args.join(" ")).toEqual({ ...here, err: here.err + (local ? "" : SNAPSHOT) });
     },
@@ -610,7 +608,12 @@ test.runIf(process.platform === "darwin")(
   "a hidden home does not turn a skill into an unknown topic",
   async () => {
     const hide = PROFILE + `(deny file-read* (subpath "${home}"))`;
-    for (const args of [["skills"], ["skills", "todo"], ["search", "valve"]]) {
+    for (const args of [
+      ["skills"],
+      ["skills", "context"],
+      ["skills", "todo"],
+      ["search", "valve"],
+    ]) {
       const result = await start("/usr/bin/sandbox-exec", [
         "-p",
         hide,

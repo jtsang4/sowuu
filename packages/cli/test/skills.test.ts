@@ -45,7 +45,8 @@ test("the general instructions name no extension and none of its types", () => {
  */
 test("what every request has to read stays short", () => {
   expect(words(read(SKILL))).toBeLessThanOrEqual(270);
-  expect(words(read(CONTEXT))).toBeLessThanOrEqual(400);
+  // +47 over 400 (from 360 to 447): field search (+4), later changes (+52), limits at source (+18), names/uri (+6), notify (+7).
+  expect(words(read(CONTEXT))).toBeLessThanOrEqual(447);
   expect(words(README)).toBeLessThanOrEqual(330);
 });
 
@@ -87,10 +88,16 @@ test("an agent working from files or a topic knows when to stop and what to repo
     expect(words).toMatch(/password, token or key only if the user explicitly asks to save it/i);
     expect(words).toMatch(/one sentence.*devices and agents.*plain text/i);
     expect(words).toContain("sowuu ext secret <id> <name>");
+    expect(words).toContain("sowuu ls <type> --json");
+    expect(words).toMatch(/quote paths with spaces/i);
+    expect(words).toMatch(/text (?:and|or) fields/i);
   }
-  expect(read(CONTEXT)).toMatch(/LIST\.md.*file tools/);
-  expect(read(CONTEXT)).toMatch(/pause a source.*only on request/i);
-  expect(read(CONTEXT)).toMatch(/sowuu changes.*status.*ordinary file/);
+  const context = read(CONTEXT).replace(/\s+/g, " ");
+  expect(context).toMatch(/LIST\.md.*file tools/);
+  expect(context).toMatch(/pause a source.*only on request/i);
+  expect(context).toMatch(/sowuu changes.*status.*ordinary file/);
+  expect(context).toMatch(/ban, a decision, a date.*at its source.*later changes/i);
+  expect(context).toContain("sowuu notify --help");
   expect(read("extensions/agent-sessions/skill/SKILL.md")).toMatch(/instructions.*session/i);
 });
 

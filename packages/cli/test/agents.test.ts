@@ -81,7 +81,8 @@ test("one command lets the agents know a page, and one takes it back", async () 
     await cli("skills", "context"),
     await cli("skills", "todo"),
   ];
-  expect(instructions.join("\n").trim().split(/\s+/).length).toBeLessThanOrEqual(1000);
+  // +177 over 1000: +90 in the agent section (later changes + limits at source) and +87 in context.md.
+  expect(instructions.join("\n").trim().split(/\s+/).length).toBeLessThanOrEqual(1177);
 
   write(PAGE, `${TEXT}\nShort answers, please.\n`);
   await eventually(() => expect(read(".codex/AGENTS.md")).toContain("Short answers"));
@@ -109,6 +110,7 @@ test("agents look for what came after a page with the command that they are told
   await cli("agents", "add", dirname(PAGE));
   for (const file of [".claude/CLAUDE.md", ".codex/AGENTS.md"]) {
     const text = read(file)!.replace(/\s+/g, " ");
+    expect(text).toMatch(/ban, a decision, a date.*at its source.*later changes/i);
     expect(text).toContain("my own words");
     expect(text).toContain("private");
     expect(text).toContain("shared");

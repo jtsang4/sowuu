@@ -571,7 +571,21 @@ program
 const zh = Intl.DateTimeFormat().resolvedOptions().locale.startsWith("zh");
 const notify = program
   .command("notify")
+  .summary(zh ? "查看或设置截止提醒" : "Show or change deadline reminders")
   .description(zh ? "查看截止提醒和已关闭的类别" : "Show deadline reminders and muted items")
+  .addHelpText(
+    "after",
+    zh
+      ? `
+未查看的事项通常在截止前 4 小时提醒，夜间的提醒提前到晚上 8 点。
+运行 \`sowuu notify\` 查看当前设置，\`sowuu sub sources\` 查看可用于 \`notify add\` 的推送服务。
+给代理：只使用用户选定的服务和地址，先说明谁能看到消息及包含哪些内容，征得同意后再发测试消息。验证码只能由用户提供，订阅名称需保密。`
+      : `
+Reminders fire for unseen items, usually four hours before the deadline or at 20:00 to avoid the night.
+Run \`sowuu notify\` to see current settings and \`sowuu sub sources\` for phone services under \`notify add\`.
+For agents: use the service and address the user chose, explain who can read messages and what they include,
+and ask before sending the test. Only the user supplies the code. Keep the subscription name private.`,
+  )
   .action(
     withClient(async (client) => {
       const result = await client.notifications();
@@ -1065,6 +1079,10 @@ program
   .command("read <path> [version]")
   .summary("Print a resource or file")
   .description("Print a resource or one of its files, as it is or as it was in a version")
+  .addHelpText(
+    "after",
+    "\nPaths can be full, a `sowuu://` link, or short such as `note/plan` (relative first inside the context).",
+  )
   .action(
     withClient(async (client, path: string, version: string | undefined) => {
       const { uri, file } = await located(client, path).catch((error: unknown) => {
@@ -1995,6 +2013,7 @@ program
 setupOptions(
   program
     .command("join [invitation]")
+    .summary("Join an existing space")
     .description(
       "Connect this device to an existing space. Asks for the invitation when it is not given",
     )
@@ -2400,8 +2419,8 @@ async function finish(code: number): Promise<never> {
     // A held lock says nothing about whether the watcher is responding.
     console.error(
       endedAt === null
-        ? "Local snapshot. Recent changes may be missing."
-        : `Sowuu is not running. Local snapshot from ${new Date(endedAt).toLocaleString()}. Ask to run \`sowuu daemon start\` outside the sandbox.`,
+        ? "Local snapshot. Recent changes may be missing. Check the file itself when that matters."
+        : `Sowuu is not running. Local snapshot from ${new Date(endedAt).toLocaleString()}. Check the file itself when that matters. Ask to run \`sowuu daemon start\` outside the sandbox.`,
     );
   }
   const log = trial && (await newLog(trial));

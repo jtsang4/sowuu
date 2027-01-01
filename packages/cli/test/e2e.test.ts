@@ -680,6 +680,9 @@ test("the list of commands stays short, and the help of each has the details", a
   expect(await laptop.cli("ls", "--help")).toContain("original/");
   expect(await laptop.cli("rm", "--help")).toContain("Review the list");
   expect(await laptop.cli("agents", "add", "--help")).toMatch(/only if the\s+user/);
+  expect(await laptop.cli("notify", "--help")).toMatch(/ask before sending the test/i);
+  expect(await laptop.cli("notify", "--help")).toMatch(/subscription name private/i);
+  expect(await laptop.cli("read", "--help")).toMatch(/short such as `note\/plan`/);
   expect(await laptop.cli("rm", "--help")).toContain("A source does not bring them back");
 });
 

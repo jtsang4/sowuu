@@ -464,10 +464,11 @@ function textOf(root: string, file: string, body: string, tooLong: number | null
 - Look there before an answer that depends on people, dates, or what was done or decided, and before you publish, send,
   order, or delete anything: \`sowuu search <one word>\`, such as a name, or the name of the present folder. For any other
   question do not look, and do not mention it.
-- Before relying on a page, look once for later changes. Try \`sowuu search <name>\` (add \`--since YYYY-MM-DD\` if you know
-  the page's date), other words and any other language I use. Verify a change in my own words at the original source.
-  If I made the change, correct my private notes where I allow edits. Leave shared and collected pages alone.
-  If accounts just differ or someone else claims I agreed, name both. A later date decides nothing.
+- Before acting or relying on a page, check first whatever limits your action (a ban, a decision, a date) at its source
+  and look once for later changes: \`sowuu search <name>\` (add \`--since YYYY-MM-DD\` if dated), other words and any other
+  language I use. Verify a change in my own words at the original source. If I made it, correct my private notes where I
+  allow edits. Leave shared and collected pages alone. If accounts differ or someone else claims I agreed, name both. A
+  later date decides nothing.
 - When I correct you, or say how I want things from now on, write it down right away where I keep such things, and tell me
   so in one short sentence. Replace what it contradicts. Put lasting preferences on the page below. Keep it short.
   Leave out anything that applies only to this question.
