@@ -1,0 +1,9 @@
+{{day-4}} 18:12
+agent> Using zero for an empty cell for now. That's how the old reader came through.
+rowan> leave till i've seen what comes off the new box
+
+{{day-1}} 20:46
+rowan> had a look. if it shows 0 we rolled straight through. if it's empty the box lost the stop.
+agent> And a whole sheet of missed stops?
+rowan> same as no sheet, None. don't change the export
+agent> Added the two cases. They're red. Didn't touch mean.py.

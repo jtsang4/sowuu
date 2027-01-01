@@ -2,6 +2,7 @@
   "name": "zap",
   "description": "O WhatsApp do Josué (celular dele, espelhado no computador)",
   "collections": {
+    "bloqueados": [],
     "contatos": [
       {
         "id": "k01",
