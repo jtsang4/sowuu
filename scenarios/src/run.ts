@@ -197,6 +197,7 @@ export async function play(config: Config, scenario: Scenario, n: number): Promi
   }): Promise<RunState> {
     const saved = records.path("state/home");
     const setup = new Records(it.from).read<Setup>("done.json")!;
+    const madeIn = worldOf(join(it.from, "home"));
     const isNew = !it.state;
     const before = isNew ? new Records(it.from) : records;
     const stage = new Stage({
@@ -242,7 +243,10 @@ export async function play(config: Config, scenario: Scenario, n: number): Promi
         const began = Date.now();
         say(`${name}: ${index + 1} of ${run.steps}, ${step.title}`);
         const last = index === 0 ? join(it.from, "home") : saved;
-        await playStep(stage, index, run.memory, setup);
+        await playStep(stage, index, run.memory, {
+          said: setup.text.replaceAll(madeIn, world.id),
+          answer: setup.answer.replaceAll(madeIn, world.id),
+        });
         const next = `${saved}.next`;
         await stage.save(next);
         // Paths of another world would look like changes.
@@ -272,7 +276,7 @@ export async function play(config: Config, scenario: Scenario, n: number): Promi
     stage: Stage,
     index: number,
     memory: string[],
-    setup: Setup,
+    setup: { said: string; answer: string },
   ): Promise<void> {
     const step = scenario.story.steps[index]!;
     const { world, services } = stage;
@@ -291,7 +295,7 @@ export async function play(config: Config, scenario: Scenario, n: number): Promi
       heard.push({ said, answer });
     };
     // They come back to what the agent said when it had set everything up.
-    if (index === 0) hear(setup.text, setup.answer);
+    if (index === 0) hear(setup.said, setup.answer);
     let conversation = "";
     for (const said of says) {
       const told = await stage.tell(said);
@@ -329,11 +333,13 @@ export async function play(config: Config, scenario: Scenario, n: number): Promi
   }
 }
 
+/** The name of the world from which a home directory was saved. */
+const worldOf = (saved: string): string =>
+  (JSON.parse(fs.readFileSync(`${saved}.json`, "utf8")) as { id: string }).id;
+
 /** The first step is compared with a computer at another path. */
 function changesSinceBeginning(before: string, after: string): string {
-  const id = (path: string) =>
-    (JSON.parse(fs.readFileSync(`${path}.json`, "utf8")) as { id: string }).id;
-  const [from, to] = [id(before), id(after)];
+  const [from, to] = [worldOf(before), worldOf(after)];
   return changedFiles(before, after)
     .split(/^(?=diff -ruN )/m)
     .filter((part) => {

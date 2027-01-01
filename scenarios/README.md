@@ -80,7 +80,7 @@ What still differs from a real computer:
 
 - Agents can use the internet, and the name of your account on this computer is in `$USER`, because the keychain needs it.
 - Node.js, Python, `date`, and the files that agents write have the time of the story, and agents are told the date. Other programs see the real one.
-- A session that takes longer than five minutes is stopped. The setup gets twelve.
+- A session that takes longer than five minutes is stopped. The setup gets twenty.
 - The player reads the window as text with the order and the words of the real one. It does not see colours or pictures.
 
 ## Change it
