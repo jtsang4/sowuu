@@ -3,7 +3,7 @@ import { basename, dirname } from "node:path";
 import type { About, Thing, Wrote } from "@sowuu/core/about";
 import { localDay } from "@sowuu/core/dates";
 import { namesOfFolder } from "@sowuu/core/folder";
-import { linkKey } from "@sowuu/core/links";
+import { linkKey } from "@sowuu/sdk";
 import { pathOf } from "@sowuu/core/names";
 import { inLine, plural } from "./changes.ts";
 import { contentAt, folderAt, shown } from "./places.ts";

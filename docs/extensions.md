@@ -410,6 +410,9 @@ needs it, and ends after some minutes in which nothing did.
 **IDs.** `id` can have several parts separated by slashes. For arbitrary input such as a URL,
 `ctx.safeId(text)` gives an ID compatible with older devices. The same text always
 gives the same ID. `ctx.safeFileName(name)` does the same for the name of an attachment.
+People write one link in several ways. `linkKey(link)` from `@sowuu/sdk` returns the same text for all of them, without
+what only says where a reader came from, and null for anything that does not lead into the web. So
+`ctx.safeId(linkKey(link))` is one ID for a page. Open and show the link itself, not its key.
 
 **Relation.** `own` is for the user's own activity. `followed` is for content by other people, and
 Sowuu writes it into the frontmatter as `relation: followed`. Agents can then tell the two apart.

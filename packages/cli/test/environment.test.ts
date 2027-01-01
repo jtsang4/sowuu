@@ -263,8 +263,9 @@ test("a collector and its children find this copy despite a missing or different
     join(extension, "collector.ts"),
     `
     import { execFileSync, execSync } from "node:child_process";
-    import { sowuuCommand } from "@sowuu/sdk";
+    import { linkKey, sowuuCommand } from "@sowuu/sdk";
     export default () => {
+      if (linkKey("http://www.insurer.example/a%2Fb/?utm_source=mail&q=1") !== "insurer.example/a%2Fb?q=1") throw new Error("Different versions");
       const [node, [file]] = sowuuCommand([]);
       if (node !== process.execPath || file !== ${JSON.stringify(fs.realpathSync(CLI))}) throw new Error("Wrong copy");
       const version = execFileSync(...sowuuCommand(["--version"]), { encoding: "utf8" });

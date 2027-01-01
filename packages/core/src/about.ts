@@ -1,7 +1,8 @@
+import { linkKey } from "@sowuu/sdk";
 import type { ResourceSummary, Said, Values } from "@sowuu/sdk";
 import { fit } from "./fit.ts";
 import type { LeftOut, Passage } from "./fit.ts";
-import { finderOf, linkKey, partsOf } from "./links.ts";
+import { finderOf, partsOf } from "./links.ts";
 import { INDEX, pathOf } from "./names.ts";
 import { previews, snippet, textsOf } from "./search.ts";
 import type { Filter, Store } from "./store.ts";

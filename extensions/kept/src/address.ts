@@ -1,7 +1,5 @@
-/** What counts as an address that can be kept, and when two of them are the same. */
-
-/** What somebody adds to a link to learn where a reader came from. */
-const TRACKING = /^(?:utm_\w+|fbclid|gclid|msclkid|mc_[ce]id|igshid|spm|from_source)$/i;
+/** What counts as an address that can be kept. */
+import { linkKey } from "@sowuu/sdk";
 
 /** Names of parts that let whoever has the address in. */
 const SECRET =
@@ -28,14 +26,12 @@ export function clean(raw: string): string {
       `The address contains ${secret}, which can let others in, so it is not kept. Use the address without it. ` +
         "If the page cannot be read that way, save its text to a file and hand that in with --from.",
     );
-  const fields = url.search
+  // What `linkKey` ignores says only where the reader came from.
+  url.search = url.search
     .slice(1)
     .split("&")
-    .filter((field) => {
-      const [name = "", value = ""] = field.split("=");
-      return name && !TRACKING.test(name) && !(name === "from" && value.startsWith("from_"));
-    });
-  url.search = fields.join("&");
+    .filter((field) => linkKey(`https://a.example?${field}`) !== "a.example")
+    .join("&");
   return url.href;
 }
 
@@ -45,22 +41,6 @@ function secretIn(url: URL): string | null {
   ]);
   const name = names.find((n) => SECRET.test(n));
   return name === undefined ? null : `\`${name}\``;
-}
-
-/** The same for all ways to write one address. */
-export function keyOf(address: string): string {
-  const { host, pathname, search, hash } = new URL(address);
-  return (
-    host.replace(/^www\./, "") + decoded(pathname).replace(/\/+$/, "") + decoded(search + hash)
-  );
-}
-
-function decoded(text: string): string {
-  try {
-    return decodeURIComponent(text).normalize();
-  } catch {
-    return text;
-  }
 }
 
 /** Where something leads, without credentials or query parts that can be secret. */

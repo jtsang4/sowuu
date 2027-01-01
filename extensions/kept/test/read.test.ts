@@ -3,15 +3,16 @@ import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
+import { linkKey } from "@sowuu/sdk";
+import type { Resource } from "@sowuu/sdk";
 import { describe, expect, onTestFinished, test } from "vite-plus/test";
-import { addressesIn, clean, keyOf, withoutQuery } from "../src/address.ts";
+import { addressesIn, clean, withoutQuery } from "../src/address.ts";
 import { checkedFiles, Copy, handedFile, hashOf } from "../src/copy.ts";
 import { compare, describePassage, diffWords, inWords } from "../src/diff.ts";
 import { checkOutside, doubt, findProgram, read } from "../src/fetch.ts";
 import { isHtml, readPage } from "../src/html.ts";
 import { addRule, BUILT_IN, matchRule, removeRule } from "../src/rules.ts";
 import { isTime, State } from "../src/state.ts";
-import type { Resource } from "@sowuu/sdk";
 import {
   around,
   dayOf,
@@ -33,11 +34,11 @@ function rules(): string {
 
 describe("addresses", () => {
   test("are the same however somebody writes them", () => {
-    const key = keyOf(clean("https://www.nhs.example/conditions/pain/?utm_source=chat#top"));
-    expect(keyOf(clean("http://nhs.example/conditions/pain"))).toBe(key);
-    expect(clean("https://a.example/x?b=2&fbclid=1")).toBe("https://a.example/x?b=2");
-    expect(keyOf(clean("https://a.example/#/one"))).not.toBe(
-      keyOf(clean("https://a.example/#/two")),
+    const key = linkKey(clean("https://www.nhs.example/conditions/pain/?utm_source=chat#top"));
+    expect(linkKey(clean("http://nhs.example/conditions/pain"))).toBe(key);
+    expect(clean("https://a.example/x?b=2%2F&fbclid=1&c")).toBe("https://a.example/x?b=2%2F&c");
+    expect(linkKey(clean("https://a.example/#/one"))).not.toBe(
+      linkKey(clean("https://a.example/#/two")),
     );
   });
 

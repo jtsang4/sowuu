@@ -1,5 +1,6 @@
+import { linkKey } from "@sowuu/sdk";
 import { defineScript } from "@sowuu/sdk/script";
-import { clean, keyOf } from "../../src/address.ts";
+import { clean } from "../../src/address.ts";
 import { Copy } from "../../src/copy.ts";
 import {
   changesInWords,
@@ -29,7 +30,7 @@ export default defineScript({
     if (!/^\d{4}-\d\d-\d\d$/.test(day) || Number.isNaN(Date.parse(day)))
       throw new Error("Give the day like 2027-01-04.");
     if (day > new Date().toLocaleDateString("sv")) throw new Error(`${day} is in the future.`);
-    const id = call.safeId(keyOf(url));
+    const id = call.safeId(linkKey(url)!);
     const resource = await call.resources.read(`sowuu://personal/kept/${id}`);
     if (!resource) throw new Error("There is no copy of this page. Save one with keep.ts.");
 

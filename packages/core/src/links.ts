@@ -1,45 +1,9 @@
+import { linkKey } from "@sowuu/sdk";
 import { encodePath } from "./names.ts";
 
 /** Whether two texts name the same thing, for links into the web and for what is in the context. */
 
-/** What somebody adds to a link to learn where a reader came from. */
-const TRACKING = /^(?:utm_\w+|fbclid|gclid|msclkid|mc_[ce]id|igshid|spm)$/i;
-
 const hex = (c: string) => `%${c.charCodeAt(0).toString(16).toUpperCase()}`;
-
-/** Decodes percent-encoding without turning encoded delimiters (`%2F`, `%26`, …) into real ones. */
-const decodeKeeping = (text: string, reserved: RegExp) => decoded(text).replace(reserved, hex);
-
-/** The same for all ways to write one link. Null for anything that does not lead into the web. */
-export function linkKey(link: string): string | null {
-  if (!/^https?:\/\//i.test(link) || !URL.canParse(link)) return null;
-  const { host, pathname, search, hash } = new URL(link);
-  const fields: string[] = [];
-  for (const field of search.slice(1).split("&")) {
-    const eq = field.indexOf("=");
-    const name = decodeKeeping(eq < 0 ? field : field.slice(0, eq), /[&=#%]/g);
-    const value = eq < 0 ? null : decodeKeeping(field.slice(eq + 1), /[&=#%]/g);
-    if (!name || TRACKING.test(name) || (name === "from" && value?.startsWith("from_"))) continue;
-    fields.push(value === null ? name : `${name}=${value}`);
-  }
-  const query = fields.length ? `?${fields.join("&")}` : "";
-  // Some apps have all their pages behind `#/` or `#!`.
-  const page = /^#(?:!|\/)/.test(hash) ? decoded(hash) : "";
-  const path = pathname
-    .split("/")
-    .map((segment) => decodeKeeping(segment, /[/?#%]/g))
-    .join("/")
-    .replace(/\/+$/, "");
-  return host.replace(/^www\./, "") + path + query + page;
-}
-
-function decoded(text: string): string {
-  try {
-    return decodeURIComponent(text).normalize();
-  } catch {
-    return text;
-  }
-}
 
 /** RFC 3492 Bootstring decode for one punycode label (without `xn--`), usable in both Node and browser. */
 function decodePunycode(input: string): string | null {

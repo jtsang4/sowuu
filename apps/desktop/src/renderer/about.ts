@@ -1,6 +1,6 @@
 import type { About, Thing, Wrote } from "@sowuu/core/about";
 import type { Passage } from "@sowuu/core/fit";
-import { linkKey } from "@sowuu/core/links";
+import { linkKey } from "@sowuu/sdk";
 import { linkPath, URI_PREFIX } from "@sowuu/core/names";
 import type { ResourceSummary } from "@sowuu/sdk";
 

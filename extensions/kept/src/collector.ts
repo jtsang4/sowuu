@@ -4,7 +4,7 @@
  * is then put together from that, so a crash at any point loses nothing.
  */
 import { randomUUID } from "node:crypto";
-import { defineCollector, Unavailable } from "@sowuu/sdk";
+import { defineCollector, linkKey, Unavailable } from "@sowuu/sdk";
 import type {
   ChangesRequest,
   CollectorContext,
@@ -13,7 +13,7 @@ import type {
   ResourceChanges,
   SourceContent,
 } from "@sowuu/sdk";
-import { addressesIn, keyOf } from "./address.ts";
+import { addressesIn } from "./address.ts";
 import { checkedFiles, Copy, detailsOf, hashOf } from "./copy.ts";
 import { read } from "./fetch.ts";
 import type { Trouble } from "./fetch.ts";
@@ -52,7 +52,8 @@ async function noteUses(state: State, ctx: CollectorContext): Promise<void> {
       const resource = await ctx.resources.read(uri);
       if (!resource) continue;
       const at = Math.max(resource.updated, time);
-      for (const address of addressesIn(resource.body)) state.use(ctx.safeId(keyOf(address)), at);
+      for (const address of addressesIn(resource.body))
+        state.use(ctx.safeId(linkKey(address)!), at);
       for (const [, id] of resource.body.matchAll(/\bkept\/([a-z0-9-]+)/g)) state.use(id!, at);
     }
   };

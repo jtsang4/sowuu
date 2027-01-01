@@ -1,5 +1,6 @@
 import { expect, test } from "vite-plus/test";
-import { finderOf, linkKey, partsOf } from "../src/links.ts";
+import { linkKey } from "@sowuu/sdk";
+import { finderOf, partsOf } from "../src/links.ts";
 
 test("a link is the same however somebody writes it", () => {
   const key = linkKey("https://insurer.example/aids/stairlift");

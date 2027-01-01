@@ -634,6 +634,44 @@ export function sowuuCommand(args: readonly string[]): [string, string[]] {
   return [process.execPath, [cli, ...args]];
 }
 
+/**
+ * The same text for all ways to write one link into the web, so that a page is found again. Null for anything else.
+ * It is no address to open. Sowuu compares links with it too.
+ */
+export function linkKey(link: string): string | null {
+  // Extensions get the source of this function, so it uses nothing from outside it.
+  const tracking = /^(?:utm_\w+|fbclid|gclid|msclkid|mc_[ce]id|igshid|spm)$/i;
+  const decoded = (text: string): string => {
+    try {
+      return decodeURIComponent(text).normalize();
+    } catch {
+      return text;
+    }
+  };
+  // Encoded delimiters (`%2F`, `%26`, …) must not turn into real ones.
+  const keeping = (text: string, reserved: RegExp): string =>
+    decoded(text).replace(reserved, (c) => `%${c.charCodeAt(0).toString(16).toUpperCase()}`);
+  if (!/^https?:\/\//i.test(link) || !URL.canParse(link)) return null;
+  const { host, pathname, search, hash } = new URL(link);
+  const fields: string[] = [];
+  for (const field of search.slice(1).split("&")) {
+    const eq = field.indexOf("=");
+    const name = keeping(eq < 0 ? field : field.slice(0, eq), /[&=#%]/g);
+    const value = eq < 0 ? null : keeping(field.slice(eq + 1), /[&=#%]/g);
+    if (!name || tracking.test(name) || (name === "from" && value?.startsWith("from_"))) continue;
+    fields.push(value === null ? name : `${name}=${value}`);
+  }
+  const query = fields.length ? `?${fields.join("&")}` : "";
+  // Some apps have all their pages behind `#/` or `#!`.
+  const page = /^#(?:!|\/)/.test(hash) ? decoded(hash) : "";
+  const path = pathname
+    .split("/")
+    .map((segment) => keeping(segment, /[/?#%]/g))
+    .join("/")
+    .replace(/\/+$/, "");
+  return host.replace(/^www\./, "") + path + query + page;
+}
+
 /** The `sowuu` field in an extension's `package.json`. */
 export interface ExtensionManifest {
   title: string;

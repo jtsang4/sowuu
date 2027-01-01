@@ -1,8 +1,9 @@
 import * as fs from "node:fs";
 import { dirname, resolve } from "node:path";
 import { text } from "node:stream/consumers";
+import { linkKey } from "@sowuu/sdk";
 import { defineScript } from "@sowuu/sdk/script";
-import { clean, keyOf } from "../../src/address.ts";
+import { clean } from "../../src/address.ts";
 import { Copy, detailsOf, handedFile } from "../../src/copy.ts";
 import { checkOutside, doubt, findProgram, titled } from "../../src/fetch.ts";
 import { isHtml, readPage } from "../../src/html.ts";
@@ -62,7 +63,7 @@ export default defineScript({
   async run(call) {
     const { url: given, from, date, title = "", approved, accept = false } = call.input;
     const url = clean(given);
-    const id = call.safeId(keyOf(url));
+    const id = call.safeId(linkKey(url)!);
     const uri = `sowuu://personal/kept/${id}`;
     const localDir = await call.localDir();
     const state = new State(localDir);

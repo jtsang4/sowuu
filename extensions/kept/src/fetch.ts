@@ -4,7 +4,8 @@ import { accessSync, constants, realpathSync, statSync } from "node:fs";
 import { homedir } from "node:os";
 import { basename, delimiter, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { promisify } from "node:util";
-import { keyOf, withoutQuery } from "./address.ts";
+import { linkKey } from "@sowuu/sdk";
+import { withoutQuery } from "./address.ts";
 import { isHtml, readPage } from "./html.ts";
 import type { Page } from "./html.ts";
 import type { Match, Reading } from "./rules.ts";
@@ -111,7 +112,7 @@ async function fetchPage(url: string, known: Known, signal: AbortSignal): Promis
     const to = new URL(location, response.url || url).href;
     if (LOGIN_PLACE.test(withoutQuery(to)) && !LOGIN_PLACE.test(withoutQuery(url)))
       return trouble("login", "The page leads to a login.");
-    if (keyOf(to) !== keyOf(url) || ++hops > 3) {
+    if (linkKey(to) !== linkKey(url) || ++hops > 3) {
       const place = withoutQuery(to);
       return trouble("moved", `The page moved to ${place}`, { to: place });
     }
