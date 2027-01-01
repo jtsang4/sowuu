@@ -10,7 +10,7 @@
     named: boolean;
   }
   const { item, named }: Props = $props();
-  const { enabled, collectors, state, blocked } = $derived(item);
+  const { enabled, collectors, state } = $derived(item);
   const next = $derived(collectors.find((c) => !c.leaving)?.name ?? t("another device"));
 
   const progress = $derived(
@@ -23,11 +23,11 @@
   /** What was chosen for one device, such as a directory. */
   const chosenFor = ({ params }: (typeof collectors)[number]) =>
     Object.values(params).filter((value) => typeof value === "string" && value !== "");
-  function stateOf({ here, trouble, leaving }: (typeof collectors)[number]): string {
+  function stateOf({ here, stopped, leaving }: (typeof collectors)[number]): string {
     if (leaving) return t("Stops once {device} has succeeded", { device: next });
-    if (trouble) return textOf(trouble);
-    if (here && blocked) return textOf({ kind: blocked });
-    // Another failure is shown only if it stays, so that one lost connection alarms nobody.
+    // Only what stays has the colour of a warning, so that one lost connection alarms nobody.
+    if (stopped) return textOf(stopped);
+    // The error of a source that is still checked, but does not notice changes by itself.
     return here ? (state.error ?? progress) : "";
   }
 </script>

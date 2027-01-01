@@ -3,6 +3,7 @@ import * as fs from "node:fs";
 import { join } from "node:path";
 import type { ElectronApplication, Locator, Page } from "playwright";
 import { afterAll, beforeAll, expect, test, vi } from "vite-plus/test";
+import { writeBees } from "./bees.ts";
 import { Demo } from "./demo.ts";
 import { writeWeather } from "./weather.ts";
 
@@ -814,6 +815,54 @@ test("sessions of two devices, each from its own directory, say which device the
   await page.getByRole("tab", { name: "This device", exact: true }).click();
   await page.getByText("Search index and records").waitFor();
   await page.getByText(/^http:/).waitFor();
+});
+
+test("says what is gone at its source, and that content can be old when its source fails", async () => {
+  const cli = (...args: string[]) => demo.cli("MacBook", ...args);
+  const bees = writeBees(demo.dir);
+  await cli("ext", "add", bees.source, "--yes");
+  const { id: calendar } = JSON.parse(await cli("--json", "sub", "add", "bees/calendar"));
+  const { id: scale } = JSON.parse(await cli("--json", "sub", "add", "bees/scale"));
+  await cli("sub", "run");
+  const main = page.getByRole("main");
+
+  await sidebar("Visit").click();
+  await entry(bees.cancelled).click();
+  await main.getByRole("heading", { name: bees.cancelled }).waitFor();
+  expect(await page.getByText("Gone at its source").count()).toBe(0);
+  bees.replace();
+  await cli("sub", "run", calendar);
+  await entry(bees.cancelled).getByText("Gone at its source").waitFor();
+  await main.getByText("Gone at its source").waitFor();
+  // Once, and not also as a field of its own.
+  expect(await main.textContent()).not.toContain("at its sourceGone");
+  await entry(bees.replaced).waitFor();
+  expect(await entry(bees.replaced).textContent()).not.toContain("Gone");
+
+  await sidebar("Hive").click();
+  await entry("Meadow hive").click();
+  await main.getByText("41.2 kg").waitFor();
+  expect(await main.getByText("May be old.").count()).toBe(0);
+  bees.weight(null);
+  await expect(cli("sub", "run", scale)).rejects.toThrow("Not everything could be pulled");
+  await main
+    .getByText(/May be old\.\s+Hive scale: The scale did not answer · Last up to date: /)
+    .waitFor();
+
+  // One failure alarms nobody, and a second one does.
+  const attention = page.getByRole("heading", { name: "Needs attention" });
+  await sidebar("Overview").click();
+  await page.getByRole("heading", { name: "Latest changes" }).waitFor();
+  expect(await attention.count()).toBe(0);
+  await expect(cli("sub", "run", scale)).rejects.toThrow("Not everything could be pulled");
+  await attention.waitFor();
+  await page.getByText(/^The scale did not answer · Last up to date: /).waitFor();
+
+  bees.weight("42 kg");
+  await cli("sub", "run", scale);
+  await attention.waitFor({ state: "detached" });
+  await cli("ext", "rm", "bees");
+  for (const id of [calendar, scale]) await cli("sub", "rm", id, "--clear", "--yes");
 });
 
 // It starts the app three times, which takes a slow machine in CI more than a minute.

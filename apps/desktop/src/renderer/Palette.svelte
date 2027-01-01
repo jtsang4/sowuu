@@ -107,7 +107,10 @@
   <div id="choices" role="listbox" class="min-h-0 overflow-y-auto border-t border-line p-2">
     {#if words}
       {#each found.data ?? [] as item, i (item.uri)}
-        {@render choice(i, item.type, { ...item, detail: detailOf(item, deviceOf) })}
+        {@render choice(i, item.type, {
+          ...item,
+          detail: item.gone ? t("Gone at its source") : detailOf(item, deviceOf),
+        })}
       {:else}
         {#if found.data}<p class="py-8 text-center text-muted">{t("Nothing here")}</p>{/if}
       {/each}

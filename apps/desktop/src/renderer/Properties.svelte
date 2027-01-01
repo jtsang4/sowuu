@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { GONE_FIELD } from "@sowuu/core/messages";
   import { isStatus, STATUS_NAME, StatusMark, t } from "@sowuu/ui";
   import { deviceNames } from "./kinds.svelte.ts";
   import PropertyValue from "./PropertyValue.svelte";
@@ -9,7 +10,12 @@
   const HIDDEN = new Set(["title", "type", "uri"]);
   const entries = $derived(
     Object.entries(resource.meta).filter(
-      ([key, value]) => !HIDDEN.has(key) && value !== null && value !== "",
+      ([key, value]) =>
+        !HIDDEN.has(key) &&
+        value !== null &&
+        value !== "" &&
+        // The page says it below the title.
+        !(key === GONE_FIELD.name && value === GONE_FIELD.value),
     ),
   );
   const label = (key: string) => t(key.charAt(0).toUpperCase() + key.slice(1));

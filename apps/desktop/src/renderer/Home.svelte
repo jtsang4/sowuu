@@ -109,7 +109,14 @@
                     class="flex h-9 w-full items-center gap-3 rounded-lg px-3 text-left transition-colors duration-120 hover:bg-hover"
                   >
                     <span class="text-muted"><Glyph kind={change.type} /></span>
-                    <span class="min-w-0 flex-1 truncate">{change.title}</span>
+                    <span class="flex min-w-0 flex-1 items-baseline gap-2">
+                      <span class="truncate">{change.title}</span>
+                      {#if change.gone}
+                        <span class="text-small whitespace-nowrap text-muted">
+                          {t("Gone at its source")}
+                        </span>
+                      {/if}
+                    </span>
                     <span class="data hidden max-w-56 truncate text-muted @2xl:block">
                       {authorOf(change.actor, change.device)}
                     </span>

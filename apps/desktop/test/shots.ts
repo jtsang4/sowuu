@@ -1,6 +1,7 @@
 /** Takes pictures of every screen: `node test/shots.ts <directory> [language] [dark]` */
 import * as fs from "node:fs";
 import { join } from "node:path";
+import { writeBees } from "./bees.ts";
 import { Demo } from "./demo.ts";
 import { writeMail } from "./mail.ts";
 import { writeSessions } from "./sessions.ts";
@@ -343,6 +344,41 @@ try {
     .first()
     .click();
   await shot("15-home-needs");
+
+  // An appointment is cancelled and replaced, and a source fails once and then again.
+  const bees = writeBees(demo.dir, zh);
+  await cli("ext", "add", bees.source, "--yes");
+  await cli("sub", "add", "bees/calendar");
+  await cli("sub", "add", "bees/scale");
+  await cli("sub", "run").catch(() => {});
+  bees.replace();
+  bees.weight(null);
+  await cli("sub", "run").catch(() => {});
+  await sidebar.getByRole("button", { name: /^Visit/ }).click();
+  await page.getByRole("option", { name: bees.cancelled }).click();
+  await page.getByRole("heading", { name: bees.cancelled }).waitFor();
+  await shot("19-gone");
+  await page.keyboard.press("ControlOrMeta+k");
+  await page
+    .getByRole("dialog")
+    .getByRole("combobox")
+    .fill(zh ? "巡检" : "inspect");
+  await shot("19-gone-palette");
+  await page.keyboard.press("Escape");
+  await sidebar.getByRole("button", { name: /^Hive/ }).click();
+  await page.getByRole("option").first().click();
+  await shot("19-may-be-old");
+  await sidebar.getByRole("button", { name: zh ? "设置" : "Settings" }).click();
+  await page.getByRole("tab").nth(1).click();
+  await page.getByText(zh ? "蜂箱秤" : "Hive scale", { exact: true }).scrollIntoViewIfNeeded();
+  await shot("19-failed-once");
+  await cli("sub", "run").catch(() => {});
+  await shot("19-failed-twice");
+  await sidebar
+    .getByRole("button", { name: zh ? "概览" : "Overview" })
+    .first()
+    .click();
+  await shot("19-home");
   await sidebar.getByRole("button", { name: zh ? "设置" : "Settings" }).click();
   await page.getByRole("tab").nth(3).click();
   await page.getByRole("button", { name: zh ? "添加设备" : "Add a device" }).click();

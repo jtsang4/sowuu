@@ -15,6 +15,9 @@
       >
         <span class="text-muted"><Glyph kind={link.uri.split("/")[3] ?? ""} /></span>
         <span class="truncate">{link.title}</span>
+        {#if link.gone}
+          <span class="text-small whitespace-nowrap text-muted">{t("Gone at its source")}</span>
+        {/if}
       </a>
     {/each}
   </section>

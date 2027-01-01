@@ -70,6 +70,9 @@
       {#if item.conflicted}
         <span class="font-medium whitespace-nowrap text-warn">{t("Two versions")}</span>
       {/if}
+      {#if item.gone}
+        <span class="font-medium whitespace-nowrap text-muted">{t("Gone at its source")}</span>
+      {/if}
       <span class="truncate">{detail}</span>
     </span>
   </span>

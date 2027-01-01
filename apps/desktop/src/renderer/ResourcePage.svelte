@@ -18,6 +18,7 @@
   import { remove } from "./remove.ts";
   import type { FullResource } from "./resource.ts";
   import { toast } from "./toasts.svelte.ts";
+  import { textOf } from "./troubles.ts";
 
   const { resource }: { resource: FullResource } = $props();
   const uri = $derived(resource.uri);
@@ -27,6 +28,7 @@
 
   const isA = (id: string) => resource.type === id || resource.type.startsWith(`${id}/`);
   const types = live("types");
+  const outdated = live("outdated", () => (resource.kind === "synced" ? { uris: [uri] } : null));
   const type = $derived(types.data?.find((x) => isA(x.id)));
   const viewer = $derived(extensionUi.viewers.find((v) => isA(v.type)));
   /** What makes sense in the present state. A field that is not set rules nothing out. */
@@ -116,7 +118,7 @@
         class="no-drag shrink-0 px-1 text-faint"
         title={
           resource.origin.goneUpstream
-            ? t("Read-only. It no longer exists at the source.")
+            ? t("Read-only. It is gone at its source.")
             : t("Read-only. It is updated from its source.")
         }
       >
@@ -146,6 +148,22 @@
     >
       {resource.title}
     </h1>
+    {#if resource.gone}
+      <p class="mt-2 font-medium text-muted">{t("Gone at its source")}</p>
+    {/if}
+    {#each resource.kind === "synced" ? (outdated.data ?? []) : [] as source (source.title)}
+      {const why = $derived(textOf(source))}
+      <p class="mt-2 text-muted select-text">
+        {t("May be old.")}
+        {source.device === null
+          ? t("{title}: {text}", { title: t(source.title), text: why })
+          : t("{title} on {device}: {text}", {
+              title: t(source.title),
+              device: source.device,
+              text: why,
+            })}
+      </p>
+    {/each}
     <Properties {resource} />
     {#each resource.conflicts as conflict (conflict.id)}
       <Conflict {uri} revision={resource.revision} {conflict} />
