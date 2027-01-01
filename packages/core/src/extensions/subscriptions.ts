@@ -63,8 +63,8 @@ export interface SubscriptionState {
 }
 
 /** Whether the last check failed. An `error` can also mean that only `watch` did. */
-export const hasFailed = ({ error, lastRun, lastSuccess }: SubscriptionState): boolean =>
-  error !== null && lastRun !== lastSuccess;
+export const hasFailed = ({ failures, unavailable }: SubscriptionState): boolean =>
+  unavailable || failures > 0;
 
 export interface SubscriptionInfo extends Subscription {
   id: string;
@@ -525,7 +525,14 @@ export class Subscriptions {
       // once more costs little, because items that are stored already are not fetched.
       db.setKv(`cursor:${id}`, undefined);
       if (!before) return;
-      db.setKv(`subscription:${id}`, { ...this.#state(id), lastRun: null, error: null });
+      db.setKv(`subscription:${id}`, {
+        ...this.#state(id),
+        lastRun: null,
+        lastSuccess: null,
+        error: null,
+        failures: 0,
+        unavailable: false,
+      });
     });
   }
 
@@ -600,9 +607,12 @@ export class Subscriptions {
     const stored = this.#store.db.kv<SubscriptionState>(`subscription:${id}`);
     const running = Boolean(this.#jobs.get(id)?.run);
     const never = { lastRun: null, lastChange: null, stored: 0, error: null };
-    // Versions until 0.9.1 did not note it.
-    const lastSuccess = stored && !stored.error ? stored.lastRun : null;
-    return { ...never, lastSuccess, unavailable: false, failures: 0, ...stored, running };
+    // Versions until 0.9.1 updated only lastRun, even if another version had set lastSuccess.
+    const lastSuccess =
+      stored && !stored.error && stored.lastRun !== null
+        ? stored.lastRun
+        : (stored?.lastSuccess ?? null);
+    return { ...never, unavailable: false, failures: 0, ...stored, lastSuccess, running };
   }
 
   #save(id: string, change: Partial<SubscriptionState>): void {
@@ -635,6 +645,7 @@ export class Subscriptions {
       job.watching = false;
       // `changes` says the same.
       if (error instanceof Unavailable) return;
+      if (hasFailed(this.#state(id))) return;
       this.#save(id, { error: `Watching failed: ${error.message}` });
     });
   }

@@ -251,6 +251,30 @@ test("a state from an older version does not say when it succeeded if it failed 
   ]);
 });
 
+test("the result of a check survives a stopped clock and a failure just to watch", async () => {
+  const dir = tempDir();
+  says(dir, "laptop", { a: "41 kg" });
+  const core = await startCore(dir, "laptop");
+  await install(core, publish(dir, { collector: COLLECTOR }));
+  const { id } = await core.subscribe(SCALE);
+  const state = await core.runSubscription({ id });
+  const set = (change: object) =>
+    core.store.db.setKv(`subscription:${id}`, { ...state, ...change });
+  set({ error: "No answer", failures: 1 });
+  expect(old(core, "a")).toMatchObject([{ kind: "error", since: state.lastSuccess }]);
+  set({ error: "No login", unavailable: true });
+  expect(old(core, "a")).toMatchObject([{ kind: "unavailable", since: state.lastSuccess }]);
+  // A version that did not record lastSuccess can have collected since.
+  set({ error: "Watching failed", lastSuccess: 1 });
+  expect(old(core, "a")).toEqual([]);
+  set({ lastSuccess: 1 });
+  expect(stateOf(core, id).lastSuccess).toBe(state.lastRun);
+
+  core.updateSubscription({ id, params: { place: "forest" } });
+  await fails(core, id);
+  expect(stateOf(core, id).lastSuccess).toBeNull();
+});
+
 test("every device knows when none that collects succeeds, and one that does is enough", async () => {
   const dir = tempDir();
   const { laptop, server, join: connect } = await twoDevices(dir);
