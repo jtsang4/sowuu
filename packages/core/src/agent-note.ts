@@ -1,6 +1,6 @@
 import * as fs from "node:fs";
 import { homedir } from "node:os";
-import { basename, join, relative } from "node:path";
+import { basename, isAbsolute, join, relative, sep } from "node:path";
 import { z } from "zod";
 import { findAgents, repositoryOf, writeSection } from "./agent-files.ts";
 import type { AgentFile } from "./agent-files.ts";
@@ -8,39 +8,22 @@ import { parse } from "./document.ts";
 import { differences } from "./lines.ts";
 import { NOTICES } from "./messages.ts";
 import type { Revision } from "./model.ts";
-import { pathOf, INDEX, randomId, uriOf } from "./names.ts";
+import { INDEX, pathOf, randomId, uriOf } from "./names.ts";
 import { Settings } from "./settings.ts";
 import { ASIDE } from "./store.ts";
 import type { Store } from "./store.ts";
 
-/** One state of the note. The text is null if the note was deleted. */
-const versionSchema = z.object({ revision: z.string(), text: z.string().nullable() });
-type Version = z.infer<typeof versionSchema>;
-
-const pageSchema = z.object({
-  /** Its path. Any page can be the note. */
-  note: z.string(),
-  /**
-   * What agents get. Each device writes only this into the files of its agents, and never the page itself,
-   * which can have a change that nobody has seen yet.
-   */
-  agreed: versionSchema,
-  /** What the user saw last. */
-  seen: versionSchema,
-});
-const noteSchema = z.object({
-  // A settings merge must keep the path together with the text the user chose for it.
-  page: pageSchema,
-  /** The last revisions that were agreed, so that a later change can build on them. */
-  before: z.array(z.string()).default([]),
-});
-type NoteRow = z.infer<typeof pageSchema> & { before: string[] };
+const version = z.object({ revision: z.string(), text: z.string().nullable() });
+// A settings merge must keep the path together with the text the user chose for it.
+const page = z.object({ note: z.string(), agreed: version, seen: version });
+const noteSchema = z.object({ page, before: z.array(z.string()) });
+type NoteRow = z.infer<typeof page> & { before: string[] };
 
 const consentSchema = z.object({ on: z.boolean() });
 const EVERYWHERE = "all";
 
 /** What a device says about one agent. */
-export const agentReportSchema = z.object({
+const agentReportSchema = z.object({
   title: z.string(),
   /** With `~` for the home directory there. */
   file: z.string(),
@@ -58,7 +41,7 @@ export const noteReportSchema = z.object({
   revision: z.string().nullable(),
   agents: z.record(z.string(), agentReportSchema),
 });
-export type NoteReport = z.infer<typeof noteReportSchema>;
+type NoteReport = z.infer<typeof noteReportSchema>;
 
 /** Whoever works in the window of the app has the whole text in front of them. */
 const PERSON = "desktop";
@@ -81,7 +64,7 @@ export class AgentNote {
   readonly #consent: Settings<z.infer<typeof consentSchema>>;
   readonly #home: string;
   readonly #onChange: () => void;
-  #report: NoteReport = { revision: null, agents: {} };
+  report: NoteReport = { revision: null, agents: {} };
   #timer: NodeJS.Timeout | undefined;
   #path: string | undefined;
   readonly #local = new Set<string>();
@@ -112,7 +95,6 @@ export class AgentNote {
     this.#timer = undefined;
   }
 
-  /** Whether one of these paths has something to do with it. */
   concerns(paths: string[]): boolean {
     return paths.some((p) => p === this.#path || this.#note.owns(p) || this.#consent.owns(p));
   }
@@ -122,7 +104,6 @@ export class AgentNote {
     return row && { ...row.page, before: row.before };
   }
 
-  /** Whether the user agreed to it for a device. */
   isOn(device: string): boolean {
     const all = this.#consent.all();
     return (all.get(device) ?? all.get(EVERYWHERE))?.on ?? false;
@@ -139,11 +120,6 @@ export class AgentNote {
     return agreed && agreed.text !== null ? agreed.revision : null;
   }
 
-  get report(): NoteReport {
-    return this.#report;
-  }
-
-  /** Null until the user has chosen a page. */
   describe() {
     const row = this.#row;
     if (!row) return null;
@@ -181,10 +157,7 @@ export class AgentNote {
     };
   }
 
-  /**
-   * What agents would get of a page, word for word, and the files that it would go into here. `text` is for a
-   * page that is not written yet.
-   */
+  /** A new page supplies its own text. Existing pages are approved by revision. */
   preview(uri: string, text?: string) {
     const path = pathOf(uri);
     const current = text === undefined ? this.#current(path) : undefined;
@@ -224,65 +197,55 @@ export class AgentNote {
       for (const id of this.#consent.all().keys()) if (id !== EVERYWHERE) this.#consent.delete(id);
     }
     this.#consent.set(everywhere ? EVERYWHERE : this.#store.device.id, { on: true });
-    this.look();
+    this.#renew();
   }
 
-  /** `elsewhere`: on all other devices, and only this one goes on. */
   remove(where: "here" | "everywhere" | "elsewhere"): void {
-    if (where === "elsewhere") {
-      // First, so that there is no moment in which nobody uses the page and its changes count unseen.
-      this.#consent.set(this.#store.device.id, { on: true });
-      for (const id of this.#consent.all().keys()) {
-        if (id !== this.#store.device.id) this.#consent.delete(id);
-      }
-    } else if (where === "everywhere")
-      for (const id of this.#consent.all().keys()) this.#consent.delete(id);
-    else this.#consent.set(this.#store.device.id, { on: false });
-    this.look();
+    const here = this.#store.device.id;
+    if (where === "here") this.#consent.set(here, { on: false });
+    else {
+      const keepHere = where === "elsewhere" && this.isOn(here);
+      if (keepHere) this.#consent.set(here, { on: true });
+      for (const id of this.#consent.all().keys())
+        if (!keepHere || id !== here) this.#consent.delete(id);
+    }
+    this.#renew();
   }
 
-  /** The user has seen this version, so agents may have it. */
-  accept(revision: string): void {
-    const row = this.#require();
-    const head = this.#checked(row.note, revision);
-    const version = head.deleted ? { revision, text: null } : this.#current(row.note);
-    this.#save({ ...row, agreed: version, seen: version });
-    this.look();
-  }
-
-  undo(revision: string, actor: string): void {
-    const row = this.#require();
+  /** Approve exactly the version on screen, or undo it without touching later edits. */
+  review(revision: string, undoBy?: string): void {
+    const row = this.#row;
+    if (!row) throw new Error(CHANGED);
     const { note } = row;
-    const head = this.#checked(note, revision);
-    const seen = this.#textOf(head) === row.seen.text ? row.agreed : row.seen;
-    if (seen.text === null) this.#store.delete(note, actor);
-    else if (head.deleted) this.#store.restore(note, seen.revision, actor);
-    else
-      this.#store.put(
-        note,
-        (current) => {
-          if (current?.id !== revision) throw new Error(CHANGED);
-          return {
-            ...Object.fromEntries(current.files.map((f) => [f.path, f])),
-            [INDEX]: seen.text!,
-          };
-        },
-        { actor },
-      );
-    this.accept(this.#store.head(note)!.id);
-  }
-
-  #checked(path: string, revision: string): Revision {
-    this.#store.refresh(path);
-    const head = this.#store.head(path);
+    const store = this.#store;
+    store.refresh(note);
+    const head = store.head(note);
     if (head?.id !== revision || head.kind !== "authored") throw new Error(CHANGED);
-    return head;
+    let approved;
+    if (undoBy === undefined) {
+      approved = head.deleted ? { revision, text: null } : this.#current(note);
+    } else {
+      const { text, revision: previous } =
+        this.#textOf(head) === row.seen.text ? row.agreed : row.seen;
+      let restored;
+      if (text === null) restored = store.delete(note, undoBy);
+      else if (head.deleted) restored = store.restore(note, previous, undoBy);
+      else
+        restored = store.put(
+          note,
+          (current) => {
+            if (current?.id !== revision) throw new Error(CHANGED);
+            return { ...Object.fromEntries(current.files.map((f) => [f.path, f])), [INDEX]: text };
+          },
+          { actor: undoBy },
+        );
+      approved = { revision: restored?.id ?? revision, text };
+    }
+    this.#save({ ...row, agreed: approved, seen: approved });
+    this.#renew();
   }
 
-  /**
-   * Work that Sowuu began while nobody was there. What changes in the note until it ends waits for the
-   * user. It is known by its process, so that it cannot count for ever when that is killed.
-   */
+  /** Track overlapping runs across crashes until their processes exit. */
   working(pid: number, isRunning: boolean): void {
     const note = this.#path;
     // What was on the disk before belongs to the time before, and what is there at the end to the work.
@@ -303,7 +266,7 @@ export class AgentNote {
   look(): void {
     // Nothing is known yet about what happened while this process did not run.
     if (!this.#timer) return;
-    const before = JSON.stringify(this.#report);
+    const before = JSON.stringify(this.report);
     const work = this.#working();
     const alive = work.filter(isAlive);
     const note = this.#row?.note;
@@ -317,7 +280,7 @@ export class AgentNote {
     } catch (error) {
       console.error("Could not update what agents know about the user", error);
     }
-    if (JSON.stringify(this.#report) !== before) this.#onChange();
+    if (JSON.stringify(this.report) !== before) this.#onChange();
   }
 
   #judge(): void {
@@ -332,10 +295,7 @@ export class AgentNote {
     this.#save({ ...row, agreed: version, seen: head.actor === PERSON ? version : row.seen });
   }
 
-  /**
-   * Whether this version has nothing that waits for the user. The device where a change was made knows that,
-   * and tells the others. They do not guess: a Sowuu that is too old to know it says nothing.
-   */
+  /** Every branch must lead back to an agreed version through edits witnessed here. */
   #isAgreed(revision: Revision, row: NoteRow): boolean {
     const { id, parent, merged } = revision;
     if (revision.kind !== "authored") return false;
@@ -358,13 +318,7 @@ export class AgentNote {
     this.#note.set("note", { page, before: ids.slice(-REMEMBERED) });
   }
 
-  #require(): NoteRow {
-    const row = this.#row;
-    if (!row) throw new Error("No page is chosen");
-    return row;
-  }
-
-  #current(path: string): Version {
+  #current(path: string) {
     const head = this.#store.head(path);
     if (!head || head.deleted) throw new Error("There is no such page");
     if (head.kind !== "authored") {
@@ -396,15 +350,31 @@ export class AgentNote {
     const files: Record<string, string> = db.kv(FILES) ?? {};
     const agents = text === null ? [] : this.#agents();
     const report: NoteReport["agents"] = {};
+    if (text === null && !Object.keys(files).length) {
+      this.report = { revision: null, agents: {} };
+      return;
+    }
     const wanted = new Set(agents.map(({ real }) => real));
+    const root =
+      agents.length && fs.existsSync(this.#store.root)
+        ? fs.realpathSync(this.#store.root)
+        : this.#store.root;
     for (const real of new Set([...Object.keys(files), ...wanted])) {
       const keep = wanted.has(real);
-      if (!files[real]) {
-        files[real] = randomId(16);
-        db.setKv(FILES, files);
-      }
       let end: number | Error;
       try {
+        const fromRoot = relative(root, real);
+        if (
+          keep &&
+          !isAbsolute(fromRoot) &&
+          !fromRoot.startsWith(".." + sep) &&
+          fromRoot.includes(sep)
+        )
+          throw new Error("This instruction file points into the context directory");
+        if (!files[real]) {
+          files[real] = randomId(16);
+          db.setKv(FILES, files);
+        }
         end = writeSection(real, keep ? text : null, files[real], (bytes) =>
           this.#setAside(real, bytes),
         );
@@ -423,7 +393,7 @@ export class AgentNote {
         if (agent.real === real) report[agent.id] = this.#describe(agent, end);
     }
     db.setKv(FILES, files);
-    this.#report = { revision: text === null ? null : row!.agreed.revision, agents: report };
+    this.report = { revision: text === null ? null : row!.agreed.revision, agents: report };
   }
 
   #describe({ title, file, real, limit }: AgentFile, end: number | Error): AgentReport {

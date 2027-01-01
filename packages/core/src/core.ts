@@ -1444,12 +1444,12 @@ export class Core {
   }
   /** The user has seen this version of the note. */
   acceptNote({ revision }: { revision: string }): void {
-    this.#agentNote.accept(revision);
+    this.#agentNote.review(revision);
     this.events.emit("status");
   }
   /** Brings back what the user saw last. `revision` is the one that they do not want. */
   undoNote({ revision, actor }: { revision: string; actor: string }): void {
-    this.#agentNote.undo(revision, actor);
+    this.#agentNote.review(revision, actor);
     this.events.emit("status");
   }
   /** A command of an extension begins or ends. See `AgentNote.working`. */

@@ -398,6 +398,7 @@ export default {
     "文件里的标记已损坏或重复。请检查文件后重试",
   "This file is read-only, linked more than once or not a regular file":
     "文件只读、有多个硬链接或不是普通文件",
+  "This instruction file points into the context directory": "这个指令文件指向上下文目录里的内容",
   "Another program keeps changing this file": "有别的程序在不断修改这个文件",
   "Sync mode": "同步方式",
   "Send and receive": "发送和接收",

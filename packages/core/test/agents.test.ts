@@ -456,3 +456,26 @@ test("a moved line in a long list appears in the review, down to its last item",
   await edit(core, [list[299], ...list.slice(0, -1)].join("\n"));
   expect(change(core)).toMatchObject({ removed: [list[299]], added: [list[299]] });
 });
+
+test.skipIf(process.platform === "win32")(
+  "an instruction link cannot turn a synced page into another copy",
+  async () => {
+    const { core, claude, codex } = await withNote(tempDir());
+    const file = join(core.store.root, FILE);
+    fs.symlinkSync(file, claude.path);
+    core.addAgents({ uri: NOTE });
+    expect(fs.readFileSync(file, "utf8")).toBe(TEXT);
+    expect(core.agents().devices[0]?.agents[0]?.state).toBe("failed");
+    expect(codex.read()).toContain("I keep bees.");
+    core.removeAgents();
+    expect(fs.readlinkSync(claude.path)).toBe(file);
+  },
+);
+
+test("turning off all other devices never switches this one back on", async () => {
+  const { core, claude } = await withNote(tempDir());
+  core.addAgents({ uri: NOTE, everywhere: true });
+  core.removeAgents();
+  core.removeAgents({ where: "elsewhere" });
+  expect(claude.read()).toBeNull();
+});
