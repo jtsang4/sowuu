@@ -38,9 +38,26 @@ export const lineOf = (page: Page, title: string): Locator =>
 /** Its card, opened from its line if it is not the open one. */
 export async function opened(page: Page, title: string): Promise<Locator> {
   const card = page.getByRole("article", { name: title });
-  await card.or(lineOf(page, title)).waitFor();
-  if (await lineOf(page, title).count()) await lineOf(page, title).click();
-  await card.waitFor();
+  const line = lineOf(page, title);
+  const deadline = Date.now() + 45_000;
+  while (Date.now() < deadline) {
+    const left = Math.max(100, deadline - Date.now());
+    await card.or(line).waitFor({ timeout: left });
+    if (await card.isVisible()) return card;
+    // The app may open the card itself right as we click its collapsed line; settle on whichever happens first.
+    const step = Math.min(1000, left);
+    const open = card.waitFor({ timeout: step });
+    const click = line.click({ timeout: step });
+    open.catch(() => {});
+    click.catch(() => {});
+    try {
+      await Promise.any([open, click]);
+    } catch {
+      // Neither settled in this slice; re-check until the deadline.
+    }
+    if (await card.isVisible()) return card;
+  }
+  await card.waitFor({ timeout: 100 });
   return card;
 }
 
