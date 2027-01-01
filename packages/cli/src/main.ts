@@ -2100,12 +2100,12 @@ async function tryNotifier(client: Client, request: Parameters<Client["tryNotifi
       ? ""
       : say(
           "This device cannot send while it sleeps. With --on you choose another one.",
-          "这台设备休眠时发不出消息，可以用 --on 换一台。",
+          "这台设备休眠时发不出提醒，可以用 --on 换一台。",
         );
   print({ readers }, () =>
     say(
       `Test message sent. ${readers} can read your reminders. If you agree, run \`${confirm} <number>\` with the number in the message. ${until}`,
-      `测试消息已发送。${readers} 能看到你的提醒。如果同意，请运行 \`${confirm} <数字>\`，填入消息里的数字。${until}`,
+      `测试提醒已发送。${readers} 能看到你的提醒。如果同意，请运行 \`${confirm} <数字>\`，填入提醒里的数字。${until}`,
     ).trim(),
   );
 }
@@ -2237,9 +2237,9 @@ deadline. shows=all adds the text, and shows=nothing leaves only the deadline.
 For agents: use only the service and address that the user chose. Say who can read the messages and what
 they show, and ask before the test. Only the user can read out the number in it.`,
           `
-用来发消息的来源会先发一条测试消息。服务器的运营者，以及知道地址或名称的人，都能看到你的提醒，所以请用一串随机的长名称，并且不要告诉别人。
+用来发提醒的来源会先发一条测试提醒。服务器的运营者，以及知道地址或名称的人，都能看到你的提醒，所以请用一串随机的长名称，并且不要告诉别人。
 提醒默认显示标题和截止时间。shows=all 加上正文，shows=nothing 只留截止时间。
-给 Agent：只使用用户选定的服务和地址。先说明谁能看到消息、消息里有什么，征得同意后再发测试消息。其中的数字只能由用户告诉你。`,
+给 Agent：只使用用户选定的服务和地址。先说明谁能看到提醒、提醒里有什么，征得同意后再发测试提醒。其中的数字只能由用户告诉你。`,
         )}`,
     )
     .action(

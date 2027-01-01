@@ -332,10 +332,10 @@ try {
     .getByRole("button", { name: zh ? /对话/ : /Conversations/ })
     .first()
     .click();
-  await page.getByRole("tab", { name: zh ? "项目" : "Projects", exact: true }).click();
+  await page.getByRole("tab", { name: zh ? "文件夹" : "Folders", exact: true }).click();
   await shot("18-projects");
   await page
-    .getByRole("group", { name: zh ? "项目" : "Projects" })
+    .getByRole("group", { name: zh ? "文件夹" : "Folders" })
     .getByRole("button")
     .nth(1)
     .click();

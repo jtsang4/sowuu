@@ -191,7 +191,7 @@ test.skipIf(process.platform === "win32")(
     const { host, got } = await service();
     const { root, sowuu } = device("zh_CN.UTF-8");
     await sowuu("init", "--root", root, "--name", "desk");
-    expect(await sowuu("auto", "add", "--help")).toContain("征得同意后再发测试消息");
+    expect(await sowuu("auto", "add", "--help")).toContain("征得同意后再发测试提醒");
     const output = await sowuu(
       "auto",
       "add",
@@ -200,8 +200,8 @@ test.skipIf(process.platform === "win32")(
       "server=http://" + host,
       "shows=nothing",
     );
-    expect(output).toContain("填入消息里的数字");
-    expect(got[0]?.title).toBe("Sowuu · 测试消息 · 有事项即将截止");
+    expect(output).toContain("填入提醒里的数字");
+    expect(got[0]?.title).toBe("Sowuu · 测试提醒 · 有事项即将截止");
     expect(got[0]?.message).toContain("今天 18:00 截止");
     expect(got[0]?.message).not.toMatch(/水管|停水/);
   },

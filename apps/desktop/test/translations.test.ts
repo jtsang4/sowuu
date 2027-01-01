@@ -160,6 +160,24 @@ test("uses one word per concept across app and built-in extensions", () => {
   expect(zh["Turn off"]).toBe("停用");
   expect(zh["Mute {kind}"]).not.toContain("关闭");
   expect(Object.entries(zh).filter(([, v]) => /采集|导入|智能体|全部暂停/.test(v))).toEqual([]);
+  // Background work, reminders, mirror mode, folder name, and errors each use one word.
+  const backgroundAliases = /自动处理|自动继续|后台运行|后台工作|后台处理|自动接手/;
+  const reminderAliases =
+    /发给你的消息|手机消息|电脑通知|测试消息|发过消息|往那里发消息|通知服务|也通知|发出通知|通知已暂停|消息设置|消息显示|消息里的数字|确认的消息|未接收消息/;
+  const otherAliases = /镜像|上下文目录|内容目录|出问题|遇到问题/;
+  expect(
+    Object.entries(zh).filter(([, v]) => backgroundAliases.test(v)),
+    "background aliases in zh.ts",
+  ).toEqual([]);
+  expect(
+    Object.entries(zh).filter(([, v]) => reminderAliases.test(v)),
+    "reminder aliases in zh.ts",
+  ).toEqual([]);
+  expect(
+    Object.entries(zh).filter(([, v]) => otherAliases.test(v)),
+    "mirror/folder/problem aliases in zh.ts",
+  ).toEqual([]);
+  expect(Object.keys(zh).filter((k) => /\bonly mirrors\b/i.test(k))).toEqual([]);
   // First-ten-minutes screens use everyday wording instead of programmer jargon.
   expect("Context directory" in zh).toBe(false);
   expect("Mirror" in zh).toBe(false);
@@ -169,6 +187,8 @@ test("uses one word per concept across app and built-in extensions", () => {
   );
   expect(zh["Sowuu folder"]).toBe("Sowuu 文件夹");
   expect(zh["Read-only copy"]).toBe("只读副本");
+  expect(zh["Messages to you"]).toBe("提醒");
+  expect(zh["Desktop reminder"]).toBe("电脑提醒");
   const extensions = join(import.meta.dirname, "../../../extensions");
   for (const name of fs.readdirSync(extensions)) {
     const texts = JSON.parse(fs.readFileSync(join(extensions, name, "zh.json"), "utf8")) as Record<
@@ -179,6 +199,19 @@ test("uses one word per concept across app and built-in extensions", () => {
       Object.entries(texts).filter(([, v]) => /采集|导入|智能体|没有 agent/.test(v)),
       name,
     ).toEqual([]);
+    expect(
+      Object.entries(texts).filter(
+        ([, v]) => backgroundAliases.test(v) || reminderAliases.test(v) || otherAliases.test(v),
+      ),
+      name,
+    ).toEqual([]);
+    if (name === "agent-sessions") {
+      expect(texts.Folders).toBe("文件夹");
+      expect("Projects" in texts).toBe(false);
+    }
+    if (name === "ntfy") {
+      expect(texts["Messages to your phone"]).toBe("手机提醒");
+    }
   }
 });
 

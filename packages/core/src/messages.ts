@@ -106,7 +106,7 @@ export const NOTICES = {
     "Other files moved out of this folder. Check whether what is new here should follow them.",
   "read-only": "Content from an extension is read-only. The edit was moved to saved-edits.",
   "agent-section": "An agent instruction file changed. Sowuu kept the edit in saved-edits.",
-  mirror: "This device only mirrors. The edit was moved to saved-edits.",
+  mirror: "This device is a read-only copy. The edit was moved to saved-edits.",
   "in-the-way": "A file that is not in the history was in the way. It was moved to saved-edits.",
   "root-missing": "The context directory is not available. Nothing is treated as deleted.",
   "many-deletions": "Many resources disappeared at once. Confirm before the deletion is recorded.",
@@ -242,7 +242,7 @@ export const byRole = <T extends Automatic>(all: T[]) =>
 export const NOT_RUNNING = "Sowuu is not running";
 export const NOT_RESPONDING = "Sowuu's background process is not responding.";
 
-export const ONLY_MIRRORS = "This device only mirrors, so it keeps no changes of its own.";
+export const ONLY_MIRRORS = "This device is a read-only copy, so it keeps no changes of its own.";
 
 export const CHANGED = "The latest version is not what you saw. Check it before trying again.";
 

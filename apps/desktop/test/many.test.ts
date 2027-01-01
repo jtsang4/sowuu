@@ -24,11 +24,11 @@ const chosen = () => list().getByRole("option", { selected: true });
 const says = (text: string) => page.getByRole("status").getByText(text, { exact: true }).waitFor();
 const total = (n: number) => says(`${n.toLocaleString("en")} in total`);
 const tab = (name: string) => page.getByRole("tab", { name, exact: true });
-const projects = () => page.getByRole("group", { name: "Projects" }).getByRole("button");
+const projects = () => page.getByRole("group", { name: "Folders" }).getByRole("button");
 const SHOP = "/home/me/code/storefront";
 /** Opens one project from the list of all. */
 async function openProject(name: string) {
-  await tab("Projects").click();
+  await tab("Folders").click();
   await projects().filter({ hasText: name }).click();
 }
 /** Goes back to all conversations. */
@@ -193,7 +193,7 @@ test("what is due later is not in the past days", async () => {
 
 test("sessions are shown by project, also when they are searched", async () => {
   await sidebar("Conversations").click();
-  await tab("Projects").click();
+  await tab("Folders").click();
   await eventually(async () => expect(await projects().count()).toBe(5));
   const inShop = await listed("agent-session", "--where", `project=${SHOP}`);
   expect(await projects().filter({ hasText: "storefront" }).textContent()).toContain(

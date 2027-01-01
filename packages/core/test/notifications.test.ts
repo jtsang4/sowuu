@@ -139,7 +139,7 @@ test("the computer says it once, four hours before the end, to somebody who is t
   later(MINUTE);
   expect(core.notifyHere({ inUse: true }).show?.text).toBe("明天 01:00 截止");
   const { first } = await add(core, dir);
-  expect(first.title).toContain("测试消息");
+  expect(first.title).toContain("测试提醒");
   expect(first.text).toContain("今天 18:00 截止");
 });
 

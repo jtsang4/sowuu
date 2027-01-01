@@ -13,7 +13,7 @@ export default {
   "Each device has its own. Devices that join later collect theirs too, until you leave them out here.":
     "每台设备各收各的。以后加入的设备也会自动收集自己的内容，不想要的可以在这里取消勾选。",
   "Stops once {device} has succeeded": "{device} 成功后停止",
-  "Which device does the background work?": "由哪台设备做后台处理？",
+  "Which device does the background work?": "由哪台设备自动运行？",
   "One is enough, so that the work and its cost occur only once.":
     "一台就够了，免得重复处理、重复花费。",
   "You can use it on all your devices. It collects only on those that you choose for a source.":
@@ -32,27 +32,27 @@ export default {
   "The extension did not start": "扩展没能启动",
   "The extension is not installed": "没有安装这个扩展",
   "The extension no longer offers this": "扩展不再提供这个来源",
-  "Could not check whether this runs automatically.": "无法确认是否已开启自动处理。",
-  "Nobody will pick this up automatically.": "目前没有人会自动接手。",
-  "This computer will pick this up automatically.": "这台电脑会自动处理。",
-  "This runs automatically on {device} when it is online.": "“{device}”在线时会自动处理。",
+  "Could not check whether this runs automatically.": "无法确认是否已开启自动运行。",
+  "Nobody will pick this up automatically.": "本机尚未开启自动运行。",
+  "This computer will pick this up automatically.": "这台电脑会自动运行。",
+  "This runs automatically on {device} when it is online.": "“{device}”在线时会自动运行。",
   "{device} was last seen {time}. It will pick this up when it is back online.":
-    "“{device}”上次在线是 {time}，重新联网后会自动处理。",
+    "“{device}”上次在线是 {time}，重新联网后会自动运行。",
   "{device} is offline. It will pick this up when it is back online.":
-    "“{device}”已离线，重新联网后会自动处理。",
-  "Automatic runs are paused. Resume them to continue.": "自动运行已暂停，恢复后会继续处理。",
+    "“{device}”已离线，重新联网后会自动运行。",
+  "Automatic runs are paused. Resume them to continue.": "自动运行已暂停，恢复后会继续。",
   "Automatic runs are paused. Resume them so {device} can continue.":
-    "自动运行已暂停，恢复后“{device}”会继续处理。",
+    "自动运行已暂停，恢复后“{device}”会继续。",
   "{device} runs an older version that keeps running while paused. Update Sowuu there.":
     "“{device}”运行的是旧版本，暂停期间仍会继续运行。请更新那台设备上的 Sowuu。",
   "On {device}, run this command to turn it on:": "在“{device}”上运行此命令开启：",
-  "Nobody will pick this up automatically on {device}.": "“{device}”上还没有自动继续处理。",
+  "Nobody will pick this up automatically on {device}.": "“{device}”尚未开启自动运行。",
   "Turn on for {device}": "为“{device}”开启",
   "This applies to all devices, including new ones.":
     "这项设置适用于所有设备，也包括以后加入的设备。",
   "This also resumes the source on other selected devices.":
     "其他已选设备上的这个来源也会恢复运行。",
-  "Automatic work failed on {device}.": "“{device}”上的自动处理失败了。",
+  "Automatic work failed on {device}.": "“{device}”上的自动运行失败了。",
   "The source is paused": "来源已暂停",
   "The source was removed": "来源已移除",
   "Last seen by the sync server": "上次连接同步服务器",
@@ -86,7 +86,7 @@ export default {
   "Pause automatic runs and notifications on all devices. Saving and sync continue.":
     "暂停所有设备上的自动运行和提醒。保存和同步照常进行。",
   "Paused from {device} at {time}. Notifications stop. Saving and sync continue.":
-    "{time} 在 {device} 上暂停。保存和同步照常进行，但不会发出通知。",
+    "{time} 在 {device} 上暂停。保存和同步照常进行，但不会发出提醒。",
   "Waiting to sync the pause.": "暂停指令待同步。",
   "No confirmation yet from {devices}. Work may still be running there.":
     "{devices} 尚未确认，可能仍在自动运行。",
@@ -242,8 +242,8 @@ export default {
   "Waiting for an agent": "等 Agent 继续",
   "Waiting for {name}": "等“{name}”继续",
   "Nobody has gone on since {time}.": "从{time}起，一直没有人接着做。",
-  "Automatic work is not turned on for {device}.": "{device}尚未启用自动继续。",
-  "Automatic work is paused.": "自动继续已暂停。",
+  "Automatic work is not turned on for {device}.": "{device}尚未开启自动运行。",
+  "Automatic work is paused.": "自动运行已暂停。",
   "{device} can’t be reached.": "现在连不上{device}。",
   "this computer": "这台电脑",
   "You can also ask an agent to go on.": "也可以让 Agent 接着做。",
@@ -319,7 +319,7 @@ export default {
     "标有设备名的只对那台设备生效，其余对所有收集它的设备生效。已有的内容保持不变。",
   "They stay on this device and are never synced.": "凭据只保存在本机，不会同步。",
   "Saved. Enter a new one to replace it.": "已保存。输入新内容可替换。",
-  "Works in the background on {device}": "后台工作在 {device} 上运行",
+  "Works in the background on {device}": "在 {device} 上自动运行",
   "another device": "另一台设备",
   "Back to the list": "返回列表",
   "Read-only. It is gone at its source.": "只读。来源处已删除，本地保留。",
@@ -455,11 +455,11 @@ export default {
   "Brings content in": "自动收集内容",
   "New content arrives by itself.": "新内容会自动进来。",
   "Nothing new arrives. What is already there stays.": "不会再有新内容。已有的内容会保留。",
-  "Messages to you": "发给你的消息",
+  "Messages to you": "提醒",
   "You get a reminder 4 hours before something is due, if you haven’t seen it yet. Instead of at night, it comes at 20:00 the evening before.":
     "事项到期前 4 小时，如果你还没看过，就会提醒你。赶上夜里，就改在前一晚 20:00。",
   "No messages are sent there. Reminders on your computers go on.":
-    "不再往那里发消息。电脑上的提醒照常。",
+    "不再往那里发提醒。电脑上的提醒照常。",
   "Nothing runs by itself yet": "还没有自动运行的内容",
   "You can stop all of this on all your devices. Saving and sync continue.":
     "可以在所有设备上一起停下。保存和同步照常进行。",
@@ -469,9 +469,9 @@ export default {
     "复制一句话，补充完整后发给你的 Agent。",
   "{name} and {n} more": "{name} 和另外 {n} 个",
   "Test message sent. {readers} can read your reminders.":
-    "测试消息已发送。{readers} 能看到你的提醒。",
+    "测试提醒已发送。{readers} 能看到你的提醒。",
   "The present one stays until you confirm.": "确认之前，仍按现在的方式发送。",
-  "If you agree, enter the number in the message": "如果同意，请输入消息里的数字",
+  "If you agree, enter the number in the message": "如果同意，请输入提醒里的数字",
   "Messages come 10 minutes after the reminder on your computer, if you still haven’t seen it, and only between 07:00 and 22:00.":
     "电脑提醒后 10 分钟你还没看，才会发出，而且只在 07:00 到 22:00 之间。",
   "Empty stays as it is": "留空则保持不变",
@@ -488,8 +488,8 @@ export default {
   "More actions": "更多操作",
   "Built-in extensions ({n})": "内置扩展（{n}）",
   "Open {name}": "打开{name}",
-  "What a message shows": "消息显示什么",
-  "Send test message": "发送测试消息",
+  "What a message shows": "提醒显示什么",
+  "Send test message": "发送测试提醒",
   Confirm: "确认",
   Storage: "存储空间",
   "Search and records": "搜索与记录",
@@ -723,7 +723,8 @@ export default {
     "文件里的标记已损坏或重复。请检查文件后重试",
   "This file is read-only, linked more than once or not a regular file":
     "文件只读、有多个硬链接或不是普通文件",
-  "This instruction file points into the context directory": "这个指令文件指向上下文目录里的内容",
+  "This instruction file points into the context directory":
+    "这个指令文件指向 Sowuu 文件夹里的内容",
   "Another program keeps changing this file": "有别的程序在不断修改这个文件",
   "Sync mode": "同步方式",
   "Send and receive": "发送和接收",
@@ -788,16 +789,16 @@ export default {
     "另一台设备删除了它，但本机修改过，已保留修改后的版本。",
   "Content from an extension is read-only. The edit was moved to saved-edits.":
     "扩展提供的内容是只读的，你的修改已移到 saved-edits。",
-  "This device only mirrors, so it keeps no changes of its own.":
-    "本机只做镜像，不保留自己的修改。",
+  "This device is a read-only copy, so it keeps no changes of its own.":
+    "本机设为只读副本，不保留自己的修改。",
   "An agent instruction file changed. Sowuu kept the edit in saved-edits.":
     "Agent 指令文件有改动，Sowuu 已将改动保存在 saved-edits。",
-  "This device only mirrors. The edit was moved to saved-edits.":
-    "本机只做镜像，你的修改已移到 saved-edits。",
+  "This device is a read-only copy. The edit was moved to saved-edits.":
+    "本机设为只读副本，你的修改已移到 saved-edits。",
   "A file that is not in the history was in the way. It was moved to saved-edits.":
     "有一个不在历史中的文件占用了位置，已移到 saved-edits。",
   "The context directory is not available. Nothing is treated as deleted.":
-    "找不到内容目录。没有任何内容被当作已删除。",
+    "找不到 Sowuu 文件夹。没有任何内容被当作已删除。",
   "Many resources disappeared at once. Confirm before the deletion is recorded.":
     "一次消失了很多内容。请先确认，再记录为删除。",
   "Update Sowuu on this device to receive {n} more.": "更新本机的 Sowuu 即可接收另外 {n} 项内容。",
@@ -866,17 +867,17 @@ export default {
   Dark: "深色",
   System: "跟随系统",
   Size: "大小",
-  "In the background": "后台运行",
+  "In the background": "后台进程",
   "On this computer": "在这台电脑上",
-  "Always include {kind}": "{kind}也通知",
+  "Always include {kind}": "{kind}也提醒",
   "Mute {kind}": "不再提醒“{kind}”",
   "Notifications muted for {kind}": "已设为不再提醒“{kind}”",
   "Desktop reminder {time}": "{time} 已在电脑上提醒",
   "{way} · Couldn’t send {time}. {reason}": "{way} · {time} 发送失败。{reason}",
-  "Desktop reminder": "电脑通知",
+  "Desktop reminder": "电脑提醒",
   "Sent to {way} {time}": "{time} 已发送到{way}",
-  "Last message {time}": "{time}发过消息",
-  "No message yet": "还没有发过消息",
+  "Last message {time}": "{time}发过提醒",
+  "No message yet": "还没有发过提醒",
   "Which devices send it?": "由哪些设备发送？",
   "Choose one that is always on. Nothing is sent while all of them sleep.":
     "请选一台一直开着的设备。所有选中的设备都休眠时，不会发送消息。",
@@ -889,11 +890,11 @@ export default {
   "Deadline only": "仅截止时间",
   "Title and deadline": "标题和截止时间",
   "Title, deadline and text": "标题、截止时间和正文",
-  "Notification service": "通知服务",
+  "Notification service": "提醒服务",
   "Check notification permissions on the computer.": "请检查电脑的通知权限。",
-  "The service did not accept the message.": "服务未接收消息。",
+  "The service did not accept the message.": "服务未接收提醒。",
   "The message settings changed. Confirm them again with `sowuu auto add`.":
-    "消息设置已更改。请用 `sowuu auto add` 重新确认。",
+    "提醒设置已更改。请用 `sowuu auto add` 重新确认。",
   "Start when I log in": "登录电脑时启动",
   "Collects and syncs after a restart, even if this window stays closed":
     "重启电脑后，不打开窗口也会继续收集和同步",
@@ -911,7 +912,7 @@ export default {
   "The page with the versions cannot be reached": "无法访问版本发布页",
   Log: "日志",
   "What Sowuu does in the background, for when something goes wrong":
-    "记录 Sowuu 在后台做了什么，出问题时可以查看",
+    "记录 Sowuu 在后台做了什么，出错时可以查看",
   Name: "名称",
   "Your other devices show it too": "你的其他设备上也会显示",
   "About Sowuu": "关于 Sowuu",
@@ -958,8 +959,8 @@ export default {
   "A device needs a name": "请填写设备名称",
   "This device only receives changes, so other devices would not see this.":
     "这台设备只接收更改，其他设备看不到这项修改。",
-  "No message waits for its number. Add it again.": "没有等待确认的消息，请重新添加。",
-  "That is not the number in the message.": "输入的不是消息里的数字。",
+  "No message waits for its number. Add it again.": "没有等待确认的提醒，请重新添加。",
+  "That is not the number in the message.": "输入的不是提醒里的数字。",
   "It changed meanwhile, in the same lines": "期间有人修改了相同的几行",
   "The resource is deleted. Bring it back first.": "这项内容已删除，请先恢复。",
   "Another entry collects from the same source, and nobody can tell what came from which":
@@ -993,7 +994,7 @@ export default {
   "It has dependencies but no package-lock.json, so its content is not fixed":
     "它有依赖项但缺少 package-lock.json，无法固定内容",
   "Others keep changing this resource. Try again.": "其他操作一直在修改这项内容，请重试。",
-  "Notifications are paused.": "通知已暂停。",
+  "Notifications are paused.": "提醒已暂停。",
   "This is paused": "已暂停",
   "This device does not collect it": "这台设备不收集这项内容",
   "The extension is not ready": "扩展尚未就绪",

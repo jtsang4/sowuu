@@ -61,7 +61,7 @@ const wordsFor = (language: string) =>
         hiddenNew: "有新内容",
         title: "周五能让水管工上门吗？",
         text: "维修期间要停水两小时。",
-        test: "测试消息",
+        test: "测试提醒",
         confirm: (name: string, number: string) =>
           `${name} 能看到这些内容。确认接收提醒，请在 Sowuu 中输入 ${number}`,
       }

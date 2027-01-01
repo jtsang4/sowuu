@@ -136,12 +136,20 @@ repository. Pages without Svelte implement `Mount` from `@sowuu/sdk/ui` with pla
 
 ## Words
 
-| Action or thing                                        | English                       | Chinese                |
-| ------------------------------------------------------ | ----------------------------- | ---------------------- |
-| Pull content from a source                             | collect / collected           | 收集                   |
-| AI agent                                               | agent                         | Agent                  |
-| Pause all automatic runs                               | Pause automatic runs / Resume | 暂停自动运行 / 恢复    |
-| End a dialog vs a feature vs reminders                 | Close / Turn off / Mute       | 关闭 / 停用 / 不再提醒 |
-| View a page or folder vs launch it                     | Show / Open                   | 查看 / 打开            |
-| Clear a notice or unneeded card                        | Dismiss                       | 忽略                   |
-| Detach a source, device or extension vs delete content | Remove / Delete               | 移除 / 删除            |
+| Action or thing                                           | English                       | Chinese                |
+| --------------------------------------------------------- | ----------------------------- | ---------------------- |
+| Pull content from a source                                | collect / collected           | 收集                   |
+| AI agent                                                  | agent                         | Agent                  |
+| What Sowuu runs by itself (sources, processors, routines) | Automatic / automatic runs    | 自动运行               |
+| Sowuu's daemon on this computer                           | Background process            | 后台进程               |
+| Agent runner used by automatic runs                       | Agent providers               | 后台 Agent             |
+| Pause all automatic runs                                  | Pause automatic runs / Resume | 暂停自动运行 / 恢复    |
+| Alerts from Sowuu to the user (computer or phone)         | Messages to you / reminders   | 提醒                   |
+| End a dialog vs a feature vs reminders                    | Close / Turn off / Mute       | 关闭 / 停用 / 不再提醒 |
+| View a page or folder vs launch it                        | Show / Open                   | 查看 / 打开            |
+| Clear a notice or unneeded card                           | Dismiss                       | 忽略                   |
+| Detach a source, device or extension vs delete content    | Remove / Delete               | 移除 / 删除            |
+| Mirror sync mode                                          | Read-only copy                | 只读副本               |
+| The directory holding your Sowuu files                    | Sowuu folder                  | Sowuu 文件夹           |
+| A question for the user vs an error                       | Question / error              | 问题 / 出错            |
+| A todo project vs a conversation's working folder         | Project / Folders             | 项目 / 文件夹          |

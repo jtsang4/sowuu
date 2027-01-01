@@ -10,7 +10,7 @@
   "Checked {time}": "检查于 {time}",
   "Handed in on {date}": "{date} 手动提交",
   "Handed in": "手动提交",
-  "Problem checking this link": "检查此链接时遇到问题",
+  "Problem checking this link": "检查此链接时出错",
   "No access right now. Showing the last saved copy.": "暂时没有访问权限。当前显示上次留存的内容。",
   "This page moved. Showing the last saved copy.": "页面已迁移。当前显示上次留存的内容。",
   "Last check failed. Showing the last saved copy.": "上次检查失败。当前显示上次留存的内容。",

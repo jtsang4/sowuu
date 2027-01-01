@@ -6,6 +6,6 @@ export default defineTypes((ctx) => {
     title: "Conversation",
     plural: "Conversations",
     filters: ["date", "agent", "device", "model"],
-    groupBy: { field: "project", plural: "Projects" },
+    groupBy: { field: "project", plural: "Folders" },
   });
 });
