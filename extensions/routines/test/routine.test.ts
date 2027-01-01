@@ -346,3 +346,21 @@ test("two routines on the same device share the daily budget", async () => {
   await expect(second.poll()).rejects.toThrow("across all routines");
   expect(work).toHaveBeenCalledTimes(1);
 });
+
+test("a restart after the report was filed does not repeat a successful run", async () => {
+  const { device, edit, reports, work } = example();
+  const a = device()(evening);
+  await a.poll();
+  edit("note/diary");
+  later(3 * MINUTE);
+  await a.poll();
+  const beforeSavingCursor = a.cursor();
+  await a.finish();
+  const delivered = reports()[0];
+  const b = device()(evening, beforeSavingCursor);
+  await b.poll();
+  later(today);
+  await b.poll();
+  expect(reports()).toEqual([delivered]);
+  expect(work).toHaveBeenCalledOnce();
+});

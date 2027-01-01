@@ -81,9 +81,13 @@ test("a fresh agent sees new material and earlier answers only for this wish", a
 });
 
 test("only three questions can be open for the wish, including earlier ones", async () => {
-  const open = { meta: { from: wish.uri, status: "open" } };
+  const open = { uri: "sowuu://personal/question/one", meta: { from: wish.uri, status: "open" } };
+  const followUp = {
+    uri: "sowuu://personal/question/two",
+    meta: { from: open.uri, status: "open" },
+  };
   const ctx = {
-    resources: { list: async () => [open, open], read: async () => null },
+    resources: { list: async () => [open, followUp], read: async () => null },
   } as unknown as Context;
   const agent = async () => ({ title: "One", report: "One report.", questions: [q, q, q] });
   const ask = vi.fn(async () => "sowuu://personal/question/new");
