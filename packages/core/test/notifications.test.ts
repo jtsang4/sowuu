@@ -493,7 +493,7 @@ test("twenty 07:00 deadlines make one evening reminder, even across a restart", 
   expect(said(after)).toBe(null);
 });
 
-test("an answer, a new end or a mute cancels a message still on its way", async () => {
+test("an answer, a conflict, a new end or a mute cancels a message still on its way", async () => {
   const dir = tempDir();
   const core = await workshop(dir);
   await add(core, dir);
@@ -512,6 +512,18 @@ test("an answer, a new end or a mute cancels a message still on its way", async 
     ).toBeNull();
   };
   await hold("shelf", () => core.act({ target: "personal/repair/shelf", action: "done" }));
+  await hold("door", () => {
+    const other = ask(core, "repair/window", 3);
+    core.seen({ revisions: [version(core, other)] });
+    core.store.integrate({
+      ...core.store.head("personal/repair/window")!,
+      device: "shed",
+      path: "personal/repair/door",
+      id: "otherside",
+    });
+  });
+  expect(core.status().conflicts.map(({ uri }) => uri)).toEqual(["sowuu://personal/repair/door"]);
+  expect(core.notifyHere({ inUse: true })).toEqual({ show: null, waiting: [] });
   await hold("drill", () => ask(core, "repair/drill", 10));
   await hold("kiln", () => core.notify({ target: "repair", on: false }));
   fs.rmSync(join(dir, "hold"));

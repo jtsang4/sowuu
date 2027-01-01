@@ -811,9 +811,9 @@ export class Core {
   }
 
   #onOverview(now: number) {
+    // The conflict already asks the person to compare both versions.
     return this.actions
       .onOverview()
-      // The conflict already asks the person to compare both versions.
       .filter(({ item }) => !item.conflicted)
       .map(({ item, type }) => ({ ...item, date: overviewDate(type, item.meta, now) }));
   }
