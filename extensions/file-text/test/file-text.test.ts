@@ -243,26 +243,66 @@ function drawText(text: string): { w: number; h: number; raw: Buffer } {
   return { w, h, raw };
 }
 
-function makeTextPng(text: string): Buffer {
+function pngChunk(type: string, data: Buffer): Buffer {
+  const head = Buffer.alloc(8);
+  head.writeUInt32BE(data.length, 0);
+  head.write(type, 4, 4, "ascii");
+  const crc = Buffer.alloc(4);
+  crc.writeUInt32BE(crc32(Buffer.concat([head.subarray(4), data])), 0);
+  return Buffer.concat([head, data, crc]);
+}
+
+function makeTextPng(text: string, mode: "opaque" | "clear" | "white" = "opaque"): Buffer {
   const { w, h, raw } = drawText(text);
-  const chunk = (type: string, data: Buffer) => {
-    const head = Buffer.alloc(8);
-    head.writeUInt32BE(data.length, 0);
-    head.write(type, 4, 4, "ascii");
-    const crc = Buffer.alloc(4);
-    crc.writeUInt32BE(crc32(Buffer.concat([head.subarray(4), data])), 0);
-    return Buffer.concat([head, data, crc]);
-  };
+  const line = 1 + w * 3;
+  // As exported pages have it: black everywhere and only the letters are opaque (or white letters on clear).
+  const letters = Buffer.alloc(h * (1 + w * 4));
+  for (let y = 0; y < h; y++)
+    for (let x = 0; x < w; x++) {
+      const at = y * (1 + w * 4) + 1 + x * 4;
+      const alpha = 255 - raw[y * line + 1 + x * 3]!;
+      if (mode === "white" && alpha) letters.fill(255, at, at + 3);
+      letters[at + 3] = alpha;
+    }
   const ihdr = Buffer.alloc(13);
   ihdr.writeUInt32BE(w, 0);
   ihdr.writeUInt32BE(h, 4);
   ihdr[8] = 8;
-  ihdr[9] = 2; // RGB
+  ihdr[9] = mode === "opaque" ? 2 : 6; // RGB or RGBA
   return Buffer.concat([
     Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]),
-    chunk("IHDR", ihdr),
-    chunk("IDAT", zlib.deflateSync(raw)),
-    chunk("IEND", Buffer.alloc(0)),
+    pngChunk("IHDR", ihdr),
+    // Not compressed: files below 1 KB count as icons.
+    pngChunk("IDAT", zlib.deflateSync(mode === "opaque" ? raw : letters, { level: 0 })),
+    pngChunk("IEND", Buffer.alloc(0)),
+  ]);
+}
+
+/** A huge transparent PNG that compresses small on disk but needs > 1.5 GB if decoded whole. */
+async function makeVastClearPng(w: number, h: number): Promise<Buffer> {
+  const row = Buffer.alloc(1 + w * 4);
+  const def = zlib.createDeflate({ level: 1 });
+  const chunks: Buffer[] = [];
+  def.on("data", (chunk: Buffer) => chunks.push(chunk));
+  const done = new Promise<void>((resolve, reject) => {
+    def.once("end", resolve);
+    def.once("error", reject);
+  });
+  for (let y = 0; y < h; y++) {
+    if (!def.write(row)) await new Promise<void>((resolve) => def.once("drain", resolve));
+  }
+  def.end();
+  await done;
+  const ihdr = Buffer.alloc(13);
+  ihdr.writeUInt32BE(w, 0);
+  ihdr.writeUInt32BE(h, 4);
+  ihdr[8] = 8;
+  ihdr[9] = 6; // RGBA
+  return Buffer.concat([
+    Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]),
+    pngChunk("IHDR", ihdr),
+    pngChunk("IDAT", Buffer.concat(chunks)),
+    pngChunk("IEND", Buffer.alloc(0)),
   ]);
 }
 
@@ -489,18 +529,19 @@ test.runIf(process.platform === "darwin")(
     const imgExt = offers.extractors.find((e) => e.id === "image");
     if (!imgExt?.methods.includes("recognised")) return;
 
-    const png = join(dir, "pin.png");
-    fs.writeFileSync(png, makeTextPng("PIN 4917"));
-    const res = await ext.extract({
-      extractor: "image",
-      path: png,
-      name: "pin.png",
-      size: fs.statSync(png).size,
-    });
-    expect(res.status).toBe("ok");
-    if (res.status === "ok") {
-      expect(res.pages[0]?.method).toBe("recognised");
-      expect(res.pages[0]?.text).toContain("4917");
+    for (const mode of ["opaque", "clear", "white"] as const) {
+      const png = join(dir, "pin.png");
+      fs.writeFileSync(png, makeTextPng("PIN 4917", mode));
+      const res = await ext.extract({
+        extractor: "image",
+        path: png,
+        name: "pin.png",
+        size: fs.statSync(png).size,
+      });
+      expect(res).toMatchObject({
+        status: "ok",
+        pages: [{ method: "recognised", text: expect.stringContaining("4917") }],
+      });
     }
   },
 );
@@ -649,6 +690,10 @@ test.runIf(process.platform === "darwin" && process.env.SOWUU_DISABLE_OCR !== "1
     // As a picture, this page would need gigabytes.
     const vast = makeTextPdf([""]).toString("latin1").replace("595 842", "200000 200000");
     expect(await read("vast.pdf", Buffer.from(vast, "latin1"))).toEqual({ status: "empty" });
+    // So would a huge transparent PNG if decoded whole before scaling.
+    expect(await read("vast.png", await makeVastClearPng(20_000, 20_000))).toEqual({
+      status: "empty",
+    });
     const broken = Buffer.concat([Buffer.from([0xff, 0xd8, 0xff, 0xe0]), Buffer.alloc(4000, 7)]);
     expect(await read("broken.jpg", broken)).toMatchObject({ status: "unreadable" });
   },

@@ -14,7 +14,7 @@ const ENOUGH = 3 * 60_000;
 /** Pixels on the longer side of a page. Its size in the file can be anything. */
 const LONGEST = 3000;
 
-const VISION = `ObjC.import("Vision"); ObjC.import("PDFKit"); ObjC.import("AppKit");
+const VISION = `ObjC.import("Vision"); ObjC.import("PDFKit"); ObjC.import("CoreImage"); ObjC.import("ImageIO");
 function recognise(handler) {
   const request = $.VNRecognizeTextRequest.alloc.init;
   request.recognitionLevel = 0;
@@ -28,9 +28,30 @@ function recognise(handler) {
   }
   return lines.join("\\n");
 }
+function onWhite(url, options) {
+  const src = $.CGImageSourceCreateWithURL(url, $());
+  const raw = src && $.CGImageSourceCopyPropertiesAtIndex(src, 0, $());
+  const info = raw && ObjC.deepUnwrap(ObjC.castRefToObject(raw));
+  if (!info?.HasAlpha) return null;
+  const { PixelWidth: w = 0, PixelHeight: h = 0 } = info, max = Math.max(w, h);
+  const cap = w > 0 && h > 0 ? Math.ceil(max * Math.min(1, ${2 * LONGEST} / max, ${LONGEST} / Math.sqrt(w * h))) : ${LONGEST};
+  const cg = $.CGImageSourceCreateThumbnailAtIndex(src, 0, $({
+    kCGImageSourceCreateThumbnailFromImageAlways: true, kCGImageSourceCreateThumbnailWithTransform: true,
+    kCGImageSourceThumbnailMaxPixelSize: cap, kCGImageSourceShouldCache: false,
+  }));
+  if (!cg || ObjC.castRefToObject(cg).isNil()) return null;
+  const pic = $.CIImage.imageWithCGImage(cg);
+  const white = $.CIImage.imageWithColor($.CIColor.whiteColor).imageByCroppingToRect(pic.extent);
+  return recognise($.VNImageRequestHandler.alloc.initWithCIImageOptions(pic.imageByCompositingOverImage(white), options))
+    || recognise($.VNImageRequestHandler.alloc.initWithCGImageOptions(cg, options));
+}
 function run([file, ...numbers]) {
   const url = $.NSURL.fileURLWithPath(file), options = $({});
-  if (!numbers.length) return recognise($.VNImageRequestHandler.alloc.initWithURLOptions(url, options));
+  if (!numbers.length) {
+    // Vision ignores transparency. What is transparent is usually black below, like the text on it.
+    const text = onWhite(url, options);
+    return text === null ? recognise($.VNImageRequestHandler.alloc.initWithURLOptions(url, options)) : text;
+  }
   const pdf = $.PDFDocument.alloc.initWithURL(url), texts = {};
   for (const number of numbers) {
     try {
