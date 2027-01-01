@@ -15,11 +15,16 @@ export interface Row {
   title: string;
   body: string;
   date?: string;
+  /** With this ID, a second command reads the whole entry. */
+  detail?: string;
+  /** Why it only has what the list says. */
+  unread?: string;
 }
-export interface DetailTarget {
-  rowId: string;
-  targetId: string;
-  sig: string;
+/** The whole text of an entry. */
+export interface Detail {
+  text: string;
+  /** What the list said when it was read. */
+  of: string;
 }
 export interface Result {
   rows: Row[];
@@ -27,35 +32,21 @@ export interface Result {
   forms: string[];
   /** Forms that every entry seems to have. An entry without one of them has lost something. */
   common?: string[];
-}
-export interface ConvertOptions {
-  details?: Record<string, string>;
-  multi?: boolean;
+  /** By the `detail` of the rows. */
+  details?: Record<string, Detail>;
 }
 
-interface PartData {
-  csv?: { header: string[]; records: string[][] };
-  html?: Element[];
-}
 interface Input {
   forms: string[];
   /** Stands for the whole input where it does not show by itself that its list is empty. */
   unproven?: string;
   /** How often each form occurs, where entries are not separate. */
   times?: Map<string, number>;
-  /** Precomputed common forms for multi-list HTML parts. */
-  partCommon?: string[];
   count?: number;
-  /** Single-line object with one non-object array (e.g. labels) may be one NDJSON item rather than a wrapper. */
-  singleObjectForm?: string;
-  /** Multi-line NDJSON objects, used to allow 1-line JSON -> NDJSON growth without breaking legacy forms. */
-  ndjson?: Record<string, unknown>[];
-  /** Multi-list NDJSON parts by index, for 1-line JSON -> NDJSON growth per list. */
-  multiNdjson?: Map<number, Record<string, unknown>[]>;
+  /** How many lines there are, if each is a JSON object and can be one entry. */
+  lines?: number;
   csv?: { header: string[]; records: string[][] };
   html?: Element[];
-  outputs?: string[];
-  parts?: PartData[];
 }
 interface Element {
   tag: string;
@@ -136,131 +127,47 @@ function structure(value: unknown, depth = 0): string {
 
 const plain = (text: string): Input => ({ forms: ["text"], unproven: hash(text) });
 
-const EMPTY_ARRAY_FORM = structure([]);
-
-function collectUnits(
-  value: unknown,
-  out: Map<string, Set<string>>,
-  depth = 0,
-): Map<string, Set<string>> {
-  if (depth > 64 || !value || typeof value !== "object") return out;
-  if (Array.isArray(value)) {
-    for (const item of value) collectUnits(item, out, depth + 1);
-    return out;
+function linesOf(text: string): number | undefined {
+  const lines = text.split("\n").filter((line) => line.trim());
+  try {
+    return lines.every((line) => line.startsWith("{") && JSON.parse(line))
+      ? lines.length
+      : undefined;
+  } catch {
+    return undefined;
   }
-  for (const [k, v] of Object.entries(value)) {
-    if (unit.test(k) && typeof v === "string") {
-      const key = k.toLowerCase();
-      let set = out.get(key);
-      if (!set) out.set(key, (set = new Set()));
-      set.add(v);
-    } else {
-      collectUnits(v, out, depth + 1);
-    }
-  }
-  return out;
 }
 
-function unitForms(value: unknown): string[] {
-  const units = collectUnits(value, new Map());
-  const forms: string[] = [];
-  for (const [k, values] of units) {
-    for (const v of values) forms.push(hash(JSON.stringify(["unit", k, v])));
-  }
-  return forms;
-}
-
-function envelopeFormsOf(row: Record<string, unknown>): string[] | null {
-  const lists = Object.entries(row).filter((entry): entry is [string, unknown[]] =>
-    Array.isArray(entry[1]),
-  );
-  const [name, elems] = lists[0] ?? [];
-  if (lists.length !== 1 || !name || !elems) return null;
-  return [...new Set([structure({ ...row, [name]: [] }), ...elems.map((item) => structure(item))])];
-}
-
-function matchesSingleObject(
-  row: Record<string, unknown>,
-  seen: Set<string>,
-  prefix: string,
-): boolean {
-  if (seen.has(prefix + structure(row))) return true;
-  const env = envelopeFormsOf(row);
-  return env !== null && env.every((form) => seen.has(prefix + form));
-}
-
-function ndjsonMatchesPrevious(
-  rows: Record<string, unknown>[],
-  seen: Set<string>,
-  prefix: string,
-): boolean {
-  if (seen.has(prefix + EMPTY_ARRAY_FORM)) return false;
-  const matched = rows.filter((row) => matchesSingleObject(row, seen, prefix));
-  if (matched.length === 0) return false;
-  const matchedUnits = new Map<string, Set<string>>();
-  for (const row of matched) collectUnits(row, matchedUnits);
-  if (matchedUnits.size > 0) {
-    for (const row of rows) {
-      const rowUnits = collectUnits(row, new Map());
-      for (const [k, values] of rowUnits) {
-        const allowed = matchedUnits.get(k);
-        if (!allowed) continue;
-        for (const v of values) {
-          if (!allowed.has(v)) return false;
-        }
-      }
-    }
-  }
-  return true;
-}
-
-/** JSON with one list, newline-delimited JSON objects, or a single JSON object. */
-function json(text: string): Input | null {
+/** JSON with one list, or other text, such as one JSON value for each line. */
+function json(text: string): Input {
+  const lines = linesOf(text);
   let value: unknown;
   try {
     value = JSON.parse(text);
   } catch {
-    const lines = text.split(/\r?\n/).filter((line) => line.trim());
-    if (lines.length < 2) return null;
-    const rows: Record<string, unknown>[] = [];
-    for (const line of lines) {
-      let item: unknown;
-      try {
-        item = JSON.parse(line);
-      } catch {
-        return null;
-      }
-      if (!item || typeof item !== "object" || Array.isArray(item)) return null;
-      rows.push(item as Record<string, unknown>);
-    }
-    return { forms: ["text"], unproven: hash(text), ndjson: rows };
+    return { ...plain(text), lines };
   }
   const list = (rows: unknown[], around: unknown): Input => ({
     forms: [...new Set([structure(around), ...rows.map((row) => structure(row))])],
     count: rows.length,
   });
   if (Array.isArray(value)) return list(value, []);
-  if (!value || typeof value !== "object") return { forms: [structure(value)] };
   const object = value as Record<string, unknown>;
   const lists = Object.entries(object).filter((entry): entry is [string, unknown[]] =>
     Array.isArray(entry[1]),
   );
   const [name, rows] = lists[0] ?? [];
-  if (lists.length !== 1 || !name || !rows) {
-    return { forms: [structure(value)] };
-  }
-  const result = list(rows, { ...object, [name]: [] });
-  if (!text.trim().includes("\n") && !rows.some((r) => r !== null && typeof r === "object")) {
-    result.singleObjectForm = structure(value);
-  }
-  return result;
+  if (lists.length !== 1 || !name || !rows) return { forms: [structure(value)], lines };
+  // Words in a list can be the labels of one entry.
+  const isEntry = !rows.some((row) => typeof row === "object");
+  return { ...list(rows, { ...object, [name]: [] }), ...(isEntry && { lines }) };
 }
 
 /** With `csv()`, a conversion says that the input is a table. Otherwise a comma can also be one in a sentence. */
 function prepare(text: string, asTable: boolean): Input {
   const start = text.trimStart();
   if (start.startsWith("<")) return page(text);
-  if (/^[[{]/.test(start)) return json(start) ?? plain(text);
+  if (/^[[{]/.test(start)) return json(start);
   const first = start.split(/\r?\n/, 1)[0]!.replace(/"[^"]*"/g, "");
   const delimiter = first.match(/[;,\t]/)?.[0];
   if (!delimiter) return plain(text);
@@ -272,75 +179,15 @@ function prepare(text: string, asTable: boolean): Input {
   }
 }
 
-function prepareMulti(text: string, asTable: boolean, allowEmpty: boolean): Input {
-  const raw = JSON.parse(text) as unknown;
-  if (!Array.isArray(raw) || !raw.every((p) => typeof p === "string")) {
-    throw new Error("Expected array of program outputs");
-  }
-  const forms: string[] = [];
-  const partCommon: string[] = [];
-  const multiNdjson = new Map<number, Record<string, unknown>[]>();
-  const parts: PartData[] = [];
-  let totalCount = 0;
-  let allCounted = raw.length > 0;
-
-  for (const [i, part] of raw.entries()) {
-    const parsed = prepare(part, asTable);
-    parts.push({
-      ...(parsed.csv && { csv: parsed.csv }),
-      ...(parsed.html && { html: parsed.html }),
-    });
-    if (parsed.ndjson) {
-      multiNdjson.set(i, parsed.ndjson);
-      forms.push(`${i}:ndjson`);
-      const units = new Set<string>();
-      for (const row of parsed.ndjson) for (const u of unitForms(row)) units.add(u);
-      for (const u of units) forms.push(`${i}:${u}`);
-      allCounted = false;
-    } else {
-      for (const form of parsed.forms) forms.push(`${i}:${form}`);
-      if (parsed.count === 0 && !allowEmpty) forms.push(`${i}:empty`);
-      if (!part.trim() && parsed.unproven) forms.push(`${i}:${parsed.unproven}`);
-      if (parsed.count !== undefined && !parsed.singleObjectForm) totalCount += parsed.count;
-      else allCounted = false;
-    }
-    if (parsed.times && parsed.times.size > 0) {
-      const maxCount = Math.max(...parsed.times.values());
-      for (const [path, n] of parsed.times) {
-        if (n >= maxCount) partCommon.push(`${i}:${path}`);
-      }
-    }
-  }
-  return {
-    forms: [...new Set(forms)],
-    ...(partCommon.length > 0 && { partCommon }),
-    ...(allCounted && { count: totalCount }),
-    ...(multiNdjson.size > 0 && { multiNdjson }),
-    outputs: raw,
-    parts,
-    unproven: hash(text),
-  };
-}
-
 // These helpers run in the guest. No DOM, module loader or callback reaches the host.
 const helpers = `
-function detail(id) {
-  return Object.prototype.hasOwnProperty.call(sourceDetails, String(id))
-    ? sourceDetails[String(id)]
-    : undefined;
-}
-function outputs() {
-  return Array.isArray(data.outputs) ? data.outputs.slice() : [sourceText];
-}
-function csv(index) {
-  const src = index === undefined ? data.csv : data.parts?.[index]?.csv;
-  if (!src) throw Error("Expected CSV")
-  const {header,records} = src
+function csv() {
+  if (!data.csv) throw Error("Expected CSV")
+  const {header,records} = data.csv
   return records.map(row => Object.fromEntries(header.map((k,i) => [k,row[i]])))
 }
-function html(tag, index) {
-  const root = index === undefined ? data.html : data.parts?.[index]?.html;
-  if (!root) throw Error("Expected HTML")
+function html(tag) {
+  if (!data.html) throw Error("Expected HTML")
   function elements(nodes, name) {
     return nodes.flatMap(node => {
       if (typeof node === "string") return []
@@ -359,26 +206,18 @@ function html(tag, index) {
       first(name) { return elements(node.children, name)[0] }
     }
   }
-  return elements(root, tag)
+  return elements(data.html, tag)
 }
 `;
 
 async function run(
   code: string,
   text: string,
-  input: Input,
-  details: Record<string, string> = {},
-  markUndefinedDetail = false,
+  data: Input & { list?: number; row?: Row },
+  call: string,
 ): Promise<unknown> {
   // One that ran out of memory or stack can be damaged. Another one takes two milliseconds.
   const module = await newQuickJSWASMModuleFromVariant(variant);
-  // Omit internal host-only fields from the serialized guest payload.
-  const guestData = {
-    ...(input.csv && { csv: input.csv }),
-    ...(input.html && { html: input.html }),
-    ...(input.outputs && { outputs: input.outputs }),
-    ...(input.parts && { parts: input.parts }),
-  };
   const vm = module.newContext();
   try {
     vm.runtime.setMemoryLimit(32 * 1024 * 1024);
@@ -386,19 +225,15 @@ async function run(
     vm.runtime.setInterruptHandler(shouldInterruptAfterDeadline(Date.now() + 500));
     for (const [key, value] of [
       ["sourceText", text],
-      ["sourceData", JSON.stringify(guestData)],
-      ["sourceDetailsJson", JSON.stringify(details)],
+      ["sourceData", JSON.stringify(data)],
     ] as const) {
       vm.newString(value).consume((handle) => vm.setProp(vm.global, key, handle));
     }
-    const serialize = markUndefinedDetail
-      ? `(() => { const __r = items(sourceText); return JSON.stringify(Array.isArray(__r) ? __r.map(x => (x && typeof x === "object" && Object.prototype.hasOwnProperty.call(x, "detail") && x.detail === undefined) ? Object.assign({}, x, { detail: false }) : x) : __r); })()`
-      : `JSON.stringify(items(sourceText))`;
     const result = vm.evalCode(
-      `"use strict"; const data = JSON.parse(sourceData); const sourceDetails = JSON.parse(sourceDetailsJson);
+      `"use strict"; const data = JSON.parse(sourceData);
 ${helpers}
 ${code}
-;${serialize}`,
+;JSON.stringify(${call})`,
       "reader.js",
       { type: "global" },
     );
@@ -408,12 +243,12 @@ ${code}
       const said = JSON.stringify(String(error?.message ?? "no message").slice(0, 300));
       throw new Error(`The conversion stopped with ${said}`);
     }
-    const jsonText = result.value.consume((v) => {
+    const json = result.value.consume((v) => {
       if (vm.typeof(v) !== "string") throw new Error("items must return a list");
       return vm.getString(v);
     });
-    if (jsonText.length > 2_000_000) throw new Error("Too much text in the result");
-    return JSON.parse(jsonText) as unknown;
+    if (json.length > 2_000_000) throw new Error("Too much text in the result");
+    return JSON.parse(json) as unknown;
   } finally {
     try {
       vm.dispose();
@@ -430,24 +265,19 @@ const isDay = (day: string) => {
   return Number.isFinite(time) && new Date(time).toISOString().startsWith(day);
 };
 
-interface RawRow extends Partial<Row> {
-  detail?: unknown;
-}
-
 function validate(
   value: unknown,
-  input: Input,
+  { count, lines }: Input,
   allowEmpty: boolean,
-): { rows: Row[]; explicitDetails: Map<string, string | boolean> } {
+  keys = new Set<string>(),
+): Row[] {
   if (!Array.isArray(value)) throw new Error("items must return a list");
   if (!value.length && !allowEmpty) throw new Error("Unexpected empty list");
-  if (value.length > MOST) throw new Error(`More than ${MOST} entries`);
-  if (input.count !== undefined && value.length !== input.count)
-    throw new Error(`Expected ${input.count} entries, received ${value.length}`);
-  const keys = new Set<string>();
-  const explicitDetails = new Map<string, string | boolean>();
-  const rows = value.map((item: unknown, i) => {
-    const { id, title: said, body, date, detail } = (item ?? {}) as RawRow;
+  if (keys.size + value.length > MOST) throw new Error(`More than ${MOST} entries`);
+  if (count !== undefined && value.length !== count && value.length !== lines)
+    throw new Error(`Expected ${count} entries, received ${value.length}`);
+  return value.map((item: unknown, i) => {
+    const { id, title: said, body, date, detail } = (item ?? {}) as Partial<Row>;
     // It becomes one line in lists and in a terminal.
     const title = typeof said === "string" ? said.replace(/[\s\p{Cc}]+/gu, " ").trim() : "";
     if (
@@ -466,70 +296,24 @@ function validate(
           !Number.isFinite(Date.parse(date))))
     )
       throw new Error(`Entry ${i + 1} needs a string id, title and body, and an ISO date if given`);
+    if (detail && typeof detail !== "string")
+      throw new Error(`Entry ${i + 1} needs a string as detail, the id for the second command`);
     if (keys.has(id)) throw new Error("Duplicate id");
     keys.add(id);
-    if (detail !== undefined) {
-      if (typeof detail !== "boolean" && typeof detail !== "string")
-        throw new Error(`Entry ${i + 1} detail must be a boolean or string id`);
-      explicitDetails.set(id, detail);
-    }
-    return { id, title, body, ...(date !== undefined && { date }) };
+    return { id, title, body, ...(date !== undefined && { date }), ...(detail && { detail }) };
   });
-  return { rows, explicitDetails };
 }
 
-export async function trial(
-  code: string,
-  text: string,
-  allowEmpty: boolean,
-  options?: ConvertOptions,
-) {
-  const result = await convert(code, text, undefined, allowEmpty, undefined, options);
-  const again = await convert(code, text, undefined, allowEmpty, undefined, options);
+export async function trial(code: string, text: string | string[], allowEmpty: boolean) {
+  const result = await convert(code, text, undefined, allowEmpty);
+  const again = await convert(code, text, undefined, allowEmpty);
   if (JSON.stringify(result) !== JSON.stringify(again))
     throw new Error("The same input gave different entries.");
   return result;
 }
 
-/** Pass 1 for `--detail`: identifies which entries need a second command and hashes their list summary. */
-export async function listTargets(
-  code: string,
-  text: string,
-  allowEmpty: boolean,
-  multi = false,
-): Promise<DetailTarget[]> {
-  const asTable = /\bcsv\s*\(/.test(code);
-  let input = multi ? prepareMulti(text, asTable, allowEmpty) : prepare(text, asTable);
-  const answer = await run(code, text, input, {}, true);
-  if (!multi && input.csv && !asTable && Array.isArray(answer) && answer.length !== input.count)
-    input = plain(text);
-  if (
-    !multi &&
-    input.singleObjectForm &&
-    Array.isArray(answer) &&
-    answer.length === 1 &&
-    input.count !== 1
-  )
-    input = { forms: [input.singleObjectForm] };
-  const { rows, explicitDetails } = validate(answer, input, allowEmpty);
-  const selective = explicitDetails.size > 0;
-  const targets: DetailTarget[] = [];
-  for (const row of rows) {
-    const sig = hash(JSON.stringify(row));
-    if (!selective) {
-      targets.push({ rowId: row.id, targetId: row.id, sig });
-      continue;
-    }
-    const chosen = explicitDetails.get(row.id);
-    if (chosen === true) targets.push({ rowId: row.id, targetId: row.id, sig });
-    else if (typeof chosen === "string" && chosen.trim())
-      targets.push({ rowId: row.id, targetId: chosen, sig });
-  }
-  return targets;
-}
-
 /** Whether an entry is now under another ID, while its own one means something else, as with row numbers. */
-function isMoved(before: Row[], after: Row[]): boolean {
+export function isMoved(before: Row[], after: Row[]): boolean {
   const content = ({ title, body, date }: Row) => JSON.stringify([title, body, date]);
   const titles = new Map(after.map((row) => [row.id, row.title]));
   const present = new Set(after.map(content));
@@ -539,85 +323,72 @@ function isMoved(before: Row[], after: Row[]): boolean {
   });
 }
 
-function formAllowed(
-  form: string,
-  input: Input,
-  seen: Set<string>,
-  previous: Result,
-  ndjsonOk: { single?: boolean; multi: Map<number, boolean> },
-): boolean {
-  if (seen.has(form)) return true;
-  if (form === "text" && input.ndjson) {
-    if (ndjsonOk.single === undefined) {
-      ndjsonOk.single =
-        previous.forms.includes("text") || ndjsonMatchesPrevious(input.ndjson, seen, "");
-    }
-    return ndjsonOk.single;
-  }
-  if (input.multiNdjson) {
-    const colon = form.indexOf(":");
-    if (colon > 0) {
-      const idx = Number(form.slice(0, colon));
-      const rows = input.multiNdjson.get(idx);
-      if (rows) {
-        if (previous.forms.includes(`${idx}:ndjson`)) {
-          return previous.forms.includes(form);
-        }
-        let ok = ndjsonOk.multi.get(idx);
-        if (ok === undefined) {
-          ok = ndjsonMatchesPrevious(rows, seen, `${idx}:`);
-          ndjsonOk.multi.set(idx, ok);
-        }
-        return ok;
-      }
-    }
-  }
-  return false;
-}
-
+/** Calls `items(text, list)` once for each list of the source. */
 export async function convert(
   code: string,
-  text: string,
+  text: string | string[],
   previous?: Result,
   allowEmpty = false,
   known: string[] = previous?.forms ?? [],
-  options: ConvertOptions = {},
 ): Promise<Result> {
-  const { details = {}, multi = false } = options;
   const asTable = /\bcsv\s*\(/.test(code);
-  let input = multi ? prepareMulti(text, asTable, allowEmpty) : prepare(text, asTable);
-  const answer = await run(code, text, input, details);
-  // Lines that only look like a table, such as an export with a heading above it.
-  if (!multi && input.csv && !asTable && Array.isArray(answer) && answer.length !== input.count)
-    input = plain(text);
-  // A single-line JSON object with one primitive array field (e.g. labels) parsed as one entry.
-  if (
-    !multi &&
-    input.singleObjectForm &&
-    Array.isArray(answer) &&
-    answer.length === 1 &&
-    input.count !== 1
-  )
-    input = { forms: [input.singleObjectForm] };
-  const { rows } = validate(answer, input, allowEmpty);
-  const forms = [...input.forms, ...(!rows.length && input.unproven ? [input.unproven] : [])];
-  const common =
-    input.partCommon ??
-    [...(input.times ?? [])].flatMap(([form, n]) =>
-      rows.length && n >= rows.length ? [form] : [],
-    );
+  const seen = new Set(known);
+  const keys = new Set<string>();
+  const all = { rows: [] as Row[], forms: [] as string[], common: [] as string[] };
+  const lists = [text].flat();
+  for (const [list, part] of lists.entries()) {
+    // The first one has the same forms as the only one of another source.
+    const named = (form: string) => (list ? `${list}:${form}` : form);
+    let input = prepare(part, asTable);
+    const answer = await run(code, part, { ...input, list }, "items(sourceText, data.list)");
+    // Lines that only look like a table, such as an export with a heading above it.
+    if (input.csv && !asTable && Array.isArray(answer) && answer.length !== input.count)
+      input = plain(part);
+    // Of several lists, one can be empty from the beginning. Later this is held back.
+    const isOne = lists.length > 1 && !allowEmpty;
+    const mayBeEmpty = allowEmpty || (isOne && (!previous || seen.has(named("empty"))));
+    const rows = validate(answer, input, mayBeEmpty, keys);
+    const forms = [
+      ...input.forms,
+      ...(!rows.length && input.unproven ? [input.unproven] : []),
+      ...(!rows.length && isOne ? ["empty"] : []),
+    ].map(named);
+    if (previous) {
+      const has = new Set(forms);
+      const common = previous.common?.filter((form) =>
+        list ? form.startsWith(`${list}:`) : !form.includes(":"),
+      );
+      // One JSON object has a structure, and several lines are text. Growing from none or one is no change.
+      const isGrown = rows.length === input.lines && (rows.length > 1 || seen.has(named("text")));
+      if (
+        (!isGrown && forms.some((form) => !seen.has(form))) ||
+        (rows.length && common?.some((form) => !has.has(form)))
+      )
+        throw new Error("Input structure changed");
+    }
+    all.rows.push(...rows);
+    all.forms.push(...forms);
+    for (const [form, n] of input.times ?? [])
+      if (rows.length && n >= rows.length) all.common.push(named(form));
+  }
+  const { rows } = all;
+  if (!rows.length && !allowEmpty) throw new Error("Unexpected empty list");
   if (previous) {
-    const seen = new Set(known);
-    const has = new Set(forms);
-    const ndjsonOk: { single?: boolean; multi: Map<number, boolean> } = { multi: new Map() };
-    if (
-      forms.some((form) => !formAllowed(form, input, seen, previous, ndjsonOk)) ||
-      (rows.length && previous.common?.some((form) => !has.has(form)))
-    )
-      throw new Error("Input structure changed");
     if (rows.length && rows.length * 2 <= previous.rows.length)
       throw new Error("The list shrank by half or more");
     if (isMoved(previous.rows, rows)) throw new Error("Entries moved to other ids");
   }
-  return { rows, forms, common };
+  return all;
+}
+
+/** What `detail(text, row)` makes of the whole text of an entry replaces what the list said. */
+export async function complete(code: string, row: Row, text: string): Promise<Row> {
+  const data = { ...prepare(text, false), row };
+  const call = "[detail(sourceText, data.row), detail(sourceText, data.row)]";
+  const [more, again] = (await run(code, text, data, call)) as unknown[];
+  if (!more || typeof more !== "object")
+    throw new Error("detail must return what replaces the title, date or body");
+  if (JSON.stringify(more) !== JSON.stringify(again))
+    throw new Error("The same input gave different entries.");
+  return validate([{ ...row, ...more, id: row.id, detail: row.detail }], { forms: [] }, false)[0]!;
 }

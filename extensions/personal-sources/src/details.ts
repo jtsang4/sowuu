@@ -1,162 +1,113 @@
-import { convert, listTargets, trial } from "./convert.ts";
-import type { Result, Row } from "./convert.ts";
-import { isMultiProgram, readDetail } from "./input.ts";
-import type { Input } from "./input.ts";
-import type { DetailEntry } from "./state.ts";
+import { complete, convert, hash, isMoved, trial } from "./convert.ts";
+import type { Detail, Result, Row } from "./convert.ts";
+import { isSafeId, readOne } from "./input.ts";
+import type { Source } from "./state.ts";
 
-const MAX_DETAILS = 200;
-const CONCURRENCY = 4;
+/** One check reads for so long, and ends after this many failures, since a service can ask for a pause. */
+const DURATION = 60_000;
+const FAILURES = 3;
+/** Of all whole texts, in characters. */
+const MOST = 8_000_000;
+const LATER = "It was not read yet.";
 
-export class DetailConversionError extends Error {
-  readonly details: Record<string, string>;
-  readonly detailErrors: Record<string, string>;
-  constructor(
-    message: string,
-    details: Record<string, string>,
-    detailErrors: Record<string, string>,
-    cause: unknown,
-  ) {
-    super(message, { cause });
-    this.details = details;
-    this.detailErrors = detailErrors;
-  }
+type Details = Record<string, Detail>;
+
+/** What the list says about each entry that a second command reads, by its ID there. */
+function listed(rows: Row[]): Map<string, string> {
+  const all = new Map<string, string>();
+  for (const row of rows)
+    if (row.detail) all.set(row.detail, hash((all.get(row.detail) ?? "") + JSON.stringify(row)));
+  return all;
 }
 
-export const detailCacheKey = (rowId: string, targetId: string) => `${rowId}\0${targetId}`;
+/** Keeps of what was read before only what still fits the list. */
+export function current(rows: Row[], details: Details = {}): Details {
+  const all = [...listed(rows)];
+  return Object.fromEntries(
+    all.flatMap(([id, of]) => (details[id]?.of === of ? [[id, details[id]]] : [])),
+  );
+}
 
-export interface Resolved {
-  result: Result;
-  cache: Record<string, DetailEntry>;
-  details: Record<string, string>;
-  detailErrors: Record<string, string>;
+export async function finish(
+  code: string,
+  result: Result,
+  details: Details = {},
+  unread = new Map<string, string>(),
+  before?: Result,
+): Promise<Result> {
+  const rows: Row[] = [];
+  const done = new Map(before?.rows.map((row) => [row.id, row]));
+  for (const row of result.rows) {
+    const { detail } = row;
+    const whole = detail && details[detail];
+    if (!detail) rows.push(row);
+    else if (!whole) rows.push({ ...row, unread: unread.get(detail) ?? LATER });
+    // Its text and what the list says are the same as before.
+    else if (whole === before?.details?.[detail]) rows.push(done.get(row.id)!);
+    else {
+      const named = (error: Error) => {
+        throw new Error(`${JSON.stringify(detail)}: ${error.message}`, { cause: error });
+      };
+      rows.push(await complete(code, row, whole.text).catch(named));
+    }
+  }
+  return { ...result, rows, ...(Object.keys(details).length && { details }) };
 }
 
 /**
- * Runs conversion, fetching `--detail` only for new, changed or previously-failed ids.
- * Any entry whose second command failed is recorded in `detailErrors` so it is never stored as silent cut text.
+ * The entries of an input. Each whole text that is new, or whose entry in the list has changed, is read, one after the
+ * other. It goes into `cache` at once, so that a conversion that fails afterwards does not ask the service again.
  */
-export async function resolveSource({
-  code,
-  text,
-  input,
-  context,
-  allowEmpty,
-  previous,
-  known,
-  cache = {},
-  isPreview,
-  signal,
-}: {
-  code: string;
-  text: string;
-  input: Input;
-  context: string;
-  allowEmpty: boolean;
-  previous?: Result;
-  known?: string[];
-  cache?: Record<string, DetailEntry>;
-  isPreview: boolean;
-  signal?: AbortSignal;
-}): Promise<Resolved> {
-  const multi = isMultiProgram(input);
+export async function entriesOf(
+  { input, context, empty }: Pick<Source, "input" | "context" | "empty">,
+  code: string,
+  text: string | string[],
+  cache: Details,
+  live?: { good: Result; forms: string[] },
+  signal?: AbortSignal,
+): Promise<Result> {
+  const result = live
+    ? await convert(code, text, live.good, empty, live.forms)
+    : await trial(code, text, empty);
+  const wanted = listed(result.rows);
   if (input.kind !== "program" || !input.detail) {
-    const result = isPreview
-      ? await trial(code, text, allowEmpty, { multi })
-      : await convert(code, text, previous, allowEmpty, known, { multi });
-    return { result, cache: {}, details: {}, detailErrors: {} };
+    if (wanted.size)
+      throw new Error("An entry has a detail, but --detail does not say how to read it.");
+    return result;
   }
-
-  const detailSpec = input.detail;
-  const targets = await listTargets(code, text, allowEmpty, multi);
-  const nextCache: Record<string, DetailEntry> = {};
-  const details: Record<string, string> = {};
-  const detailErrors: Record<string, string> = {};
-  const toFetch: { rowId: string; targetId: string; sig: string }[] = [];
-
-  for (const target of targets) {
-    const key = detailCacheKey(target.rowId, target.targetId);
-    const prev = cache[key] ?? cache[target.targetId];
-    if (prev && prev.sig === target.sig && prev.error === undefined && prev.text !== undefined) {
-      nextCache[key] = prev;
-      details[target.targetId] = prev.text;
-    } else if (toFetch.length < MAX_DETAILS) {
-      toFetch.push(target);
-    } else {
-      const reason = `Exceeded ${MAX_DETAILS} detail reads in one check.`;
-      nextCache[key] = { sig: target.sig, error: reason };
-      detailErrors[target.rowId] = reason;
-    }
-  }
-
-  // Deduplicate identical targetIds in the same poll while preserving per-row error attribution.
-  const uniqueIds = [...new Set(toFetch.map((t) => t.targetId))];
-  const fetched = new Map<string, { text?: string; error?: string }>();
-  let cursor = 0;
-  const workers = Array.from({ length: Math.min(CONCURRENCY, uniqueIds.length) }, async () => {
-    while (cursor < uniqueIds.length) {
-      signal?.throwIfAborted();
-      const targetId = uniqueIds[cursor++]!;
+  // In a preview, the sample stays and only the conversion changes.
+  if (!live) for (const [id, of] of wanted) if (cache[id]) cache[id].of = of;
+  const details = current(result.rows, cache);
+  const failed = new Set(
+    live?.good.rows.map((row) => row.unread !== LATER && row.unread && row.detail),
+  );
+  // One that failed before comes last, so that it does not keep the others waiting.
+  const waiting = [...wanted.keys()]
+    .filter((id) => !details[id])
+    .sort((a, b) => Number(failed.has(a)) - Number(failed.has(b)));
+  const unread = new Map<string, string>();
+  const end = Date.now() + DURATION;
+  let size = Object.values(details).reduce((sum, detail) => sum + detail.text.length, 0);
+  let failures = 0;
+  for (const id of waiting) {
+    if (!isSafeId(id)) unread.set(id, "Its id has characters that an argument must not have.");
+    else if (size > MOST) unread.set(id, "The whole texts of this source are too long together.");
+    else if (failures < FAILURES && Date.now() < end) {
       try {
-        const body = await readDetail(detailSpec, targetId, context, signal);
-        fetched.set(targetId, { text: body });
+        const whole = await readOne(input, id, context, signal);
+        details[id] = cache[id] = { text: whole, of: wanted.get(id)! };
+        size += whole.length;
+        failures = 0;
       } catch (error) {
-        if (signal?.aborted) throw error;
-        const message = (error as Error).message || "detail command failed";
-        fetched.set(targetId, { error: message.slice(0, 200) });
+        signal?.throwIfAborted();
+        failures++;
+        unread.set(id, (error as Error).message);
       }
     }
-  });
-  await Promise.all(workers);
-
-  let failedCount = 0;
-  let firstError = "";
-  const failedTargets = new Map<string, string>();
-  for (const target of toFetch) {
-    const key = detailCacheKey(target.rowId, target.targetId);
-    const outcome = fetched.get(target.targetId)!;
-    if (outcome.text !== undefined) {
-      nextCache[key] = { sig: target.sig, text: outcome.text };
-      details[target.targetId] = outcome.text;
-    } else {
-      const reason = outcome.error ?? "detail command failed";
-      nextCache[key] = { sig: target.sig, error: reason };
-      detailErrors[target.rowId] = reason;
-      failedTargets.set(target.targetId, reason);
-      failedCount++;
-      if (!firstError) firstError = reason;
-    }
   }
-  // If a fresh read for a shared targetId failed, remove any cached copy and mark every row using it incomplete.
-  for (const [targetId, reason] of failedTargets) {
-    delete details[targetId];
-    for (const target of targets) {
-      if (target.targetId !== targetId) continue;
-      detailErrors[target.rowId] ??= reason;
-      nextCache[detailCacheKey(target.rowId, targetId)] = { sig: target.sig, error: reason };
-    }
-  }
-
-  if (isPreview && toFetch.length > 0 && failedCount === toFetch.length) {
-    throw new Error(`Detail command failed for all entries: ${firstError}`);
-  }
-
-  let result: Result;
-  try {
-    result = isPreview
-      ? await trial(code, text, allowEmpty, { details, multi })
-      : await convert(code, text, previous, allowEmpty, known, { details, multi });
-  } catch (error) {
-    if (Object.keys(details).length > 0 || Object.keys(detailErrors).length > 0) {
-      throw new DetailConversionError((error as Error).message, details, detailErrors, error);
-    }
-    throw error;
-  }
-  return { result, cache: nextCache, details, detailErrors };
-}
-
-/** Formats the stored body, visibly marking any entry whose `--detail` command failed. */
-export function formatEntryBody(name: string, row: Row, detailError?: string): string {
-  const header = `External material · ${name} · Reference ${row.id}`;
-  if (!detailError) return `${header}\n\n${row.body}`;
-  return `${header}\n\n[Incomplete: could not read full entry (${detailError}). Only the summary is shown below.]\n\n${row.body}`;
+  if (!live && failures && !Object.keys(details).length)
+    throw new Error(`The command of --detail does not work: ${[...unread.values()][0]}`);
+  const whole = await finish(code, result, details, unread, live?.good);
+  if (live && isMoved(live.good.rows, whole.rows)) throw new Error("Entries moved to other ids");
+  return whole;
 }

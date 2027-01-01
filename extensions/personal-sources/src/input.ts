@@ -13,11 +13,6 @@ import { basename, delimiter, dirname, isAbsolute, join, relative, resolve, sep 
 import { promisify } from "node:util";
 import type { CollectorContext } from "@sowuu/sdk";
 
-export interface DetailInput {
-  path: string;
-  args: string[];
-}
-
 export type Input =
   | { kind: "web"; url: string; header?: string }
   | { kind: "file"; path: string }
@@ -25,60 +20,20 @@ export type Input =
       kind: "program";
       path: string;
       args: string[];
-      extraArgs?: string[][];
-      detail?: DetailInput;
+      /** Arguments for further lists. */
+      more?: string[][];
+      /** Arguments that print the whole of one entry, with `{id}` for its ID. */
+      detail?: string[];
     };
-
-/** Whether a program input runs several fixed lists of the same executable. */
-export const isMultiProgram = (input: Input): boolean =>
-  input.kind === "program" && Array.isArray(input.extraArgs) && input.extraArgs.length > 0;
+type Program = Extract<Input, { kind: "program" }>;
 
 /** What people recognize it by, on other devices too. An address can contain a secret, so this is only its host. */
 export const placeOf = (input: Input): string =>
   input.kind === "web" ? new URL(input.url).host : basename(input.path);
 
 const LIMIT = 256 * 1024;
-const MULTI_LIMIT = 512 * 1024;
-const MAX_LISTS = 10;
 const tooLong = "The input exceeds the 256 KiB sample limit.";
 const run = promisify(execFile);
-
-/** Strict identifier for `--detail` substitution: no leading hyphen, @, whitespace, slashes or control chars. */
-export const SAFE_ID = /^[A-Za-z0-9._:][A-Za-z0-9._:@-]{0,127}$/;
-
-function resolveProgram(program: string): string {
-  const paths = /[\\/]/.test(program)
-    ? [resolve(program)]
-    : (process.env.PATH ?? "")
-        .split(delimiter)
-        .filter(Boolean)
-        .map((dir) => join(dir, program));
-  for (const path of paths) {
-    try {
-      accessSync(path, constants.X_OK);
-      // An update can replace what a link leads to. The directory itself can belong to one shell only.
-      return join(realpathSync.native(dirname(path)), basename(path));
-    } catch {
-      continue;
-    }
-  }
-  throw new Error("Program not found. Give the full path to the executable.");
-}
-
-function parseArgv(raw: unknown, example: string): [string, ...string[]] {
-  if (!Array.isArray(raw) || !raw[0] || !raw.every((arg) => typeof arg === "string"))
-    throw new Error(`Use a JSON array such as ${example}.`);
-  return raw as [string, ...string[]];
-}
-
-function selectDetail(detail: string): DetailInput {
-  const [program, ...args] = parseArgv(JSON.parse(detail), '["mail","show","messages","{id}"]');
-  if (program.includes("{id}"))
-    throw new Error("The program name in --detail must be fixed and cannot contain {id}.");
-  if (!args.some((arg) => arg.includes("{id}")))
-    throw new Error("--detail must include {id} in at least one argument.");
-  return { path: resolveProgram(program), args };
-}
 
 export function select({
   url,
@@ -96,7 +51,7 @@ export function select({
   if ([url, file, command].filter(Boolean).length !== 1)
     throw new Error("Choose one of --url, --file or --command.");
   if (header && !url) throw new Error("A key needs a web address.");
-  if (detail && !command) throw new Error("--detail requires --command.");
+  if (detail && !command) throw new Error("--detail needs --command.");
   if (url) {
     const target = new URL(url);
     if (
@@ -121,34 +76,42 @@ export function select({
     return { kind: "web", url: target.href, header };
   }
   if (file) return { kind: "file", path: realpathSync(file) };
-  const parsed: unknown = JSON.parse(command!);
-  const detailSpec = detail ? selectDetail(detail) : undefined;
-  if (Array.isArray(parsed) && parsed.length > 0 && Array.isArray(parsed[0])) {
-    if (parsed.length > MAX_LISTS) throw new Error(`At most ${MAX_LISTS} commands per source.`);
-    const commands = parsed.map((entry) =>
-      parseArgv(entry, '[["bank","list","accounts"],["bank","list","transactions"]]'),
-    );
-    const firstPath = resolveProgram(commands[0]![0]);
-    for (const [program] of commands.slice(1)) {
-      if (resolveProgram(program) !== firstPath)
-        throw new Error("All commands in one source must run the same program.");
+  const value = JSON.parse(command!) as unknown[];
+  const lists = (Array.isArray(value?.[0]) ? value : [value]) as string[][];
+  const commands = detail ? [...lists, JSON.parse(detail) as string[]] : lists;
+  for (const argv of commands)
+    if (!Array.isArray(argv) || !argv[0] || !argv.every((arg) => typeof arg === "string"))
+      throw new Error('Use a JSON array such as ["calendar","list"], or an array of several.');
+  const program = lists[0]![0]!;
+  if (commands.some(([other]) => other !== program))
+    throw new Error("All commands of a source need the same program.");
+  const [args, ...more] = lists.map((argv) => argv.slice(1)) as [string[], ...string[][]];
+  const one = detail ? commands.at(-1)!.slice(1) : undefined;
+  if (one && !one.some((arg) => arg.includes("{id}")))
+    throw new Error("--detail needs {id} where the id of an entry goes.");
+  const paths = /[\\/]/.test(program)
+    ? [resolve(program)]
+    : (process.env.PATH ?? "")
+        .split(delimiter)
+        .filter(Boolean)
+        .map((dir) => join(dir, program));
+  for (const path of paths) {
+    try {
+      accessSync(path, constants.X_OK);
+      // An update can replace what a link leads to. The directory itself can belong to one shell only.
+      const found = join(realpathSync.native(dirname(path)), basename(path));
+      return {
+        kind: "program",
+        path: found,
+        args,
+        ...(more.length && { more }),
+        ...(one && { detail: one }),
+      };
+    } catch {
+      continue;
     }
-    const extraArgs = commands.slice(1).map(([, ...rest]) => rest);
-    return {
-      kind: "program",
-      path: firstPath,
-      args: commands[0]!.slice(1),
-      ...(extraArgs.length > 0 && { extraArgs }),
-      ...(detailSpec && { detail: detailSpec }),
-    };
   }
-  const [program, ...args] = parseArgv(parsed, '["calendar","list"]');
-  return {
-    kind: "program",
-    path: resolveProgram(program),
-    args,
-    ...(detailSpec && { detail: detailSpec }),
-  };
+  throw new Error("Program not found. Give the full path to the executable.");
 }
 
 /** Other devices can change what is in the context directory, and would decide what runs here. */
@@ -223,14 +186,10 @@ async function web(
   return Buffer.concat(chunks);
 }
 
-async function execProgram(
-  path: string,
-  args: string[],
-  context: string,
-  signal: AbortSignal,
-): Promise<string> {
+/** The time limit holds for each command. */
+async function output(path: string, args: string[], context: string, abort?: AbortSignal) {
   checkProgram(path, args, context);
-  let bytes: Buffer;
+  const signal = AbortSignal.any([AbortSignal.timeout(30_000), ...(abort ? [abort] : [])]);
   try {
     const child = run(path, args, {
       // The background process has another present directory than whoever tried it.
@@ -241,32 +200,42 @@ async function execProgram(
       windowsHide: true,
     });
     child.child.stdin?.end();
-    bytes = (await child).stdout;
+    return textOf((await child).stdout);
   } catch (error) {
-    if (signal.aborted) throw error;
+    if ((error as Error).message === notText) throw error;
     throw new Error("The program failed or returned more than 256 KiB.");
   }
+}
+
+const notText = "The input is not UTF-8 text.";
+function textOf(bytes: Uint8Array): string {
   try {
     return new TextDecoder("utf-8", { fatal: true }).decode(bytes);
   } catch {
-    throw new Error("The input is not UTF-8 text.");
+    throw new Error(notText);
   }
 }
 
-export async function readDetail(
-  detail: DetailInput,
+/**
+ * An ID comes from outside and becomes an argument. This can be no option, no path out of a directory and no
+ * second argument, and there is no shell.
+ */
+export const isSafeId = (id: string) => /^\w[\w.:@=+-]{0,255}$/.test(id);
+
+export const readOne = (
+  { path, detail }: Program,
   id: string,
   context: string,
   abort?: AbortSignal,
-): Promise<string> {
-  if (!SAFE_ID.test(id)) {
-    throw new Error(`Unsafe id for --detail: ${JSON.stringify(id)}`);
-  }
-  const signal = AbortSignal.any([AbortSignal.timeout(30_000), ...(abort ? [abort] : [])]);
-  const args = detail.args.map((arg) => arg.replaceAll("{id}", id));
-  return execProgram(detail.path, args, context, signal);
-}
+) =>
+  output(
+    path,
+    detail!.map((arg) => arg.replaceAll("{id}", id)),
+    context,
+    abort,
+  );
 
+/** One text for each list, or only the text. */
 export async function readInput(
   input: Input,
   name: string,
@@ -274,36 +243,19 @@ export async function readInput(
   /** The context directory. */
   context: string,
   abort?: AbortSignal,
-): Promise<string> {
+): Promise<string | string[]> {
+  if (input.kind === "program") {
+    const first = await output(input.path, input.args, context, abort);
+    if (!input.more) return first;
+    const all = [first];
+    for (const args of input.more) all.push(await output(input.path, args, context, abort));
+    return all;
+  }
   const signal = AbortSignal.any([AbortSignal.timeout(30_000), ...(abort ? [abort] : [])]);
   const key = input.kind === "web" && input.header ? await secrets.get(name) : undefined;
   if (input.kind === "web" && input.header && !key)
     throw new Error(`Store the key here with sowuu ext secret personal-sources ${name}`);
-  if (input.kind === "program") {
-    if (input.extraArgs?.length) {
-      const lists = [input.args, ...input.extraArgs];
-      const parts: string[] = [];
-      let total = 0;
-      for (const args of lists) {
-        const out = await execProgram(input.path, args, context, signal);
-        total += Buffer.byteLength(out);
-        if (total > MULTI_LIMIT)
-          throw new Error("Combined output exceeds the 512 KiB sample limit.");
-        parts.push(out);
-      }
-      return JSON.stringify(parts);
-    }
-    return execProgram(input.path, input.args, context, signal);
-  }
-  let bytes: Buffer;
-  if (input.kind === "web") bytes = await web(input, key, signal);
-  else bytes = local(input.path);
-  let text: string;
-  try {
-    text = new TextDecoder("utf-8", { fatal: true }).decode(bytes);
-  } catch {
-    throw new Error("The input is not UTF-8 text.");
-  }
+  const text = textOf(input.kind === "web" ? await web(input, key, signal) : local(input.path));
   if (key && [key, key.replace(/^Bearer /i, "")].some((value) => value && text.includes(value)))
     throw new Error("The response contains the access key. No sample was saved.");
   return text;

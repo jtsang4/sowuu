@@ -1,9 +1,10 @@
 import { randomUUID } from "node:crypto";
 import { dirname } from "node:path";
 import { defineScript } from "@sowuu/sdk/script";
-import { formatEntryBody, resolveSource } from "../../src/details.ts";
+import { entriesOf } from "../../src/details.ts";
 import { readInput, select } from "../../src/input.ts";
 import { open, reader } from "../../src/state.ts";
+import type { Result } from "../../src/convert.ts";
 
 const SHOWN = 20;
 
@@ -20,20 +21,23 @@ export default defineScript({
     command: {
       type: "string",
       description:
-        'A trusted program and fixed arguments, e.g. ["calendar","list"] or multiple lists of the same program [["bank","list","a"],["bank","list","b"]]',
+        'A trusted program and fixed arguments, e.g. ["calendar","list"], or [["bank","list","a"],["bank","list","b"]] for several lists',
     },
     detail: {
       type: "string",
       description:
-        'Optional per-item detail command with {id}, e.g. ["mail","show","messages","{id}"]',
+        'How the same program prints one entry whole, e.g. ["mail","show","{id}"], for a list that cuts texts',
     },
     approved: {
       type: "boolean",
       description:
-        "The person agreed to use the key or run the program (reading with programs already here is covered when they asked to carry their affairs on)",
+        "The person agreed to use the key at this address, or to these commands, or asked for what they read",
     },
     empty: { type: "boolean", description: "This list may legitimately be empty" },
-    reader: { type: "string", description: "File defining function items(text)" },
+    reader: {
+      type: "string",
+      description: "File defining function items(text, list), and detail(text, row) if needed",
+    },
   },
   async run(call) {
     const { input, device, secrets } = call;
@@ -45,18 +49,25 @@ export default defineScript({
         `${name} is already connected. Use sample.ts --name ${name} on this device. The input is already saved. To read something else under this name, run forget.ts --name ${name} first.`,
       );
     if (url || file || command || header || detail) {
-      if (header && !input.approved)
-        throw new Error("Ask before using a key. After the person agrees, pass --approved.");
-      if (command && !input.approved)
+      if ((command || header) && !input.approved)
         throw new Error(
-          "Ask before the first run of a program (reading with programs already here is covered when the person asked to carry their affairs on). Then pass --approved.",
+          "Ask before the first run of a program or use of a key, unless the person asked for what it reads. Then pass --approved.",
         );
       const selected = select({ url, header, file, command, detail });
       if (source && JSON.stringify(source.input) !== JSON.stringify(selected))
         throw new Error("That name already has a different input. Use another name.");
       const context = dirname(dirname(call.skillDir));
       const text = await readInput(selected, name, secrets, context);
-      source = { input: selected, name, context, empty: input.empty ?? false, sample: text };
+      const isSame = JSON.stringify(text) === JSON.stringify(source?.sample);
+      const details = isSame ? source?.details : undefined;
+      source = {
+        input: selected,
+        name,
+        context,
+        empty: input.empty ?? false,
+        sample: text,
+        details,
+      };
     }
     if (source?.sample === undefined) throw new Error("First choose --url, --file or --command.");
     if (!input.reader) {
@@ -66,46 +77,29 @@ export default defineScript({
       return;
     }
     const code = reader(input.reader);
-    const resolved = await resolveSource({
-      code,
-      text: source.sample,
-      input: source.input,
-      context: source.context,
-      allowEmpty: source.empty,
-      cache: source.detailCache,
-      isPreview: true,
-    });
+    const details = { ...source.details };
+    let result: Result;
+    try {
+      result = await entriesOf(source, code, source.sample, details);
+    } catch (error) {
+      // The next try reads on from there.
+      db.save({ ...source, details });
+      throw error;
+    }
     const token = randomUUID();
-    const hasDetails = Object.keys(resolved.details).length > 0;
-    const hasErrors = Object.keys(resolved.detailErrors).length > 0;
-    db.save({
-      ...source,
-      ...(Object.keys(resolved.cache).length > 0 && { detailCache: resolved.cache }),
-      preview: {
-        code,
-        token,
-        result: resolved.result,
-        ...(hasDetails && { details: resolved.details }),
-        ...(hasErrors && { detailErrors: resolved.detailErrors }),
-      },
-    });
-    const rows = resolved.result.rows;
+    db.save({ ...source, details, preview: { code, token, result } });
     console.log(
-      `On ${device.name} · ${name} · ${rows.length} ${rows.length === 1 ? "entry" : "entries"}`,
+      `On ${device.name} · ${name} · ${result.rows.length} ${result.rows.length === 1 ? "entry" : "entries"}`,
     );
     console.log(JSON.stringify(source.input));
-    if (hasErrors) {
-      console.log(
-        `Warning: detail command failed for ${Object.keys(resolved.detailErrors).length} entry(s); affected entries are marked incomplete.`,
-      );
+    const unread = result.rows.flatMap((row) => row.unread ?? []);
+    if (unread.length) {
+      const reasons = [...new Set(unread)].join(" ");
+      console.log(`${unread.length} have only what the list says: ${reasons}`);
     }
     console.log("External material:");
-    for (const row of rows.slice(0, SHOWN)) {
-      const err = resolved.detailErrors[row.id];
-      const shown = err ? { ...row, incomplete: true, body: formatEntryBody(name, row, err) } : row;
-      console.log(JSON.stringify(shown));
-    }
-    if (rows.length > SHOWN) console.log(`and ${rows.length - SHOWN} more`);
+    for (const row of result.rows.slice(0, SHOWN)) console.log(JSON.stringify(row));
+    if (result.rows.length > SHOWN) console.log(`and ${result.rows.length - SHOWN} more`);
     console.log("Preview:", token);
   },
 });

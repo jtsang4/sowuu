@@ -2,6 +2,7 @@ import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { defineScript } from "@sowuu/sdk/script";
 import { open } from "../../src/state.ts";
+import type { Sample } from "../../src/state.ts";
 
 export default defineScript({
   description: "Inspect the saved conversion and local inputs without contacting the source.",
@@ -21,14 +22,14 @@ export default defineScript({
     );
     console.log("Approved read:", JSON.stringify(source.input));
     console.log("Current conversion:", JSON.stringify(live.code));
-    console.log("Last good input:", JSON.stringify(live.good.text));
-    if (live.good.details && Object.keys(live.good.details).length > 0) {
-      const sample = Object.fromEntries(Object.entries(live.good.details).slice(0, 3));
-      console.log(
-        `Last good details (${Object.keys(live.good.details).length} cached, showing up to 3):`,
-        JSON.stringify(sample),
-      );
-    }
+    const show = (when: string, { text, details }: Pick<Sample, "text" | "details">) => {
+      console.log(`${when} input:`, JSON.stringify(text));
+      const all = Object.entries(details ?? {});
+      const stopped = all.find(([id]) => live.failed?.reason.startsWith(JSON.stringify(id)));
+      for (const [id, { text }] of stopped ? [stopped] : all.slice(0, 2))
+        console.log(`${when} text of ${JSON.stringify(id)}:`, JSON.stringify(text));
+    };
+    show("Last good", live.good);
     if (!live.failed) {
       console.log(
         live.unread
@@ -37,14 +38,7 @@ export default defineScript({
       );
       return;
     }
-    console.log("First failed input:", JSON.stringify(live.failed.text));
-    if (live.failed.details && Object.keys(live.failed.details).length > 0) {
-      const sample = Object.fromEntries(Object.entries(live.failed.details).slice(0, 3));
-      console.log(
-        `First failed details (${Object.keys(live.failed.details).length} cached, showing up to 3):`,
-        JSON.stringify(sample),
-      );
-    }
+    show("First failed", live.failed);
     console.log("Reason:", JSON.stringify(live.failed.reason));
     if (live.pending) {
       console.log("A repair is waiting for the next check. See sowuu auto ls.");

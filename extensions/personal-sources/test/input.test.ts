@@ -2,6 +2,7 @@ import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
 import {
   chmodSync,
+  existsSync,
   mkdirSync,
   mkdtempSync,
   readFileSync,
@@ -12,8 +13,9 @@ import {
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, onTestFinished, test } from "vite-plus/test";
-import { resolveSource } from "../src/details.ts";
-import { readDetail, readInput, select } from "../src/input.ts";
+import type { Result } from "../src/convert.ts";
+import { entriesOf } from "../src/details.ts";
+import { isSafeId, readInput, readOne, select } from "../src/input.ts";
 import { open } from "../src/state.ts";
 
 const secrets = { get: async () => "fake-key" };
@@ -133,123 +135,130 @@ test.skipIf(process.platform === "win32")(
   },
 );
 
-test("--detail validates safe ids strictly and multi-command requires one program", async () => {
+test("a program gives several lists and single entries, and an ID is never more than an argument", async () => {
   const dir = temporary();
-  const detail = select({
-    command: JSON.stringify([process.execPath, "-e", "console.log('list')"]),
-    detail: JSON.stringify([
-      process.execPath,
-      "-e",
-      "process.stdout.write(process.argv[1])",
-      "{id}",
-    ]),
-  });
-  expect(detail.kind).toBe("program");
-  if (detail.kind === "program") {
-    expect(await readDetail(detail.detail!, "m_12-a", dir)).toBe("m_12-a");
-    expect(await readDetail(detail.detail!, "msg@example", dir)).toBe("msg@example");
-    for (const bad of ["-rf", "--help", "@.netrc", "../etc", "a b", "m1;echo", "a/b", ""]) {
-      await expect(readDetail(detail.detail!, bad, dir)).rejects.toThrow(/Unsafe id/);
-    }
-  }
-  expect(() =>
-    select({
-      command: JSON.stringify([process.execPath, "-e", "1"]),
-      detail: JSON.stringify([process.execPath, "-e", "1"]),
-    }),
-  ).toThrow(/\{id\}/);
-  expect(() =>
-    select({
-      command: JSON.stringify([
-        [process.execPath, "-e", "console.log('a')"],
-        ["/bin/sh", "-c", "echo b"],
-      ]),
-    }),
-  ).toThrow(/same program/);
-
-  const multi = select({
-    command: JSON.stringify([
-      [process.execPath, "-e", "process.stdout.write('first')"],
-      [process.execPath, "-e", "process.stdout.write('second')"],
-    ]),
-  });
-  const combined = await readInput(multi, "multi", secrets, dir);
-  expect(JSON.parse(combined)).toEqual(["first", "second"]);
-});
-
-test("shared detail targetIds cache per row without thrashing or leaking stale text on failure", async () => {
-  const dir = temporary();
-  const context = join(dir, "ctx");
-  mkdirSync(context);
-  const countFile = join(dir, "count");
-  const failFile = join(dir, "fail");
-  writeFileSync(countFile, "0");
-  const script = `
-    const fs = require("fs");
-    const n = Number(fs.readFileSync(${JSON.stringify(countFile)}, "utf8")) + 1;
-    fs.writeFileSync(${JSON.stringify(countFile)}, String(n));
-    if (fs.existsSync(${JSON.stringify(failFile)})) process.exit(1);
-    process.stdout.write("full-" + process.argv[1]);
-  `;
+  const show = [process.execPath, "-p", "process.argv.slice(1).join('|')"];
   const input = select({
-    command: JSON.stringify([process.execPath, "-e", "1"]),
-    detail: JSON.stringify([process.execPath, "-e", script, "{id}"]),
+    command: JSON.stringify([
+      [...show, "a"],
+      [...show, "b"],
+    ]),
+    detail: JSON.stringify([...show, "show", "x{id}"]),
   });
-  const code = `function items(text) {
-    return JSON.parse(text).map(x => ({
-      id: x.id,
-      title: x.title,
-      body: detail(x.ref) ?? x.summary,
-      detail: x.ref,
-    }));
-  }`;
-  const sample1 = JSON.stringify([
-    { id: "r1", ref: "shared1", title: "One", summary: "sum-1" },
-    { id: "r2", ref: "shared1", title: "Two", summary: "sum-2" },
-  ]);
-  const first = await resolveSource({
-    code,
-    text: sample1,
-    input,
-    context,
-    allowEmpty: false,
-    isPreview: false,
-  });
-  expect(first.result.rows.map((r) => r.body)).toEqual(["full-shared1", "full-shared1"]);
-  expect(Number(readFileSync(countFile, "utf8"))).toBe(1);
-
-  // Second check with unchanged summaries hits per-row cache (0 extra reads)
-  const second = await resolveSource({
-    code,
-    text: sample1,
-    input,
-    context,
-    allowEmpty: false,
-    previous: first.result,
-    cache: first.cache,
-    isPreview: false,
-  });
-  expect(Number(readFileSync(countFile, "utf8"))).toBe(1);
-  expect(second.detailErrors).toEqual({});
-
-  // When r2 changes and the fresh fetch fails, neither r1 nor r2 gets stale or silently cut text
-  writeFileSync(failFile, "1");
-  const sampleChanged = JSON.stringify([
-    { id: "r1", ref: "shared1", title: "One", summary: "sum-1" },
-    { id: "r2", ref: "shared1", title: "Two", summary: "sum-2-edited" },
-  ]);
-  const third = await resolveSource({
-    code,
-    text: sampleChanged,
-    input,
-    context,
-    allowEmpty: false,
-    previous: second.result,
-    cache: second.cache,
-    isPreview: false,
-  });
-  expect(third.detailErrors.r1).toBeDefined();
-  expect(third.detailErrors.r2).toBeDefined();
-  expect(third.result.rows.find((r) => r.id === "r1")?.body).toBe("sum-1");
-  expect(third.result.rows.find((r) => r.id === "r2")?.body).toBe("sum-2-edited");
+  expect(await readInput(input, "x", secrets, dir)).toEqual(["a\n", "b\n"]);
+  if (input.kind !== "program") throw new Error("Expected a program");
+  for (const id of ["m_12-a", "a@b.example", "AAMkAGI2=", "9".repeat(200)]) {
+    expect(isSafeId(id)).toBe(true);
+    expect(await readOne(input, id, dir)).toBe(`show|x${id}\n`);
+  }
+  for (const id of [
+    "",
+    "-rf",
+    "--flag",
+    ".",
+    "..",
+    "../x",
+    "a/b",
+    "a\\b",
+    "a b",
+    "a\n",
+    "'a'",
+    'a"',
+    "@file",
+    "$(x)",
+    "%PATH%",
+    "a;b",
+    "a\0",
+    "9".repeat(300),
+  ])
+    expect(isSafeId(id), id).toBe(false);
+  const command = JSON.stringify([process.execPath, "a"]);
+  for (const detail of [[process.execPath, "show"], ["other", "{id}"], "x"])
+    expect(() => select({ command, detail: JSON.stringify(detail) })).toThrow();
+  expect(() => select({ file: join(dir, "x"), detail: command })).toThrow(/--command/);
 });
+
+test.skipIf(process.platform === "win32")(
+  "whole entries are read once, one at a time, and a service that wants a pause gets one",
+  async () => {
+    const dir = temporary();
+    const context = join(dir, "files");
+    mkdirSync(context);
+    const program = join(dir, "mail");
+    const log = join(dir, "log");
+    const down = join(dir, "down");
+    writeFileSync(
+      program,
+      `#!/bin/sh\necho "$2" >> "${log}"\n[ -e "${down}" ] && exit 1\n[ "$2" = broken ] && exit 1\necho "all of $2"\n`,
+    );
+    chmodSync(program, 0o755);
+    const input = select({
+      command: JSON.stringify([program, "list"]),
+      detail: JSON.stringify([program, "show", "{id}"]),
+    });
+    const code = `function items(text) { return JSON.parse(text).map(([id, said, detail]) =>
+      ({ id, title: id, body: said, detail })) }
+    function detail(text, row) { return { body: row.body + ": " + text.trim() } }`;
+    const calls = () => {
+      const all = existsSync(log) ? readFileSync(log, "utf8").trim().split("\n") : [];
+      rmSync(log, { force: true });
+      return all;
+    };
+    const list = (...rows: [id: string, said: string, detail?: string | null][]) =>
+      JSON.stringify(rows);
+    const cache = {};
+    let good: Result | undefined;
+    const check = async (text: string) => {
+      const live = good && { good, forms: good.forms };
+      good = await entriesOf({ input, context, empty: false }, code, text, cache, live);
+      return good.rows.map((row) => (row.unread ? "only " : "") + row.body);
+    };
+    // Two entries can share a text, and one needs none.
+    const some = list(["a", "x", "m1"], ["b", "y", "m1"], ["c", "z", null], ["d", "w", "--all"]);
+    expect(await check(some)).toEqual(["x: all of m1", "y: all of m1", "z", "only w"]);
+    expect(calls()).toEqual(["m1"]);
+    await check(some);
+    expect(calls()).toEqual([]);
+
+    writeFileSync(down, "");
+    const ids = Array.from({ length: 9 }, (_, i) => `n${i}`);
+    const many = list(...ids.map((id): [string, string, string] => [id, "s", id]), [
+      "a",
+      "new",
+      "m1",
+    ]);
+    // What the list says now does not fit the text of before.
+    expect((await check(many)).every((body) => body.startsWith("only "))).toBe(true);
+    expect(calls()).toEqual(["n0", "n1", "n2"]);
+    rmSync(down);
+    expect((await check(many)).filter((body) => body.startsWith("only "))).toEqual([]);
+    // Those that failed come after the others.
+    expect(calls()).toEqual([...ids.slice(3), "m1", ...ids.slice(0, 3)]);
+  },
+);
+
+test.skipIf(process.platform === "win32")(
+  "a conversion that fails does not ask the service again",
+  async () => {
+    const dir = temporary();
+    const context = join(dir, "files");
+    mkdirSync(context);
+    const program = join(dir, "mail");
+    writeFileSync(program, `#!/bin/sh\necho "$2" >> "${join(dir, "log")}"\necho text\n`);
+    chmodSync(program, 0o755);
+    const input = select({
+      command: JSON.stringify([program, "list"]),
+      detail: JSON.stringify([program, "show", "{id}"]),
+    });
+    const items = `function items() { return [{ id: "a", title: "A", body: "b", detail: "m1" }] }`;
+    const cache = {};
+    const preview = (code: string) => entriesOf({ input, context, empty: false }, code, "x", cache);
+    for (const detail of ["", "JSON.parse(text)", "return text", "return {body: Math.random()+''}"])
+      await expect(preview(`${items} function detail(text) { ${detail} }`)).rejects.toThrow(/"m1"/);
+    await expect(preview(items)).rejects.toThrow(/detail/);
+    // Another title in the preview is no change at the service.
+    const fixed = items.replace('"A"', '"B"') + "function detail(text) { return { body: text } }";
+    expect((await preview(fixed)).rows[0]?.body).toBe("text\n");
+    expect(readFileSync(join(dir, "log"), "utf8")).toBe("m1\n");
+  },
+);

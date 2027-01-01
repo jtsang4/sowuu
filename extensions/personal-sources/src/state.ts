@@ -4,19 +4,11 @@ import { local } from "./input.ts";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import type { Input } from "./input.ts";
-import type { Result } from "./convert.ts";
-
-export interface DetailEntry {
-  /** Hash of the Pass 1 summary row when this detail was read. */
-  sig: string;
-  text?: string;
-  error?: string;
-}
+import type { Detail, Result } from "./convert.ts";
 
 export interface Sample extends Result {
-  text: string;
-  details?: Record<string, string>;
-  detailErrors?: Record<string, string>;
+  /** One for each list, if there are several. */
+  text: string | string[];
 }
 export interface Source {
   input: Input;
@@ -24,15 +16,10 @@ export interface Source {
   /** The context directory at the time of the approval. */
   context: string;
   empty: boolean;
-  sample?: string;
-  detailCache?: Record<string, DetailEntry>;
-  preview?: {
-    code: string;
-    token: string;
-    result: Result;
-    details?: Record<string, string>;
-    detailErrors?: Record<string, string>;
-  };
+  sample?: string | string[];
+  /** The whole texts that were read for previews. */
+  details?: Record<string, Detail>;
+  preview?: { code: string; token: string; result: Result };
   live?: {
     device: string;
     prefix: string;
@@ -40,13 +27,7 @@ export interface Source {
     forms: string[];
     code: string;
     good: Sample;
-    detailCache?: Record<string, DetailEntry>;
-    failed?: {
-      text: string;
-      details?: Record<string, string>;
-      detailErrors?: Record<string, string>;
-      reason: string;
-    };
+    failed?: { text: string | string[]; details?: Record<string, Detail>; reason: string };
     /** Why the last read brought no input at all. */
     unread?: string;
     pending?: { receipt: string; sample: Sample };
