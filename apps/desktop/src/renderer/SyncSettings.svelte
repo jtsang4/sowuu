@@ -51,7 +51,7 @@
       />
       <p class="text-muted">
         {t(
-          "Keep both the server address and the code somewhere safe outside this device. The code is shown only once. If you lose all devices, you need both to recover your context.",
+          "Keep both the server address and the code somewhere safe outside this device. The code is shown only once. If you lose all devices, you need both to recover your files.",
         )}
       </p>
       <div class="flex justify-end">

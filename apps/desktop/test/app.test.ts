@@ -46,14 +46,14 @@ afterAll(async () => {
 
 test("sets up this device and writes notes as files", async () => {
   fs.writeFileSync(join(demo.dir, "taken"), "");
-  await page.getByLabel("Context directory").fill(join(demo.dir, "taken"));
+  await page.getByLabel("Sowuu folder").fill(join(demo.dir, "taken"));
   await page.getByLabel("Name of this device").fill("MacBook");
   await button("Create").click();
   await page.getByRole("alert").getByText("There is a file").waitFor();
-  await page.getByLabel("Context directory").fill(demo.dir);
+  await page.getByLabel("Sowuu folder").fill(demo.dir);
   await button("Create").click();
   await page.getByRole("alert").getByText("You can bring this folder in afterwards").waitFor();
-  await page.getByLabel("Context directory").fill(demo.root("MacBook"));
+  await page.getByLabel("Sowuu folder").fill(demo.root("MacBook"));
   await button("Create").click();
   await button(/^Bring in a folder/).click();
   await page
@@ -244,15 +244,27 @@ test("keeps unsaved text, and merges or asks when somebody else was faster", asy
 });
 
 test("the task board of an extension creates, completes and deletes tasks", async () => {
-  // With no tasks yet, Board stays out of the sidebar and opens through ⌘K.
+  // With no tasks yet, Board stays out of the sidebar and ⌘K.
   expect(await sidebar("Board").count()).toBe(0);
   await page.keyboard.press("ControlOrMeta+k");
   const palette = page.getByRole("dialog");
   await palette.getByRole("combobox").fill("Board");
+  expect(await palette.getByRole("option", { name: "Board" }).count()).toBe(0);
+  await page.keyboard.press("Escape");
+
+  // Once a task exists, Board appears in the sidebar and ⌘K.
+  await demo.cli(
+    "MacBook",
+    "run",
+    join(demo.root("MacBook"), "skills/todo/scripts/add.ts"),
+    "--title=Seed task",
+  );
+  await sidebar("Board").waitFor();
+  await page.keyboard.press("ControlOrMeta+k");
+  await palette.getByRole("combobox").fill("Board");
   await palette.getByRole("option", { name: "Board" }).click();
   await page.getByLabel("Add a task").fill("Ship it");
   await page.keyboard.press("Enter");
-  await sidebar("Board").waitFor();
   const column = (name: string) => page.getByRole("region", { name });
   await column("Open").getByText("Ship it").waitFor();
   await page.getByRole("checkbox", { name: /Ship it/ }).click();
@@ -270,8 +282,11 @@ test("the task board of an extension creates, completes and deletes tasks", asyn
   await column("Done").getByText("Ship it").waitFor();
   // The board shows at once where the moves lead, and makes them one after the other.
   await eventually(async () => {
-    const [task] = JSON.parse(await demo.cli("MacBook", "--json", "ls", "todo"));
-    expect(task).toMatchObject({ title: "Ship it", meta: { status: "done" } });
+    const list = JSON.parse(await demo.cli("MacBook", "--json", "ls", "todo")) as {
+      title: string;
+      meta: { status: string };
+    }[];
+    expect(list.find((t) => t.title === "Ship it")).toMatchObject({ meta: { status: "done" } });
   });
 
   const tasks = async () =>
@@ -281,10 +296,10 @@ test("the task board of an extension creates, completes and deletes tasks", asyn
   await page.getByRole("menuitem", { name: "Delete" }).click();
   await column("Done").getByText("Ship it").waitFor({ state: "detached" });
   await page.getByRole("status").getByText("Deleted").waitFor();
-  expect(await tasks()).toBe(0);
+  expect(await tasks()).toBe(1);
   await button("Undo").click();
   await column("Done").getByText("Ship it").waitFor();
-  expect(await tasks()).toBe(1);
+  expect(await tasks()).toBe(2);
 });
 
 test("a form offers what a task can belong to by its title", async () => {
@@ -491,7 +506,7 @@ test("what is due is clear at a glance, in lists, on the board, and on the page 
 
   // In the order of due dates, a time of the last change would look like one more of them.
   await sidebar("Tasks").click();
-  const list = page.getByRole("listbox", { name: "Resources" });
+  const list = page.getByRole("listbox", { name: "Items" });
   const row = (title: string) => list.getByRole("option", { name: title }).textContent();
   await list.getByRole("option", { name: "Roof" }).waitFor();
   const first = await list.getByRole("option").allTextContents();
@@ -709,7 +724,7 @@ test("pages that load while the background process stops come back without an er
   // Nobody waits for this answer. The page is loaded anew as soon as the process is back.
   await sidebar("Settings").click();
   await page.getByRole("tab", { name: "This device" }).click();
-  await page.getByText("Context directory").waitFor();
+  await page.getByText("Sowuu folder").waitFor();
   await app.evaluate(() => (globalThis as unknown as { answerAgain(): void }).answerAgain());
   await demo.cli("MacBook", "daemon", "stop");
   // The app starts the process again, which takes a while on a busy computer.
@@ -924,8 +939,25 @@ test("an extension and a source are set up in the settings, here and on the othe
   await dialog.getByText("Only on this device").waitFor();
   await save();
 
-  // Before Weather has any content, Forecast stays out of the sidebar and opens from its extension row.
+  // Before Weather has any content, Forecast stays out of the sidebar and Settings.
   expect(await sidebar("Forecast").count()).toBe(0);
+  expect(await row("Weather").getByRole("button", { name: "Open Forecast" }).count()).toBe(0);
+
+  const more = async (target: ReturnType<typeof row>, label: string) => {
+    await target.getByRole("button", { name: "More actions" }).click();
+    await page.getByRole("menuitem", { name: label, exact: true }).click();
+  };
+
+  // Parameters are asked for although none is required, and can be changed later.
+  await tab("Automatic");
+  await row("Reports").getByRole("button", { name: "Add" }).click();
+  expect(await dialog.getByLabel("City").inputValue()).toBe("oslo");
+  await dialog.getByRole("button", { name: "Add" }).click();
+  await dialog.waitFor({ state: "detached" });
+  await report("devbox", "oslo", "Roof kelvin s3cret short=false");
+
+  // Once Weather has content, Forecast appears and reflects extension settings.
+  await tab("General");
   await row("Weather").getByRole("button", { name: "Open Forecast" }).click();
   await page.getByText("Roof in kelvin").waitFor();
   await sidebar("Settings").click();
@@ -941,22 +973,11 @@ test("an extension and a source are set up in the settings, here and on the othe
   await row("Weather").getByRole("button", { name: "Open Forecast" }).click();
   await page.getByText("Roof in celsius").waitFor();
 
-  const more = async (target: ReturnType<typeof row>, label: string) => {
-    await target.getByRole("button", { name: "More actions" }).click();
-    await page.getByRole("menuitem", { name: label, exact: true }).click();
-  };
-
-  // Parameters are asked for although none is required, and can be changed later.
   await sidebar("Settings").click();
   await tab("Automatic");
-  await row("Reports").getByRole("button", { name: "Add" }).click();
-  expect(await dialog.getByLabel("City").inputValue()).toBe("oslo");
-  await dialog.getByRole("button", { name: "Add" }).click();
-  await dialog.waitFor({ state: "detached" });
-  await report("devbox", "oslo", "Roof celsius s3cret short=false");
   await more(row("Reports · oslo"), "Remove");
   await dialog.getByLabel("Also delete what it brought in").check();
-  await dialog.getByText(/^\s*1 resource, /).waitFor();
+  await dialog.getByText(/^\s*1 item, /).waitFor();
   await dialog.getByRole("button", { name: "Cancel" }).click();
   await dialog.waitFor({ state: "detached" });
   await more(row("Reports · oslo"), "Settings…");
@@ -1083,7 +1104,7 @@ test("sessions of two devices, each from its own directory, say which device the
   await entry("Asked on the laptop").waitFor();
   await button("Actions for Conversations").click();
   await page.getByRole("menuitem", { name: "Delete collected content" }).click();
-  await dialog.getByText(/^\s*2 resources, /).waitFor();
+  await dialog.getByText(/^\s*2 items, /).waitFor();
   expect(await dialog.textContent()).not.toContain("still collected");
   await dialog.getByRole("button", { name: "Delete", exact: true }).click();
   await dialog.waitFor({ state: "detached" });
@@ -1114,7 +1135,7 @@ test("sessions of two devices, each from its own directory, say which device the
 
   await sidebar("Settings").click();
   await page.getByRole("tab", { name: "This device", exact: true }).click();
-  await page.getByText("Search index and records").waitFor();
+  await page.getByText("Search and records").waitFor();
   await page.getByText(/^http:/).waitFor();
 });
 

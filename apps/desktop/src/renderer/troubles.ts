@@ -150,8 +150,8 @@ export function troublesOf({
         message === PROBLEMS.newer
           ? t("Update Sowuu on this device to receive {n} more.", { n: count(n) })
           : n === 1
-            ? t("Refused changes to 1 resource")
-            : t("Refused changes to {n} resources", { n: count(n) }),
+            ? t("Refused changes to 1 item")
+            : t("Refused changes to {n} items", { n: count(n) }),
       detail: message === PROBLEMS.newer ? "" : translateError(message, t),
     })),
     ...folders.map(({ path, message }) => ({

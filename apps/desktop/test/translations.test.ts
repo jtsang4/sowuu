@@ -160,6 +160,15 @@ test("uses one word per concept across app and built-in extensions", () => {
   expect(zh["Turn off"]).toBe("停用");
   expect(zh["Mute {kind}"]).not.toContain("关闭");
   expect(Object.entries(zh).filter(([, v]) => /采集|导入|智能体|全部暂停/.test(v))).toEqual([]);
+  // First-ten-minutes screens use everyday wording instead of programmer jargon.
+  expect("Context directory" in zh).toBe(false);
+  expect("Mirror" in zh).toBe(false);
+  expect("Read RULES.md first." in zh).toBe(false);
+  expect(zh["Through a server of your own that only sees encrypted content."]).not.toContain(
+    "密文",
+  );
+  expect(zh["Sowuu folder"]).toBe("Sowuu 文件夹");
+  expect(zh["Read-only copy"]).toBe("只读副本");
   const extensions = join(import.meta.dirname, "../../../extensions");
   for (const name of fs.readdirSync(extensions)) {
     const texts = JSON.parse(fs.readFileSync(join(extensions, name, "zh.json"), "utf8")) as Record<

@@ -367,7 +367,7 @@ try {
     .getByRole("button", { name: zh ? "取消" : "Cancel" })
     .click();
   await page.getByRole("tab").nth(2).click();
-  await page.getByText(zh ? "搜索索引和记录" : "Search index and records").scrollIntoViewIfNeeded();
+  await page.getByText(zh ? "搜索与记录" : "Search and records").scrollIntoViewIfNeeded();
   await shot("18-storage");
   await sidebar.getByRole("button", { name: zh ? "设置" : "Settings" }).click();
   await page.getByRole("tab").nth(1).click();

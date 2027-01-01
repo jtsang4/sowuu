@@ -36,10 +36,10 @@
       {#if syncs}{t("The files will sync to your other devices.")}{/if}
     </p>
     <Labeled label={t("What should agents read first? (optional)")}>
-      <input class="field" placeholder={t("Read RULES.md first.")} bind:value={text} />
+      <input class="field" placeholder={t("Start with the house rules.")} bind:value={text} />
     </Labeled>
     <p class="text-small text-muted">
-      {t("Your answer goes into a new file there, index.md. The other files stay as they are.")}
+      {t("Saved as an introduction page in the folder. Your other files stay as they are.")}
     </p>
     <Problem text={create.error} />
     <div class="flex justify-end">

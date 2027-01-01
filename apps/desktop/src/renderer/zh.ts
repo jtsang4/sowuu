@@ -88,7 +88,7 @@ export default {
     "{devices} 上的旧版本会继续运行，请更新 Sowuu。",
   "All known devices have confirmed.": "所有已知设备均已确认暂停。",
   Search: "搜索",
-  Resources: "资源",
+  Items: "内容",
   "Nothing here": "没有内容",
   All: "全部",
   Other: "其他",
@@ -105,22 +105,22 @@ export default {
   "Actions for {name}": "“{name}”的操作",
   "Delete collected content…": "删除收集来的内容…",
   "Delete collected content in {name}?": "删除“{name}”中收集来的内容？",
-  "1 resource, {size}.": "共 1 项，{size}。",
-  "{n} resources, {size}.": "共 {n} 项，{size}。",
+  "1 item, {size}.": "共 1 项，{size}。",
+  "{n} items, {size}.": "共 {n} 项，{size}。",
   "This content disappears on all devices.": "这些内容会从所有设备上删除。",
   "This content disappears only on this device, because it sends no changes.":
     "这台设备不发送改动，所以这些内容只会从本机删除。",
   "What you wrote yourself stays.": "你自己写的内容不受影响。",
   "When the source is collected again, it brings back what it still has. What was deleted there in the meantime is lost, such as old conversations an agent deleted.":
     "以后重新收集时，来源里还有的内容会再次收集进来。来源自己已经删掉的则找不回来，例如 Agent 自动清理的旧对话。",
-  "1 resource no longer exists at its source, so nothing brings it back.":
+  "1 item no longer exists at its source, so nothing brings it back.":
     "其中 1 项在来源里已经没有了，删除后无法再收集。",
   "{n} of them no longer exist at their source, so nothing brings them back.":
     "其中 {n} 项在来源里已经没有了，删除后无法再收集。",
   "{title} is still collected by {devices}, so it returns at once. Pause or remove it first.":
     "{devices} 仍在收集 {title}，删掉的内容会马上再次收集进来。请先暂停或移除这个来源。",
-  "Deleted 1 resource": "已删除 1 项内容",
-  "Deleted {n} resources": "已删除 {n} 项内容",
+  "Deleted 1 item": "已删除 1 项内容",
+  "Deleted {n} items": "已删除 {n} 项内容",
   "Also delete what it brought in": "同时删除它收集的内容",
   "Nothing new arrives.": "不再获取新内容。",
   "Remove and delete": "移除并删除",
@@ -130,7 +130,7 @@ export default {
   "Its content is not on this device": "本机没有它的内容",
   Restore: "恢复",
   Restored: "已恢复",
-  "Restored {n} resources": "已恢复 {n} 项内容",
+  "Restored {n} items": "已恢复 {n} 项内容",
   "It returns when a device that still has it is there.":
     "等到仍有这项内容的设备或来源可用时，它就会回来。",
   "{n} return when a device that still has them is there.":
@@ -157,9 +157,9 @@ export default {
   "You wrote": "你写道",
   "You or a program": "你或程序",
   "Show all {n} files": "显示全部 {n} 个文件",
-  "1 more was deleted with others from its source or became part of another resource.":
+  "1 more was deleted with others from its source or became part of another item.":
     "另有 1 项是随来源一起删除的，或已并入其他内容。",
-  "{n} more were deleted with others from their source or became part of other resources.":
+  "{n} more were deleted with others from their source or became part of other items.":
     "另有 {n} 项是随来源一起删除的，或已并入其他内容。",
   "What the source still has returns when it is collected again.":
     "重新收集时，来源里还有的会再次收集进来。",
@@ -273,7 +273,7 @@ export default {
   "New and changed files appear here.": "新增和变动的文件会显示在这里。",
   "Connect your other devices": "连接你的其他设备",
   "Through a server of your own that only sees encrypted content.":
-    "通过你自己的服务器同步，服务器只能看到密文。",
+    "通过你自己的服务器同步，内容全程加密。",
 
   Notes: "笔记",
 
@@ -305,7 +305,6 @@ export default {
     "先在 {names} 上更新 Sowuu，才能为它单独设置。",
   "What names a device applies only there, and the rest to all of them. What is already there stays as it is.":
     "标有设备名的只对那台设备生效，其余对所有收集它的设备生效。已有的内容保持不变。",
-  "This source is already added with these values": "已添加过相同设置的来源",
   "They stay on this device and are never synced.": "凭据只保存在本机，不会同步。",
   "Saved. Enter a new one to replace it.": "已保存。输入新内容可替换。",
   "Works in the background on {device}": "后台工作在 {device} 上运行",
@@ -427,7 +426,7 @@ export default {
   "Show the rest ({n} characters)": "显示其余 {n} 个字符",
 
   // Welcome
-  "Agents change. Your context stays.": "Agent 会换，\n上下文一直在。",
+  "Agents change. Your files stay.": "Agent 会换，\n你的资料一直在。",
   "Everything you have elsewhere arrives here, and changes flow both ways.":
     "其他设备上的内容会同步到这里，两边的修改相互同步。",
 
@@ -481,9 +480,7 @@ export default {
   "Send test message": "发送测试消息",
   Confirm: "确认",
   Storage: "存储空间",
-  "Search index and records": "搜索索引和记录",
-  "Content arrives by itself and stays on this device. Extensions add more sources.":
-    "内容会自动更新并保存在本机。安装扩展可以增加更多来源。",
+  "Search and records": "搜索与记录",
   "Checking…": "正在检查…",
   "Checked {time}": "检查于{time}",
   "Last up to date: {time}": "上次完整更新：{time}",
@@ -491,8 +488,6 @@ export default {
   "Not checked yet": "尚未检查",
   "Check now": "立即检查",
   Remove: "移除",
-  "Nothing yet.": "暂无。",
-  Available: "可添加",
   Add: "添加",
   Install: "安装",
   "Write your own": "自己写一个",
@@ -559,8 +554,8 @@ export default {
   "Not saved: system is reserved for settings.": "未保存：system 是设置专用的名称。",
   "This folder is already saved, or is part of one that is.":
     "这个文件夹已经保存，或属于另一个已保存的文件夹。",
-  "Your answer goes into a new file there, index.md. The other files stay as they are.":
-    "你的回答会写进其中新建的 index.md，其他文件保持原样。",
+  "Saved as an introduction page in the folder. Your other files stay as they are.":
+    "会保存为文件夹里的说明页，其他文件保持原样。",
   "Bring in a folder that you already keep": "把已有的文件夹放进来",
   "Notes, scans or anything else. Its files stay as they are.":
     "笔记、扫描件或任何内容都可以，文件保持原样。",
@@ -574,7 +569,7 @@ export default {
     "Sowuu 会把 {folder} 和子文件夹中的文件一起保存。",
   "The files will sync to your other devices.": "这些文件会同步到你的其他设备。",
   "What should agents read first? (optional)": "Agent 应该先读什么？（可选）",
-  "Read RULES.md first.": "请先读 RULES.md。",
+  "Start with the house rules.": "先看入住须知。",
   "Two versions": "有两个版本",
   "Two versions · {files}": "有两个版本 · {files}",
   "{files} and {n} more": "{files} 等另外 {n} 个文件",
@@ -582,15 +577,15 @@ export default {
   "Recent events": "最近事件",
   Dismiss: "忽略",
   "Your recovery code": "你的恢复码",
-  "Keep both the server address and the code somewhere safe outside this device. The code is shown only once. If you lose all devices, you need both to recover your context.":
-    "请把服务器地址和恢复码一起保存在本机以外的安全位置。恢复码只显示一次。如果所有设备都丢失，恢复内容时两者缺一不可。",
+  "Keep both the server address and the code somewhere safe outside this device. The code is shown only once. If you lose all devices, you need both to recover your files.":
+    "请把服务器地址和恢复码一起保存在本机以外的安全位置。恢复码只显示一次。如果所有设备都丢失，找回内容时两者缺一不可。",
   "I have saved it": "我已保存",
   "Sowuu is not running": "Sowuu 未运行",
   "Sowuu's background process is not responding.": "Sowuu 的后台进程没有响应。",
-  "The context directory is missing": "找不到上下文目录",
-  "Many resources disappeared": "大量内容消失",
+  "The Sowuu folder is missing": "找不到 Sowuu 文件夹",
+  "Many items disappeared": "大量内容消失",
   "Many pages became empty": "大量页面被清空",
-  "Many resources disappeared or became empty": "大量内容消失或被清空",
+  "Many items disappeared or became empty": "大量内容消失或被清空",
   "Nothing is treated as deleted. Reconnect the disk, or restore the files here.":
     "没有内容被当作已删除。请重新连接磁盘，或在此恢复文件。",
   "{n} at once, for example {sample}. Was that on purpose?":
@@ -598,7 +593,7 @@ export default {
   "Put them back": "恢复文件",
   "Delete them everywhere": "在所有设备上删除",
   "Keep them empty": "保持为空",
-  "Delete {n} resources on all devices?": "在所有设备上删除 {n} 项内容？",
+  "Delete {n} items on all devices?": "在所有设备上删除 {n} 项内容？",
   "Keep {n} pages empty on all devices?": "在所有设备上保留这 {n} 项为空？",
   "Each device keeps its earlier versions, but the files disappear.":
     "各设备仍保留历史版本，但文件会消失。",
@@ -624,7 +619,7 @@ export default {
   "Add a device": "添加设备",
   "Seen {time}": "最近在线：{time}",
   "Recovery code": "恢复码",
-  "Opens your context when no device is left. Creating a new one disables the old one.":
+  "Opens your files when no device is left. Creating a new one disables the old one.":
     "所有设备都丢失时，用它找回内容。生成新码后旧码失效。",
   "Create a new code": "生成新的恢复码",
   "Within ten minutes, paste this into Sowuu on the other device. It works once.":
@@ -641,7 +636,7 @@ export default {
   "Printed by the server when it starts": "服务器启动时会打印出来",
   "Connecting…": "正在连接…",
   Connect: "连接",
-  "Context directory": "上下文目录",
+  "Sowuu folder": "Sowuu 文件夹",
   Show: "查看",
   "Your agents": "你的 Agent",
   "Choose one page about you. Your agents read it at the start of each conversation.":
@@ -724,7 +719,7 @@ export default {
   "Receive only": "仅接收",
   "Edits stay here. Only pause, resume and confirmations are sent.":
     "本机的修改不会发送出去。只发送暂停、恢复自动运行的指令和确认。",
-  Mirror: "镜像",
+  "Read-only copy": "只读副本",
   "Edits are undone and kept aside. Only pause, resume and confirmations are sent.":
     "本机的修改会被还原，并另存一份。只发送暂停、恢复自动运行的指令和确认。",
   "Keep on this device": "保留在本机的内容",
@@ -786,10 +781,10 @@ export default {
   "The context directory is not available. Nothing is treated as deleted.":
     "找不到内容目录。没有任何内容被当作已删除。",
   "Many resources disappeared at once. Confirm before the deletion is recorded.":
-    "一次消失了很多资源。请先确认，再记录为删除。",
+    "一次消失了很多内容。请先确认，再记录为删除。",
   "Update Sowuu on this device to receive {n} more.": "更新本机的 Sowuu 即可接收另外 {n} 项内容。",
-  "Refused changes to 1 resource": "已拒绝对 1 项内容的修改",
-  "Refused changes to {n} resources": "已拒绝对 {n} 项内容的修改",
+  "Refused changes to 1 item": "已拒绝对 1 项内容的修改",
+  "Refused changes to {n} items": "已拒绝对 {n} 项内容的修改",
   "Refused a change from the server.": "已拒绝服务器发来的一处修改。",
   "This folder already has files in it. Choose a new one here. You can bring this folder in afterwards.":
     "这个文件夹里已经有文件。请在这里选一个新的，之后可以再把这个文件夹放进来。",

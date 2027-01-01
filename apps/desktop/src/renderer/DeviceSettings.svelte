@@ -39,7 +39,7 @@
     ],
     [
       "mirror",
-      t("Mirror"),
+      t("Read-only copy"),
       t("Edits are undone and kept aside. Only pause, resume and confirmations are sent."),
     ],
   ] as const;
@@ -67,7 +67,7 @@
           }}
         />
       </Row>
-      <Row title={t("Context directory")}>
+      <Row title={t("Sowuu folder")}>
         {#snippet detail()}<span class="font-mono select-text">{root}</span>{/snippet}
         <Button onclick={() => void window.sowuu.openPath(root)}>{t("Show")}</Button>
       </Row>
@@ -156,9 +156,9 @@
   {#await storage then { files, history, database, servers }}
     <Section title={t("Storage")}>
       <Rows>
-        {@render size(t("Context directory"), files)}
+        {@render size(t("Sowuu folder"), files)}
         {@render size(t("Versions"), history)}
-        {@render size(t("Search index and records"), database)}
+        {@render size(t("Search and records"), database)}
         {#each servers as { server, usage } (server)}
           {#if usage}
             {@render size(server, usage.used + usage.leaving)}

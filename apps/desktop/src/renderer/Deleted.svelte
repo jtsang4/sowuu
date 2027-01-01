@@ -19,7 +19,7 @@
     const { restored, waiting, lost } = await call("undelete", { uris, actor: "desktop" });
     const said = [
       restored === 1 && t("Restored"),
-      restored > 1 && t("Restored {n} resources", { n: count(restored) }),
+      restored > 1 && t("Restored {n} items", { n: count(restored) }),
       waiting === 1 && t("It returns when a device that still has it is there."),
       waiting > 1 &&
         t("{n} return when a device that still has them is there.", { n: count(waiting) }),
@@ -121,11 +121,9 @@
         {#if waiting > 0}
           <p class="mt-3.5 max-w-lg text-small text-muted">
             {waiting === 1
-              ? t(
-                  "1 more was deleted with others from its source or became part of another resource.",
-                )
+              ? t("1 more was deleted with others from its source or became part of another item.")
               : t(
-                  "{n} more were deleted with others from their source or became part of other resources.",
+                  "{n} more were deleted with others from their source or became part of other items.",
                   { n: count(waiting) },
                 )}
             {t("What the source still has returns when it is collected again.")}

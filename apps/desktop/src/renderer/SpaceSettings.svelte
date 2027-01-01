@@ -93,7 +93,7 @@
 </Section>
 <Section
   title={t("Recovery code")}
-  hint={t("Opens your context when no device is left. Creating a new one disables the old one.")}
+  hint={t("Opens your files when no device is left. Creating a new one disables the old one.")}
 >
   {#snippet action()}
     <ConfirmButton

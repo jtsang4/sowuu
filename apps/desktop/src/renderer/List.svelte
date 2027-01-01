@@ -284,7 +284,7 @@
       tabindex="0"
       role="listbox"
       aria-activedescendant={view.uri}
-      aria-label={t("Resources")}
+      aria-label={t("Items")}
       aria-multiselectable="true"
       onkeydown={onlistkeydown}
     >

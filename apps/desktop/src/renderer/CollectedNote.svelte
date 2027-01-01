@@ -9,8 +9,8 @@
 
 <p class="text-muted">
   {found.count === 1
-    ? t("1 resource, {size}.", { size: fileSize(found.bytes) })
-    : t("{n} resources, {size}.", { n: count(found.count), size: fileSize(found.bytes) })}
+    ? t("1 item, {size}.", { size: fileSize(found.bytes) })
+    : t("{n} items, {size}.", { n: count(found.count), size: fileSize(found.bytes) })}
   {found.onlyHere
     ? t("This content disappears only on this device, because it sends no changes.")
     : t("This content disappears on all devices.")}
@@ -24,7 +24,7 @@
 {#if found.gone > 0}
   <p class="mt-3 text-warn">
     {found.gone === 1
-      ? t("1 resource no longer exists at its source, so nothing brings it back.")
+      ? t("1 item no longer exists at its source, so nothing brings it back.")
       : t("{n} of them no longer exist at their source, so nothing brings them back.", {
           n: count(found.gone),
         })}

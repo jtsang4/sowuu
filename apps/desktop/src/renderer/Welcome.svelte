@@ -48,7 +48,7 @@
     <h1
       class="wide enter relative text-display font-semibold text-balance whitespace-pre-line [animation-delay:250ms]"
     >
-      {t("Agents change. Your context stays.")}
+      {t("Agents change. Your files stay.")}
     </h1>
   </div>
   <div class="drag relative flex flex-1 items-center justify-center overflow-y-auto bg-paper p-10">
@@ -98,7 +98,7 @@
         {/if}
         <div class="flex items-end gap-2">
           <div class="flex-1">
-            <Labeled label={t("Context directory")}>
+            <Labeled label={t("Sowuu folder")}>
               <input required bind:value={root} class="field" />
             </Labeled>
           </div>

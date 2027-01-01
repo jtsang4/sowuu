@@ -16,7 +16,7 @@ const eventually = (check: () => void | Promise<void>) =>
 const button = (name: string | RegExp) => page.getByRole("button", { name, exact: true });
 const sidebar = (name: string) =>
   page.getByRole("navigation").getByRole("button", { name: new RegExp(`^${name}`) });
-const list = () => page.getByRole("listbox", { name: "Resources" });
+const list = () => page.getByRole("listbox", { name: "Items" });
 const rows = () => list().getByRole("option");
 const chosen = () => list().getByRole("option", { selected: true });
 const says = (text: string) => page.getByRole("status").getByText(text, { exact: true }).waitFor();

@@ -21,12 +21,12 @@
 >
   <h2 class="font-semibold text-warn">
     {missing
-      ? t("The context directory is missing")
+      ? t("The Sowuu folder is missing")
       : allEmptied
         ? t("Many pages became empty")
         : someEmptied
-          ? t("Many resources disappeared or became empty")
-          : t("Many resources disappeared")}
+          ? t("Many items disappeared or became empty")
+          : t("Many items disappeared")}
   </h2>
   <p class="mt-0.5 text-muted">
     {missing
@@ -47,7 +47,7 @@
         question={
           allEmptied
             ? t("Keep {n} pages empty on all devices?", { n: paused.count })
-            : t("Delete {n} resources on all devices?", { n: paused.count })
+            : t("Delete {n} items on all devices?", { n: paused.count })
         }
         consequence={
           allEmptied

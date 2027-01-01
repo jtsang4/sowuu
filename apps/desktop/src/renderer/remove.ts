@@ -14,7 +14,7 @@ export async function remove(uri: string, onundo?: () => void): Promise<void> {
 }
 
 export const deletedCount = (n: number) =>
-  n === 1 ? t("Deleted 1 resource") : t("Deleted {n} resources", { n: count(n) });
+  n === 1 ? t("Deleted 1 item") : t("Deleted {n} items", { n: count(n) });
 
 /** The same for many. */
 export async function removeAll(uris: string[]): Promise<void> {
