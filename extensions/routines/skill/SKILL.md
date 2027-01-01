@@ -48,7 +48,8 @@ sowuu run <directory of this skill>/scripts/add.ts --when card --text "Check rel
   hourly, without a report or a counted start. Work resumes automatically when the check succeeds.
 - `sowuu sub ls` shows which device runs it and whether it is paused. `sowuu sub set <id> --pause` stops it,
   `--resume` lets it continue. After a change to its words, time or limit, such as `sowuu sub set <id> at=18:00`, it goes
-  on with everything new since it looked last. With another `when`, it starts from then on.
+  on with everything new since it looked last. Each chosen day gets one look: if today’s has already happened, a later
+  time takes effect on the next chosen day. With another `when`, it starts from then on.
   Choose only one device, for example `sowuu sub set <id> --on here`. That one goes on after the last report, so the person
   can hear of something twice. It does not work on Windows yet. A run stops after 20 minutes. After a failure it
   tries once more, and only a second failure is reported. With `--when`, `--limit` sets the starts

@@ -1293,6 +1293,84 @@ test("raising the device daily limit ends the wait on the same day", async () =>
   expect(work).toHaveBeenCalledTimes(2);
 });
 
+test("moving a routine later on the same day counts today if today's look has not happened, and waits if it has", async () => {
+  const { device, work, subscription } = example();
+  // 1. Before today's look: changing 19:00 to 20:00 runs today at 20:00.
+  const a = device()(evening);
+  await a.poll();
+  const movedBefore = device()({ at: "20:00" }, a.cursor());
+  vi.setSystemTime(new Date(2027, 0, 1, 19, 30));
+  await movedBefore.poll();
+  expect(work).not.toHaveBeenCalled();
+  vi.setSystemTime(new Date(2027, 0, 1, 20, 0));
+  await movedBefore.poll();
+  await movedBefore.finish();
+  expect(work).toHaveBeenCalledTimes(1);
+
+  // 2. After a single failure (during retry) or double failure on the first day: moving later counts today at the new time.
+  vi.setSystemTime(start);
+  work.mockRejectedValueOnce(new Error("Provider offline"));
+  const b = device()(evening);
+  await b.poll();
+  vi.setSystemTime(new Date(2027, 0, 1, 19, 0));
+  await b.poll();
+  await b.finish();
+  expect(work).toHaveBeenCalledTimes(2);
+  const movedRetry = device()({ at: "20:00" }, b.cursor());
+  // Does not fire early on the old 1-minute retry.
+  vi.setSystemTime(new Date(2027, 0, 1, 19, 2));
+  await movedRetry.poll();
+  expect(work).toHaveBeenCalledTimes(2);
+  vi.setSystemTime(new Date(2027, 0, 1, 20, 0));
+  await movedRetry.poll();
+  await movedRetry.finish();
+  expect(work).toHaveBeenCalledTimes(3);
+
+  // 3. After a late catch-up failure on day 1, moving `at` to 19:30 at 20:35 still counts today (not skipped by failed checked).
+  vi.setSystemTime(start);
+  work
+    .mockRejectedValueOnce(new Error("Provider offline"))
+    .mockRejectedValueOnce(new Error("Still offline"));
+  const c = device()(evening);
+  await c.poll();
+  vi.setSystemTime(new Date(2027, 0, 1, 20, 30));
+  await c.poll();
+  await c.finish();
+  later(MINUTE);
+  await c.poll();
+  await expect(c.finish()).rejects.toThrow(REASONS.failedUntilTime);
+  expect(work).toHaveBeenCalledTimes(5);
+  // Another device taking over ignores that failure report and still counts today.
+  subscription.mockResolvedValue({ id: "daily", device: "birch", moves: false });
+  const takeover = device("birch")({ at: "21:00" });
+  vi.setSystemTime(new Date(2027, 0, 1, 20, 35));
+  await takeover.poll();
+  vi.setSystemTime(new Date(2027, 0, 1, 21, 0));
+  await takeover.poll();
+  await takeover.finish();
+  expect(work).toHaveBeenCalledTimes(6);
+
+  subscription.mockResolvedValue({ id: "daily", device: "pine", moves: false });
+  const movedFailed = device()({ at: "19:30" }, c.cursor());
+  vi.setSystemTime(new Date(2027, 0, 1, 20, 35));
+  await movedFailed.poll();
+  await movedFailed.finish();
+  expect(work).toHaveBeenCalledTimes(7);
+
+  // 4. After today's look has already happened, moving later waits until tomorrow, and the description says so.
+  const movedAfter = device()({ at: "22:00" }, movedFailed.cursor());
+  vi.setSystemTime(new Date(2027, 0, 1, 22, 5));
+  await movedAfter.poll();
+  expect(work).toHaveBeenCalledTimes(7);
+  vi.setSystemTime(new Date(2027, 0, 2, 22, 0));
+  await movedAfter.poll();
+  await movedAfter.finish();
+  expect(work).toHaveBeenCalledTimes(8);
+  expect(routine({} as Context).params?.at?.description).toMatch(
+    /already happened.*next chosen day/i,
+  );
+});
+
 test("taking over on the same day or taking back a routine with a stale cursor does not double-run", async () => {
   const { device, work, subscription } = example();
   const pine = device("pine");

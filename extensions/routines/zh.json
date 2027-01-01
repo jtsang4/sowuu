@@ -6,7 +6,7 @@
   "Reports": "报告",
   "Wish": "你的要求",
   "Local time": "当地时间",
-  "For example, 19:00. Your agent starts at this time, also when nothing has changed, because dates come closer.": "例如 19:00。到点就会启动 Agent，没有新变化也会，因为日子会越来越近。",
+  "For example, 19:00. Your agent starts once on each chosen day, also without changes. If today’s look has already happened, a later time starts on the next chosen day.": "例如 19:00。每个选定的日子到点启动一次 Agent，没有新变化也会。如果今天已经查过，改晚后的时间从下一个选定的日子起生效。",
   "Days of the week": "每周哪几天",
   "For example, Mon, Wed, Fri": "例如 Mon, Wed, Fri（周一、三、五）",
   "After changes under": "以下目录发生变化时",

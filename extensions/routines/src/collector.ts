@@ -183,7 +183,7 @@ function after(
   const next: State = {
     mark: error ? state.mark : attempt.mark,
     ...(error && state.from && { from: state.from }),
-    checked: started,
+    checked: error ? state.checked : started,
     ...(looked && { looked }),
     chosen,
     day: stateDay,
@@ -298,7 +298,7 @@ async function lookedElsewhere(
 ) {
   const prefix = `sowuu://personal/report/${id}/`;
   const [last] = (await ctx.resources.list("personal/report"))
-    .filter(({ uri }) => uri.startsWith(prefix))
+    .filter(({ uri, meta }) => uri.startsWith(prefix) && !ofRun(meta).failure)
     .map(({ meta }) => ({ device: meta.device, time: Date.parse(meta.date as string) }))
     .filter(({ time }) => Number.isFinite(time))
     .sort((a, b) => b.time - a.time);
@@ -358,7 +358,7 @@ export function routine(ctx: Context, use = services): SourceDefinition {
         label: "Local time",
         keepsCursor: true,
         description:
-          "For example, 19:00. Your agent starts at this time, also when nothing has changed, because dates come closer.",
+          "For example, 19:00. Your agent starts once on each chosen day, also without changes. If today’s look has already happened, a later time starts on the next chosen day.",
       },
       days: {
         type: "list",
@@ -428,6 +428,7 @@ export function routine(ctx: Context, use = services): SourceDefinition {
         state.failures = 0;
         delete state.error;
         delete state.unavailable;
+        delete state.retry;
       }
       // Each routine keeps the number in its cursor, and the highest is right after a restart.
       if (device.day !== today) device = { day: today, starts: 0 };
