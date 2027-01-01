@@ -300,6 +300,20 @@ test("loose files have one explanation per folder and an index brings the tree i
   expect(read(store, `${NOTE}/index.md`)).toBe("Read 1 Gate.md first.\n");
 });
 
+test("a folder with only subfolders can have one first page above all of them", async () => {
+  const store = openStore(tempDir());
+  write(store, `${NOTE}/First roll/01.jpg`, "one");
+  write(store, `${NOTE}/more/02.jpg`, "two");
+  await store.scan();
+  expect(store.problems()).toMatchObject([
+    { path: NOTE, message: expect.stringContaining("index.md") },
+  ]);
+  store.createIndex(NOTE, "");
+  await store.scan();
+  expect(store.problems()).toEqual([]);
+  expect(store.head(NOTE)?.files).toHaveLength(3);
+});
+
 test("creating an index checks the current folder, including other resources and links", async () => {
   const store = openStore(tempDir(), "oak", { isReserved: (p) => p === "personal/books/auto" });
   write(store, `${NOTE}/chapter/index.md`, "chapter");

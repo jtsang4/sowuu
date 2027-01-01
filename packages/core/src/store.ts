@@ -1412,17 +1412,17 @@ export class Store {
   problems(): Problem[] {
     const all = Object.values(this.#problems).flatMap((places) => [...places.values()].flat());
     const byPath = new Map(all.map((p) => [p.path, p]));
-    // One index in the enclosing folder would also cover the files below it.
-    const covered = ({ path, message }: Problem) => {
-      if (message !== PROBLEMS.noIndex && message !== PROBLEMS.loose) return false;
-      for (let i = path.indexOf("/"); i >= 0; i = path.indexOf("/", i + 1)) {
-        if (byPath.get(path.slice(0, i))?.message === PROBLEMS.noIndex) return true;
+    // The first page can cover a whole tree even when every file is in a subdirectory.
+    for (const { path, message } of all) {
+      if (message !== PROBLEMS.noIndex && message !== PROBLEMS.loose) continue;
+      const folder = path.split("/", 3).join("/");
+      if (folder === path || !isResourcePath(folder)) continue;
+      if (!byPath.has(folder) && !this.row(folder) && !this.#whyNotHere(folder, undefined, true)) {
+        byPath.set(folder, { path: folder, message: PROBLEMS.noIndex });
       }
-      return false;
-    };
-    return [...byPath.values()]
-      .filter((p) => !covered(p))
-      .sort((a, b) => (a.path < b.path ? -1 : 1));
+      if (byPath.get(folder)?.message === PROBLEMS.noIndex) byPath.delete(path);
+    }
+    return [...byPath.values()].sort((a, b) => (a.path < b.path ? -1 : 1));
   }
 
   /** Works on one resource. A failure is reported and tried again, and does not stop the others. */
