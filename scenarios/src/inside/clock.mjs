@@ -4,6 +4,7 @@ import { readFileSync, rmSync, writeFileSync } from "node:fs";
 import { syncBuiltinESMExports } from "node:module";
 import os from "node:os";
 import { join } from "node:path";
+import { DatabaseSync } from "node:sqlite";
 
 const offset = Number(readFileSync(new URL("offset", import.meta.url), "utf8"));
 const Real = Date;
@@ -17,6 +18,26 @@ const Shifted = new Proxy(Real, {
 // So that `new Date().constructor` is no way around it.
 Real.prototype.constructor = Shifted;
 globalThis.Date = Shifted;
+
+// A trigger that dates changes runs on SQLite's clock, independently of JavaScript.
+// Register per connection, so reopening a saved database uses the new offset.
+const dated = new WeakSet();
+for (const name of ["exec", "prepare"]) {
+  const original = DatabaseSync.prototype[name];
+  DatabaseSync.prototype[name] = function (...args) {
+    if (!dated.has(this)) {
+      dated.add(this);
+      const seconds = this.prepare("SELECT unixepoch(?, '+0 seconds') AS value");
+      this.function("unixepoch", () => Math.floor(now() / 1000));
+      this.function("unixepoch", (value) => {
+        if (/^subsec(ond)?$/i.test(value)) return now() / 1000;
+        if (value === "now") return Math.floor(now() / 1000);
+        return seconds.get(value).value;
+      });
+    }
+    return original.apply(this, args);
+  };
+}
 
 // Sowuu names a device after the computer, and that is not the one of whoever runs the story.
 os.hostname = () => "Home-Mac";
@@ -43,9 +64,9 @@ if (process.send && process.argv[1] === join(import.meta.dirname, "../opt/sowuu/
     process.on("message", observe);
   }
   process.on("newListener", ready);
-  const send = process.send;
+  const send = process.send.bind(process);
   process.send = function (message, ...args) {
     if (message.type === "result" || message.type === "error") finish(message.id);
-    return send.call(this, message, ...args);
+    return send(message, ...args);
   };
 }

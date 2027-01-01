@@ -216,6 +216,7 @@ test
           if (!ref) throw new Error(`Missing ${label} in the window\n${text}`);
           await window.press(ref);
         };
+        expect((await window.look()).text).toContain("Where things are");
         // The library contains the note even when it predates the last visit to Overview.
         await press(/^button "Notes 1"/);
         await press(/^option "Where things are\b/);

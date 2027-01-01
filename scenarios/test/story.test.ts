@@ -275,6 +275,22 @@ test.skipIf(process.platform !== "darwin")("programs have the time of the story"
   expect(say(process.execPath, "-e", script)).toBe(`${day}T19:30 Wed Mar 03 2027 0 true true`);
   expect(say("date", "+%Y-%m-%d %H:%M")).toBe(`${day} 19:30`);
   expect(say("date", "-r", "0", "+%Y")).toBe("1970");
+  const database = join(dir, "times.db");
+  const record = `
+    import {DatabaseSync} from "node:sqlite";
+    const db = new DatabaseSync(process.argv[1]);
+    db.exec("CREATE TABLE IF NOT EXISTS items (name); CREATE TABLE IF NOT EXISTS times (time);" +
+      "CREATE TRIGGER IF NOT EXISTS added AFTER INSERT ON items BEGIN INSERT INTO times VALUES(unixepoch('subsec')); END;");
+    db.exec("INSERT INTO items VALUES('a')");
+    console.log(db.prepare("SELECT time FROM times ORDER BY rowid").all().map(r=>new Date(r.time*1000).toISOString().slice(0,16)).join(","));
+    console.log(db.prepare("SELECT unixepoch('1970-01-02') AS n").get().n);
+    db.close();`;
+  expect(say(process.execPath, "-e", record, database)).toBe(`${day}T19:30\n86400`);
+  clock.set(timeOf(3, "07:00"));
+  expect(say(process.execPath, "-e", record, database)).toBe(
+    `${day}T19:30,${dateOf(3)}T07:00\n86400`,
+  );
+  clock.set(timeOf(2, "19:30"));
   expect(clock.told()).toContain(`Wednesday, ${day}, 19:30`);
   const python =
     "import datetime as d, time; n = d.datetime.now(); print(d.date.today(), n.strftime('%H:%M'), " +
