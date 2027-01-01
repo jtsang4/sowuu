@@ -6,8 +6,17 @@ import { DatabaseSync } from "node:sqlite";
 import type { Input } from "./input.ts";
 import type { Result } from "./convert.ts";
 
+export interface DetailEntry {
+  /** Hash of the Pass 1 summary row when this detail was read. */
+  sig: string;
+  text?: string;
+  error?: string;
+}
+
 export interface Sample extends Result {
   text: string;
+  details?: Record<string, string>;
+  detailErrors?: Record<string, string>;
 }
 export interface Source {
   input: Input;
@@ -16,7 +25,14 @@ export interface Source {
   context: string;
   empty: boolean;
   sample?: string;
-  preview?: { code: string; token: string; result: Result };
+  detailCache?: Record<string, DetailEntry>;
+  preview?: {
+    code: string;
+    token: string;
+    result: Result;
+    details?: Record<string, string>;
+    detailErrors?: Record<string, string>;
+  };
   live?: {
     device: string;
     prefix: string;
@@ -24,7 +40,8 @@ export interface Source {
     forms: string[];
     code: string;
     good: Sample;
-    failed?: { text: string; reason: string };
+    detailCache?: Record<string, DetailEntry>;
+    failed?: { text: string; details?: Record<string, string>; reason: string };
     /** Why the last read brought no input at all. */
     unread?: string;
     pending?: { receipt: string; sample: Sample };

@@ -1,7 +1,8 @@
 import { randomUUID } from "node:crypto";
 import { defineCollector, SourceError, Unavailable } from "@sowuu/sdk";
 import type { CollectorContext, SourceContent, SourceDefinition } from "@sowuu/sdk";
-import { convert, hash } from "./convert.ts";
+import { hash } from "./convert.ts";
+import { DetailConversionError, formatEntryBody, resolveSource } from "./details.ts";
 import { placeOf, readInput } from "./input.ts";
 import type { Input } from "./input.ts";
 import { open } from "./state.ts";
@@ -17,6 +18,9 @@ const changed = {
 const missing = "This source has not been approved on this device. Ask an agent to set it up here.";
 const unreachable =
   "The source could not be read. Check that it is still available on this device.";
+
+const sameMap = (a?: Record<string, string>, b?: Record<string, string>) =>
+  JSON.stringify(a ?? {}) === JSON.stringify(b ?? {});
 
 function source(ctx: CollectorContext, kind: Input["kind"]): SourceDefinition {
   const batches = new Map<string, Map<string, SourceContent>>();
@@ -69,29 +73,65 @@ function source(ctx: CollectorContext, kind: Input["kind"]): SourceDefinition {
         }
         signal.throwIfAborted();
         let sample: Sample;
+        let nextCache = live.detailCache;
         try {
-          const result = await convert(live.code, text, live.good, saved.empty, live.forms);
-          sample = { text, ...result };
+          const resolved = await resolveSource({
+            code: live.code,
+            text,
+            input: saved.input,
+            context: saved.context,
+            allowEmpty: saved.empty,
+            previous: live.good,
+            known: live.forms,
+            cache: live.detailCache,
+            isPreview: false,
+            signal,
+          });
+          nextCache = Object.keys(resolved.cache).length > 0 ? resolved.cache : undefined;
+          sample = {
+            text,
+            ...resolved.result,
+            ...(Object.keys(resolved.details).length > 0 && { details: resolved.details }),
+            ...(Object.keys(resolved.detailErrors).length > 0 && {
+              detailErrors: resolved.detailErrors,
+            }),
+          };
         } catch (error) {
+          signal.throwIfAborted();
           if (!live.failed || live.unread) {
             delete live.unread;
-            live.failed ??= { text, reason: (error as Error).message.slice(0, 300) };
+            const failedDetails =
+              error instanceof DetailConversionError ? error.details : undefined;
+            live.failed ??= {
+              text,
+              ...(failedDetails && { details: failedDetails }),
+              reason: (error as Error).message.slice(0, 300),
+            };
             db.save(saved);
           }
           throw new SourceError(changed[kind], hint);
         }
         signal.throwIfAborted();
-        if (text !== live.good.text || live.failed || live.unread) {
+        const detailsChanged =
+          !sameMap(sample.details, live.good.details) ||
+          !sameMap(sample.detailErrors, live.good.detailErrors);
+        if (text !== live.good.text || detailsChanged || live.failed || live.unread) {
           delete live.unread;
+          live.detailCache = nextCache;
           live.pending = { receipt: randomUUID(), sample };
+          db.save(saved);
+        } else if (nextCache !== live.detailCache) {
+          live.detailCache = nextCache;
           db.save(saved);
         }
       }
 
+      const active = live.pending?.sample ?? live.good;
       const found = new Map<string, SourceContent>();
       const idOf = (key: string) => live.prefix + "/" + ctx.safeId(key);
-      const items = (live.pending?.sample ?? live.good).rows.map((row) => {
+      const items = active.rows.map((row) => {
         const id = idOf(row.id);
+        const detailError = active.detailErrors?.[row.id];
         const entry = {
           title: row.title,
           meta: {
@@ -99,8 +139,9 @@ function source(ctx: CollectorContext, kind: Input["kind"]): SourceDefinition {
             from: placeOf(saved.input),
             reference: row.id,
             ...(row.date && { date: row.date }),
+            ...(detailError && { incomplete: true }),
           },
-          body: `External material · ${name} · Reference ${row.id}\n\n${row.body}`,
+          body: formatEntryBody(name, row, detailError),
         };
         found.set(id, entry);
         return { id, version: hash(JSON.stringify(entry)) };

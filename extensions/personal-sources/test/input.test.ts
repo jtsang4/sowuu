@@ -4,7 +4,7 @@ import { chmodSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync }
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, onTestFinished, test } from "vite-plus/test";
-import { readInput, select } from "../src/input.ts";
+import { readDetail, readInput, select } from "../src/input.ts";
 import { open } from "../src/state.ts";
 
 const secrets = { get: async () => "fake-key" };
@@ -123,3 +123,46 @@ test.skipIf(process.platform === "win32")(
     await expect(read()).rejects.toThrow(/outside the context directory/);
   },
 );
+
+test("--detail validates safe ids strictly and multi-command requires one program", async () => {
+  const dir = temporary();
+  const detail = select({
+    command: JSON.stringify([process.execPath, "-e", "console.log('list')"]),
+    detail: JSON.stringify([
+      process.execPath,
+      "-e",
+      "process.stdout.write(process.argv[1])",
+      "{id}",
+    ]),
+  });
+  expect(detail.kind).toBe("program");
+  if (detail.kind === "program") {
+    expect(await readDetail(detail.detail!, "m_12-a", dir)).toBe("m_12-a");
+    for (const bad of ["-rf", "--help", "../etc", "a b", "m1;echo", "a/b", ""]) {
+      await expect(readDetail(detail.detail!, bad, dir)).rejects.toThrow(/Unsafe id/);
+    }
+  }
+  expect(() =>
+    select({
+      command: JSON.stringify([process.execPath, "-e", "1"]),
+      detail: JSON.stringify([process.execPath, "-e", "1"]),
+    }),
+  ).toThrow(/\{id\}/);
+  expect(() =>
+    select({
+      command: JSON.stringify([
+        [process.execPath, "-e", "console.log('a')"],
+        ["/bin/sh", "-c", "echo b"],
+      ]),
+    }),
+  ).toThrow(/same program/);
+
+  const multi = select({
+    command: JSON.stringify([
+      [process.execPath, "-e", "process.stdout.write('first')"],
+      [process.execPath, "-e", "process.stdout.write('second')"],
+    ]),
+  });
+  const combined = await readInput(multi, "multi", secrets, dir);
+  expect(JSON.parse(combined)).toEqual(["first", "second"]);
+});

@@ -18,9 +18,14 @@ export default defineScript({
     const source = db.source;
     if (!source?.preview || source.preview.token !== preview || source.sample === undefined)
       throw new Error("Try the source first and use its latest preview.");
-    const { input, empty, context } = source;
-    const { result, code } = source.preview;
-    const good = { ...result, text: source.sample };
+    const { input, empty, context, detailCache } = source;
+    const { result, code, details, detailErrors } = source.preview;
+    const good = {
+      ...result,
+      text: source.sample,
+      ...(details && { details }),
+      ...(detailErrors && { detailErrors }),
+    };
     db.save({
       input,
       name,
@@ -33,6 +38,7 @@ export default defineScript({
         code,
         good,
         forms: good.forms,
+        ...(detailCache && { detailCache }),
         pending: { receipt: randomUUID(), sample: good },
       },
     });

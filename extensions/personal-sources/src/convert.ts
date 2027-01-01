@@ -16,12 +16,21 @@ export interface Row {
   body: string;
   date?: string;
 }
+export interface DetailTarget {
+  rowId: string;
+  targetId: string;
+  sig: string;
+}
 export interface Result {
   rows: Row[];
   /** The forms that occur in the input, such as the fields of a row. One that is not known yet is held back. */
   forms: string[];
   /** Forms that every entry seems to have. An entry without one of them has lost something. */
   common?: string[];
+}
+export interface ConvertOptions {
+  details?: Record<string, string>;
+  multi?: boolean;
 }
 
 interface Input {
@@ -33,6 +42,7 @@ interface Input {
   count?: number;
   csv?: { header: string[]; records: string[][] };
   html?: Element[];
+  outputs?: string[];
 }
 interface Element {
   tag: string;
@@ -151,8 +161,33 @@ function prepare(text: string, asTable: boolean): Input {
   }
 }
 
+function prepareMulti(text: string, asTable: boolean): Input {
+  const parts = JSON.parse(text) as unknown;
+  if (!Array.isArray(parts) || !parts.every((p) => typeof p === "string")) {
+    throw new Error("Expected array of program outputs");
+  }
+  const forms: string[] = [];
+  for (const [i, part] of parts.entries()) {
+    const parsed = prepare(part, asTable);
+    for (const form of parsed.forms) forms.push(`${i}:${form}`);
+  }
+  return {
+    forms: [...new Set(forms)],
+    outputs: parts,
+    unproven: hash(text),
+  };
+}
+
 // These helpers run in the guest. No DOM, module loader or callback reaches the host.
 const helpers = `
+function detail(id) {
+  return Object.prototype.hasOwnProperty.call(sourceDetails, String(id))
+    ? sourceDetails[String(id)]
+    : undefined;
+}
+function outputs() {
+  return Array.isArray(data.outputs) ? data.outputs.slice() : [sourceText];
+}
 function csv() {
   if (!data.csv) throw Error("Expected CSV")
   const {header,records} = data.csv
@@ -182,7 +217,12 @@ function html(tag) {
 }
 `;
 
-async function run(code: string, text: string, input: Input): Promise<unknown> {
+async function run(
+  code: string,
+  text: string,
+  input: Input,
+  details: Record<string, string> = {},
+): Promise<unknown> {
   // One that ran out of memory or stack can be damaged. Another one takes two milliseconds.
   const module = await newQuickJSWASMModuleFromVariant(variant);
   const vm = module.newContext();
@@ -193,11 +233,12 @@ async function run(code: string, text: string, input: Input): Promise<unknown> {
     for (const [key, value] of [
       ["sourceText", text],
       ["sourceData", JSON.stringify(input)],
+      ["sourceDetailsJson", JSON.stringify(details)],
     ] as const) {
       vm.newString(value).consume((handle) => vm.setProp(vm.global, key, handle));
     }
     const result = vm.evalCode(
-      `"use strict"; const data = JSON.parse(sourceData);
+      `"use strict"; const data = JSON.parse(sourceData); const sourceDetails = JSON.parse(sourceDetailsJson);
 ${helpers}
 ${code}
 ;JSON.stringify(items(sourceText))`,
@@ -210,12 +251,12 @@ ${code}
       const said = JSON.stringify(String(error?.message ?? "no message").slice(0, 300));
       throw new Error(`The conversion stopped with ${said}`);
     }
-    const json = result.value.consume((v) => {
+    const jsonText = result.value.consume((v) => {
       if (vm.typeof(v) !== "string") throw new Error("items must return a list");
       return vm.getString(v);
     });
-    if (json.length > 2_000_000) throw new Error("Too much text in the result");
-    return JSON.parse(json) as unknown;
+    if (jsonText.length > 2_000_000) throw new Error("Too much text in the result");
+    return JSON.parse(jsonText) as unknown;
   } finally {
     try {
       vm.dispose();
@@ -232,15 +273,24 @@ const isDay = (day: string) => {
   return Number.isFinite(time) && new Date(time).toISOString().startsWith(day);
 };
 
-function validate(value: unknown, input: Input, allowEmpty: boolean): Row[] {
+interface RawRow extends Partial<Row> {
+  detail?: unknown;
+}
+
+function validate(
+  value: unknown,
+  input: Input,
+  allowEmpty: boolean,
+): { rows: Row[]; explicitDetails: Map<string, string | boolean> } {
   if (!Array.isArray(value)) throw new Error("items must return a list");
   if (!value.length && !allowEmpty) throw new Error("Unexpected empty list");
   if (value.length > MOST) throw new Error(`More than ${MOST} entries`);
   if (input.count !== undefined && value.length !== input.count)
     throw new Error(`Expected ${input.count} entries, received ${value.length}`);
   const keys = new Set<string>();
-  return value.map((item: unknown, i) => {
-    const { id, title: said, body, date } = (item ?? {}) as Partial<Row>;
+  const explicitDetails = new Map<string, string | boolean>();
+  const rows = value.map((item: unknown, i) => {
+    const { id, title: said, body, date, detail } = (item ?? {}) as RawRow;
     // It becomes one line in lists and in a terminal.
     const title = typeof said === "string" ? said.replace(/[\s\p{Cc}]+/gu, " ").trim() : "";
     if (
@@ -261,16 +311,56 @@ function validate(value: unknown, input: Input, allowEmpty: boolean): Row[] {
       throw new Error(`Entry ${i + 1} needs a string id, title and body, and an ISO date if given`);
     if (keys.has(id)) throw new Error("Duplicate id");
     keys.add(id);
+    if (detail !== undefined) {
+      if (typeof detail !== "boolean" && typeof detail !== "string")
+        throw new Error(`Entry ${i + 1} detail must be a boolean or string id`);
+      explicitDetails.set(id, detail);
+    }
     return { id, title, body, ...(date !== undefined && { date }) };
   });
+  return { rows, explicitDetails };
 }
 
-export async function trial(code: string, text: string, allowEmpty: boolean) {
-  const result = await convert(code, text, undefined, allowEmpty);
-  const again = await convert(code, text, undefined, allowEmpty);
+export async function trial(
+  code: string,
+  text: string,
+  allowEmpty: boolean,
+  options?: ConvertOptions,
+) {
+  const result = await convert(code, text, undefined, allowEmpty, undefined, options);
+  const again = await convert(code, text, undefined, allowEmpty, undefined, options);
   if (JSON.stringify(result) !== JSON.stringify(again))
     throw new Error("The same input gave different entries.");
   return result;
+}
+
+/** Pass 1 for `--detail`: identifies which entries need a second command and hashes their list summary. */
+export async function listTargets(
+  code: string,
+  text: string,
+  allowEmpty: boolean,
+  multi = false,
+): Promise<DetailTarget[]> {
+  const asTable = /\bcsv\s*\(/.test(code);
+  let input = multi ? prepareMulti(text, asTable) : prepare(text, asTable);
+  const answer = await run(code, text, input, {});
+  if (!multi && input.csv && !asTable && Array.isArray(answer) && answer.length !== input.count)
+    input = plain(text);
+  const { rows, explicitDetails } = validate(answer, input, allowEmpty);
+  const selective = explicitDetails.size > 0;
+  const targets: DetailTarget[] = [];
+  for (const row of rows) {
+    const sig = hash(JSON.stringify(row));
+    if (!selective) {
+      targets.push({ rowId: row.id, targetId: row.id, sig });
+      continue;
+    }
+    const chosen = explicitDetails.get(row.id);
+    if (chosen === true) targets.push({ rowId: row.id, targetId: row.id, sig });
+    else if (typeof chosen === "string" && chosen.trim())
+      targets.push({ rowId: row.id, targetId: chosen, sig });
+  }
+  return targets;
 }
 
 /** Whether an entry is now under another ID, while its own one means something else, as with row numbers. */
@@ -290,14 +380,16 @@ export async function convert(
   previous?: Result,
   allowEmpty = false,
   known: string[] = previous?.forms ?? [],
+  options: ConvertOptions = {},
 ): Promise<Result> {
+  const { details = {}, multi = false } = options;
   const asTable = /\bcsv\s*\(/.test(code);
-  let input = prepare(text, asTable);
-  const answer = await run(code, text, input);
+  let input = multi ? prepareMulti(text, asTable) : prepare(text, asTable);
+  const answer = await run(code, text, input, details);
   // Lines that only look like a table, such as an export with a heading above it.
-  if (input.csv && !asTable && Array.isArray(answer) && answer.length !== input.count)
+  if (!multi && input.csv && !asTable && Array.isArray(answer) && answer.length !== input.count)
     input = plain(text);
-  const rows = validate(answer, input, allowEmpty);
+  const { rows } = validate(answer, input, allowEmpty);
   const forms = [...input.forms, ...(!rows.length && input.unproven ? [input.unproven] : [])];
   const common = [...(input.times ?? [])].flatMap(([form, n]) =>
     rows.length && n >= rows.length ? [form] : [],

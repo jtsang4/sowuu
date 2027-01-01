@@ -1,5 +1,5 @@
 import { expect, test } from "vite-plus/test";
-import { convert, trial } from "../src/convert.ts";
+import { convert, listTargets, trial } from "../src/convert.ts";
 
 const make = (expression: string) =>
   `function items(text) { return [{ id: "A", title: "Title", body: ${expression} }] }`;
@@ -164,4 +164,40 @@ test("a title is one line without control characters, a day exists, and a list h
   await expect(convert(entry('title: "t", date: "2027-02-31"'), "x")).rejects.toThrow(/date/);
   const many = `function items() { return Array.from({ length: 6000 }, (_, i) => ({ id: "i" + i, title: "t", body: "b" })) }`;
   await expect(convert(many, "x")).rejects.toThrow(/5000/);
+});
+
+test("multi-command outputs() and selective detail(id) work inside the sandbox", async () => {
+  const code = `function items() {
+    const [contacts, msgs] = outputs();
+    const out = [];
+    for (const c of JSON.parse(contacts)) out.push({ id: "c-" + c.id, title: c.name, body: c.phone, detail: false });
+    for (const m of JSON.parse(msgs)) {
+      const full = detail(m.id) ? JSON.parse(detail(m.id)) : m;
+      out.push({ id: "m-" + m.id, title: m.from, body: full.text, detail: m.id });
+    }
+    return out;
+  }`;
+  const raw = JSON.stringify([
+    JSON.stringify([{ id: "c1", name: "Per", phone: "555" }]),
+    JSON.stringify([{ id: "m1", from: "Per", text: "short… (cut)" }]),
+  ]);
+  const targets = await listTargets(code, raw, false, true);
+  expect(targets).toHaveLength(1);
+  expect(targets[0]).toMatchObject({ rowId: "m-m1", targetId: "m1" });
+  const res = await convert(code, raw, undefined, false, undefined, {
+    multi: true,
+    details: { m1: JSON.stringify({ id: "m1", text: "full body 42.00" }) },
+  });
+  expect(res.rows).toEqual([
+    { id: "c-c1", title: "Per", body: "555" },
+    { id: "m-m1", title: "Per", body: "full body 42.00" },
+  ]);
+  // Structural change in one list is still detected in multi mode
+  const changed = JSON.stringify([
+    JSON.stringify([{ id: "c1", name: "Per", phone: "555", extra: 1 }]),
+    JSON.stringify([{ id: "m1", from: "Per", text: "short… (cut)" }]),
+  ]);
+  await expect(convert(code, changed, res, false, undefined, { multi: true })).rejects.toThrow(
+    /structure/,
+  );
 });
