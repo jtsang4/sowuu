@@ -581,7 +581,7 @@ Most differences between devices then need no rules at all:
 - Several devices can collect the same. That is not coordinated, because it does no harm: what was pulled last
   stays, and different accounts have different addresses.
 - A failed check is told to whoever asks for the source, at once, with the time when everything was here the
-  last time. It is under "Needs attention" only after the second failure, because one often passes by itself, such as a
+  last time. It is among what waits for the person only after the second failure, because one often passes by itself, such as a
   lost connection. A source can include a repair hint for the command line. Sowuu waits longer after each failure, up to six hours,
   so that it does not burden a service that has trouble.
 - Whoever reads collected content with `sowuu read`, `search` or `ls`, or in the app, learns once for each source that the

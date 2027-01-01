@@ -150,7 +150,7 @@ test("a journey moves a local deadline but keeps a fixed appointment at its inst
     await session.detach();
     await headline("2 things are waiting for you").click();
     for (const id of ["local", "fixed"]) ask(id, "Settled", "", { stage: "yes" });
-    await headline("Nothing is waiting for you").waitFor();
+    await nothingWaits();
   }
 });
 
