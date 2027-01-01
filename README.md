@@ -64,8 +64,8 @@ changed, and **Settings → General** shows the directory to add yourself.
 
 Set up a device in the app, or with `sowuu init`, which creates `~/sowuu`. For another new or empty directory use `--root`.
 To keep an existing folder together, put it at a free path such as `~/sowuu/personal/note/archive`.
-Keep your `index.md`, or add one with `sowuu scan --create-index ~/sowuu/personal/note/archive`.
-This first page can be as short as “Read RULES.md first.”
+Keep your `index.md`, or add one with `sowuu scan --create-index ~/sowuu/personal/note/archive`
+(pass `--text "Read RULES.md first."` to write a short first page).
 On macOS or Linux, after moving the folder, keep its old path working for editors and scripts with
 `ln -s ~/sowuu/personal/note/archive "$HOME/Field Books"`. The link stays outside the context directory and points to the files inside it.
 
@@ -99,8 +99,8 @@ them out, replace them, or let your agent make something that follows your own h
   server cannot read the content or its names.
 - When two devices change the same lines, both versions stay until you or an agent merges them.
 - Extensions pull content from other places and add types, actions, pages, and skills for agents. Sessions of Claude Code,
-  Codex, Antigravity, Factory Droid, Grok, Kimi Code and Pi, questions that agents have for you, projects, and tasks come
-  with Sowuu.
+  Codex, Antigravity, Factory Droid, Grok, Kimi Code and Pi, personal sources, routines, questions that agents have for you,
+  phone reminders, projects, and tasks come with Sowuu.
 
 [docs/design.md](docs/design.md) has the guarantees, the reasons, and the limits.
 
@@ -154,6 +154,7 @@ sowuu search https://example.com/spec   # all about a link, and first of all wha
 sowuu search . export                   # the same for a folder, here with a word
 sowuu changes                        # what is different since yesterday, or since you last asked
 sowuu ls todo --where status=open
+sowuu ls --deleted                   # deleted resources, which `sowuu undelete` brings back
 sowuu read ~/sowuu/personal/todo/k3f9x2
 ```
 
@@ -201,7 +202,7 @@ sowuu sub set <id> --on "Home server"       # takes over once it has succeeded t
 What an extension lets you set is under **Settings** in its row, or in `sowuu ext set <id>`.
 
 While you use a computer with Sowuu running, you usually get a reminder four hours before a deadline on the Overview,
-unless you’ve seen the item on any device. **Mute** on a card or `sowuu notify off repair` turns off reminders
+unless you’ve seen the item on any device. **Mute** on a reminded card or `sowuu notify off repair` turns off reminders
 for a type. Use `sowuu notify on repair` to turn them back on.
 
 If you still haven’t seen the item, Sowuu can remind you on your phone about ten minutes later. In
@@ -231,7 +232,7 @@ repositories." With the skill above, it knows how to. Or begin yourself:
 ```sh
 sowuu ext new my-extension                  # with a guide, types, and a working source
 cd my-extension
-sowuu dev check                             # runs it in a trial space, apart from your own context
+sowuu dev check                             # checks it in a trial space; runs sources and processors for real
 ```
 
 [docs/extensions.md](docs/extensions.md) shows how to write, try, and publish one.
@@ -243,12 +244,12 @@ Sowuu is in early development. Formats and commands can still change, so keep a 
 - There are no spaces for teams. One person and their devices share one space.
 - Removing a device stops its access but does not change the encryption keys.
 - Old versions do not sync. A new device receives only the present version of each resource.
-- There is no export and no list of deleted resources.
+- There is no built-in backup or export. Back up the context directory with other tools.
 - Agents need a shell or files on a device that runs Sowuu. A chat in a browser cannot use it.
 
 ## Develop
 
-Needs Node.js 24.15 or newer and pnpm 10.
+Needs Node.js 24.15 or newer and pnpm 10 or newer.
 
 ```sh
 pnpm install
@@ -268,6 +269,7 @@ pnpm test     # builds first, and includes a simulation of several devices
 | `extensions`      | Extensions that come with Sowuu                                       |
 | `examples`        | Examples from the extension guide                                     |
 | `skills`          | The skill that people install for their agents                        |
+| `scenarios`       | Multi-day trials that run real agents on Sowuu and judge the result   |
 
 Tests use temporary directories. To try a build without touching your own context, set `SOWUU_HOME`
 to a new directory and run `sowuu init --root <another new directory>`.
