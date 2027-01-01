@@ -99,6 +99,7 @@ interface Job {
   /** The source has to list everything once more, so the position of the present run is worth nothing. */
   startsOver: boolean;
   watching: boolean;
+  retry: SourceInfo["retry"];
   failures: number;
 }
 
@@ -498,6 +499,7 @@ export class Subscriptions {
         again: false,
         startsOver: false,
         watching: false,
+        retry: found.source.retry,
         failures: 0,
       };
       this.#jobs.set(id, job);
@@ -719,7 +721,10 @@ export class Subscriptions {
         job.run = null;
         if (manual && job.again) this.#schedule(id, job, 0);
         const { interval } = job.subscription;
-        const backoff = Math.min(interval * 2 ** job.failures, Math.max(interval, MAX_BACKOFF));
+        const backoff =
+          job.retry === "interval"
+            ? interval
+            : Math.min(interval * 2 ** job.failures, Math.max(interval, MAX_BACKOFF));
         // What the source noticed during this run comes sooner.
         if (performance.now() + backoff * 1000 < job.due) this.#schedule(id, job, backoff * 1000);
         this.#onChange();

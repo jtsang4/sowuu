@@ -666,7 +666,8 @@ should not have to follow the versions of either.
 - **Two parts, and pages.** `collector` can use everything that a device has. `types` is compiled for a system
   without files and programs, so a mistake there shows when the author compiles it, not on the user's server.
 - **Sources** say what changed and return content. Sowuu handles the schedule, retries, and storage.
-  It saves the position of a source only after all content before it is stored. A crash can repeat
+  A source can keep its usual interval after a failure when checking less often would miss changes.
+  Sowuu saves the position of a source only after all content before it is stored. A crash can repeat
   work, but it does not lose or duplicate content.
 - **Upstream deletions are only [marked](#addresses-and-files).** What the user deletes does not come back, [unless they want
   it](#deleting). Sources need nothing for that: they list everything when they get no position.
