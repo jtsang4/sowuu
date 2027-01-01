@@ -158,7 +158,7 @@ export default {
   "{name} works, last checked at {time}.": "“{name}”工作正常，上次检查时间：{time}。",
   "All {n} sources work, last checked at {time}.": "{n} 个来源都工作正常，上次检查时间：{time}。",
   "{n} more are waiting": "还有 {n} 件在等你",
-  "{n} more follow when these are done.": "处理完这些，还有 {n} 件。",
+  "At least {n} deadlines have passed.": "至少有 {n} 件事已过截止时间。",
   "Too late now": "已经来不及了",
   "It ended {time}": "{time} 截止",
   "Overdue since {time}": "已逾期，原定{time}",

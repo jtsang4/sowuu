@@ -427,14 +427,18 @@ program
 program
   .command("status")
   .description("Show what waits for the user, what is synced, and what does not work")
+  .option("-n, --limit <count>", "how many waiting and ended items to show", "10")
   .action(
-    withClient(async (client) => {
+    withClient(async (client, flags: { limit: string }) => {
+      const limit = Number(flags.limit);
+      if (!Number.isSafeInteger(limit) || limit <= 0)
+        throw new Error("Use a positive whole number for --limit.");
       const {
         open,
         ended,
         starting,
         unchecked = [],
-      } = await client.overview({ complete: true, limit: 10 });
+      } = await client.overview({ complete: true, limit });
       // A failed start must be in the status too.
       const s = await client.status();
       // After an update, an older process can still be running. The next lines say so.
@@ -476,7 +480,9 @@ program
         else if (starting)
           lines.push("Extensions are still starting, so something can be missing here.");
         else if (unchecked.length)
-          lines.push(`No extension checks: ${unchecked.join(", ")}. See \`sowuu ls ${unchecked[0]}\`.`);
+          lines.push(
+            `No extension checks: ${unchecked.join(", ")}. See \`sowuu ls ${unchecked[0]}\`.`,
+          );
         else if (isQuiet) {
           const isAlone = s.spaces.some(({ state, lastSync }) => state !== "idle" || !lastSync);
           lines.push(
@@ -485,12 +491,17 @@ program
         }
         for (const item of open?.items ?? []) lines.push(describeWaiting(item));
         if (open && open.count > open.items.length) {
-          lines.push(`Waiting: ${open.count - open.items.length} more`);
+          lines.push(
+            `Waiting: ${open.count - open.items.length} more. See \`sowuu status --limit ${open.count}\`.`,
+          );
         }
-        for (const { dir, title, date } of ended?.items.slice(0, 5) ?? []) {
+        for (const { dir, title, date } of ended?.items ?? []) {
           lines.push(`Ended: ${shown(dir)}  ${title}  (${moment(date!)})`);
         }
-        if (ended?.count > 5) lines.push(`Ended: ${ended.count - 5} more`);
+        if (ended && ended.count > ended.items.length)
+          lines.push(
+            `Ended: ${ended.count - ended.items.length} more. See \`sowuu status --limit ${ended.count}\`.`,
+          );
         for (const need of s.needs) lines.push(describeNeed(need));
         const retry = s.automaticPause ? "Failed once" : "Failed once, Sowuu tries again";
         for (const need of s.retrying ?? []) lines.push(`${retry}: ${describeSubject(need)}`);

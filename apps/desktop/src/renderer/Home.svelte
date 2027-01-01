@@ -58,6 +58,9 @@
       ({ date }) => (date?.time ?? 0) > Math.min(looked.since.time, Date.now() - WEEK),
     ),
   );
+  const moreEnded = $derived(
+    overview && ended.length === overview.ended.items.length && ended.length < overview.ended.count,
+  );
   const above = $derived(new Set([...open, ...ended].map(({ uri }) => uri)));
 
   /**
@@ -136,9 +139,11 @@
         {/if}
         {#if ended.length > 0}
           <p class="mt-2 text-lead text-muted">
-            {ended.length === 1
-              ? t("One more is too late now.")
-              : t("{n} more are too late now.", { n: count(ended.length) })}
+            {moreEnded
+              ? t("At least {n} deadlines have passed.", { n: count(ended.length) })
+              : ended.length === 1
+                ? t("One more is too late now.")
+                : t("{n} more are too late now.", { n: count(ended.length) })}
           </p>
         {/if}
         {#if unchecked.length && waiting.known}
@@ -187,11 +192,7 @@
           {#if more}
             {#each rest as item (item.uri)}<Card {item} {moving} />{/each}
             {#if overview.open.count > open.length}
-              <p class="text-muted">
-                {t("{n} more follow when these are done.", {
-                  n: count(overview.open.count - open.length),
-                })}
-              </p>
+              <div><Button onclick={() => (waiting.limit += 20)}>{t("Show more")}</Button></div>
             {/if}
           {:else if rest.length > 0}
             <Rows>
@@ -219,6 +220,9 @@
                 </Row>
               {/each}
             </Rows>
+            {#if moreEnded}
+              <Button onclick={() => (waiting.limit += 20)}>{t("Show more")}</Button>
+            {/if}
           </Section>
         </div>
       {/if}

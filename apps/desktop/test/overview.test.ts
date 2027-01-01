@@ -380,13 +380,17 @@ test("says what is too late, and does not ask for it any more", async () => {
 });
 
 test("shows a few of many, and the others when asked", async () => {
-  for (const n of [1, 2, 3, 4, 5]) ask(`many${n}`, `Question ${n}`, "Yes or no?", { until: at(n) });
-  await headline("5 things are waiting for you").waitFor();
+  const numbers = Array.from({ length: 21 }, (_, i) => i + 1);
+  for (const n of numbers) ask(`many${n}`, `Question ${n}`, "Yes or no?", { until: at(n) });
+  await headline("21 things are waiting for you").waitFor();
   expect(await page.getByRole("article").count()).toBe(3);
-  await page.getByText("2 more are waiting").waitFor();
+  await page.getByText("18 more are waiting").waitFor();
   await button("Show").first().click();
   await card("Question 5").waitFor();
-  for (const n of [1, 2, 3, 4, 5]) ask(`many${n}`, `Question ${n}`, "Yes or no?", { stage: "no" });
+  await button("Show more").click();
+  await card("Question 21").getByRole("button", { name: "Yes" }).click();
+  await headline("20 things are waiting for you").waitFor();
+  for (const n of numbers) ask(`many${n}`, `Question ${n}`, "Yes or no?", { stage: "no" });
   await headline("Nothing is waiting for you").waitFor();
 });
 

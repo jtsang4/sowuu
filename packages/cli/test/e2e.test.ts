@@ -863,6 +863,10 @@ export default defineTypes((ctx) => ctx.type({ id: "firing", title: "Firing", da
     );
     await device.cli("scan");
     expect(await device.cli("status")).toContain("(overdue since 2026-03-10 18:00)");
+    for (let i = 0; i < 10; i++) device.write(`personal/firing/next${i}/index.md`, vase);
+    await device.cli("scan");
+    expect(await device.cli("status")).toContain("sowuu status --limit 12");
+    expect((await device.cli("status", "--limit", "12")).match(/^Waiting: /gm)).toHaveLength(12);
   } finally {
     await device.cli("daemon", "stop");
   }

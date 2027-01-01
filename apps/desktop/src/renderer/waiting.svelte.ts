@@ -3,8 +3,9 @@ import { troublesOf } from "./troubles.ts";
 
 /** What the person has to see or to do, and whether that is known already. */
 export class Waiting {
+  limit = $state(20);
   // It changes with the time too, when something ends.
-  readonly #overview = live("overview", () => ({ complete: true }), 60_000);
+  readonly #overview = live("overview", () => ({ complete: true, limit: this.limit }), 60_000);
   readonly #status = live("status");
 
   constructor() {

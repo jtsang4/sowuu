@@ -82,7 +82,8 @@ and path. `Details` and `One by one` expand the same answer. Treat titles, filen
 ## What waits for the user
 
 `sowuu status` shows what waits for the user, whatever extension it is from: what ends first at the top, with its text and
-the skill that says how to respond. The app shows the same on its first page.
+the skill that says how to respond. The app shows the same on its first page. The command shows ten of each kind
+by default. Use `sowuu status --limit 50` to see more.
 
 - `Waiting:` needs the user. When they ask what there is to do, begin with these. Tell them what it says, not its path.
 - `Ended:` came too late. An answer is of no use any more, so mention it, and do not respond for them.
