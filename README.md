@@ -23,7 +23,7 @@ Read docs/discover.md in https://github.com/jtsang4/sowuu. Then look through the
 ```
 
 You get a short report: what you could build up from your sessions and from the tools and services that you use, where each part comes from, and which
-extension to write first. The agent reads the sessions of your other agents too, so parts of them go to the provider of its model.
+source to connect first. The agent reads the sessions of your other agents too, so parts of them go to the provider of its model.
 
 ## Install
 
@@ -161,6 +161,10 @@ sowuu run ~/sowuu/skills/todo/scripts/claim.ts --task ~/sowuu/personal/todo/k3f9
 When devices are connected, only one agent can claim a task.
 
 ## Extensions
+
+For a web address, a file or an existing program, have your agent read `sowuu skills personal-sources`.
+It can show a few entries before you agree to regular checks on this device. The conversion sees only
+the input. A program you choose runs with your rights. Repair samples stay on the collecting device.
 
 ```sh
 sowuu sub add agent-sessions/codex          # keep your Codex sessions, on each of your devices

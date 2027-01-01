@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
-import { readFileSync } from "node:fs";
+import { realpathSync } from "node:fs";
+import { local } from "./input.ts";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import type { Input } from "./input.ts";
@@ -26,7 +27,7 @@ export interface Source {
 }
 
 export function reader(file: string) {
-  const code = readFileSync(file, "utf8");
+  const code = new TextDecoder("utf-8", { fatal: true }).decode(local(realpathSync(file)));
   if (Buffer.byteLength(code) > 65536) throw new Error("The reader exceeds 64 KiB.");
   return code;
 }

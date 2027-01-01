@@ -15,6 +15,8 @@ test("the conversion can only see data and starts fresh each time", async () => 
   expect(JSON.parse(next.rows[0]!.body)).toEqual(expected);
   await expect(convert("while(true) {}", "text")).rejects.toThrow();
   await expect(convert(make("process.cwd()"), "text")).rejects.toThrow();
+  await expect(convert(make("new ArrayBuffer(64 * 1024 * 1024)"), "text")).rejects.toThrow();
+  expect((await convert(make('"still works"'), "text")).rows[0]?.body).toBe("still works");
 });
 
 test("CSV handles quotes, a BOM, embedded newlines and changed separators", async () => {
@@ -65,4 +67,15 @@ test("holds changes of structure, missing fields, partial results and empty list
   await expect(convert(code, JSON.stringify([row]), first)).rejects.toThrow(/half/);
   await expect(convert(code, "[]", first)).rejects.toThrow(/empty/);
   expect((await convert(code, "[]", first, true)).rows).toEqual([]);
+  await expect(
+    convert("function items(){return []}", '{"errors":[]}', first, true),
+  ).rejects.toThrow(/structure/);
+  const table =
+    "function items(){return csv().map(x=>({id:x.name,title:x.name,body:x.price+' '+x.unit}))}";
+  const header = "name,price,unit\n";
+  const sample = await convert(table, header + "Clay,20,EUR");
+  await expect(convert(table, header + "Clay,,EUR", sample)).rejects.toThrow(/structure/);
+  await expect(convert(table, header + "Clay,20,eurocent", sample)).rejects.toThrow(/structure/);
+  await expect(convert(table, "ref,price,unit\n", sample, true)).rejects.toThrow(/structure/);
+  expect((await convert(table, header, sample, true)).rows).toEqual([]);
 });

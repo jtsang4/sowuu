@@ -19,10 +19,13 @@ export interface Row {
 export interface Result {
   rows: Row[];
   shape: string;
+  /** The same list with no rows, when the input identifies the list. */
+  emptyShape?: string;
 }
 
 interface Input {
   shape: string;
+  emptyShape?: string;
   count?: number;
   csv?: { header: string[]; records: string[][] };
   html?: Element[];
@@ -47,7 +50,9 @@ function page(text: string): Input {
       const attrs = Object.fromEntries(
         Object.entries(node.attribs).filter(([key]) => !key.startsWith("on")),
       );
-      const path = parent + "/" + node.name + JSON.stringify(Object.keys(attrs).sort());
+      const path = hash(
+        JSON.stringify([parent, node.name, Object.keys(attrs).sort(), attrs.class]),
+      );
       paths.add(path);
       out.push({ tag: node.name, attrs, children: visit(node.children, path, depth + 1) });
     }
@@ -67,27 +72,34 @@ function table(text: string, delimiter: string): Input {
   }) as string[][];
   if (!header?.length || header.some((x) => !x.trim()) || new Set(header).size !== header.length)
     throw new Error("Expected distinct CSV column names");
+  const emptyShape = hash(JSON.stringify([delimiter, header]));
+  const columns = header.map((name, i) => {
+    if (unit.test(name)) return [...new Set(records.map((row) => row[i]!))].sort();
+    return records.some((row) => !row[i]!.trim());
+  });
   return {
     csv: { header, records },
-    shape: hash(JSON.stringify([delimiter, header])),
+    shape: records.length ? hash(JSON.stringify([emptyShape, columns])) : emptyShape,
+    emptyShape,
     count: records.length,
   };
 }
+
+const unit = /^(unit|units|currency)$/i;
 
 function structure(value: unknown, depth = 0): string {
   if (depth > 64) throw new Error("JSON is nested too deeply");
   if (Array.isArray(value))
     return hash(JSON.stringify([...new Set(value.map((v) => structure(v, depth + 1)))].sort()));
   if (value === null) return "null";
+  if (typeof value === "string" && !value.trim()) return "blank";
   if (typeof value !== "object") return typeof value;
   const entries = Object.entries(value).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0));
   return hash(
     JSON.stringify(
       entries.map(([k, v]) => [
         k,
-        /^(unit|units|currency)$/i.test(k) && typeof v === "string"
-          ? ["unit", v]
-          : structure(v, depth + 1),
+        unit.test(k) && typeof v === "string" ? ["unit", v] : structure(v, depth + 1),
       ]),
     ),
   );
@@ -98,10 +110,17 @@ function prepare(text: string): Input {
   if (start.startsWith("<")) return page(text);
   if (start.startsWith("[") || start.startsWith("{")) {
     const value = JSON.parse(start) as unknown;
-    const lists = Array.isArray(value)
-      ? [value]
-      : Object.values(value as object).filter(Array.isArray);
-    return { shape: structure(value), count: lists.length === 1 ? lists[0]?.length : undefined };
+    const shape = structure(value);
+    if (Array.isArray(value)) return { shape, count: value.length, emptyShape: structure([]) };
+    const object = value as Record<string, unknown>;
+    const lists = Object.keys(object).filter((k) => Array.isArray(object[k]));
+    if (lists.length !== 1) return { shape };
+    const key = lists[0]!;
+    return {
+      shape,
+      count: (object[key] as unknown[]).length,
+      emptyShape: structure({ ...object, [key]: [] }),
+    };
   }
   const first = start.split(/\r?\n/, 1)[0]!;
   const delimiter = first.match(/[;,\t]/)?.[0];
@@ -167,7 +186,10 @@ ${code}
       const error = result.error.consume((e) => vm.dump(e)) as { message?: string } | null;
       throw new Error(String(error?.message ?? "The reader failed").slice(0, 300));
     }
-    const json = result.value.consume((v) => vm.getString(v));
+    const json = result.value.consume((v) => {
+      if (vm.typeof(v) !== "string") throw new Error("items must return a list");
+      return vm.getString(v);
+    });
     if (json.length > 2_000_000) throw new Error("Too much text in the result");
     return JSON.parse(json) as unknown;
   } finally {
@@ -186,14 +208,17 @@ function validate(value: unknown, input: Input, allowEmpty: boolean): Row[] {
     if (
       typeof id !== "string" ||
       !id.trim() ||
-      /[\r\n]/.test(id) ||
+      /[\r\n]|^(undefined|null|NaN)$/.test(id) ||
       typeof title !== "string" ||
       !title.trim() ||
-      /[\r\n]/.test(title) ||
+      /[\r\n]|\b(undefined|NaN)\b/.test(title) ||
       typeof body !== "string" ||
       !body.trim() ||
       /\b(undefined|NaN)\b/.test(body) ||
-      (date !== undefined && (typeof date !== "string" || !Number.isFinite(Date.parse(date))))
+      (date !== undefined &&
+        (typeof date !== "string" ||
+          !/^\d{4}-\d\d-\d\d(?:T|$)/.test(date) ||
+          !Number.isFinite(Date.parse(date))))
     )
       throw new Error(`Entry ${i + 1} needs a string id, title and body, and an ISO date if given`);
     if (keys.has(id)) throw new Error("Duplicate id");
@@ -219,9 +244,13 @@ export async function convert(
 ): Promise<Result> {
   const input = prepare(text);
   const rows = validate(await run(code, text, input), input, allowEmpty);
-  if (previous && !shapes.includes(input.shape) && !(allowEmpty && input.count === 0))
+  if (
+    previous &&
+    !shapes.includes(input.shape) &&
+    !(allowEmpty && input.shape === previous.emptyShape)
+  )
     throw new Error("Input structure changed");
   if (previous && rows.length && rows.length * 2 <= previous.rows.length)
     throw new Error("The list shrank by half or more");
-  return { shape: input.shape, rows };
+  return { shape: input.shape, emptyShape: input.emptyShape, rows };
 }

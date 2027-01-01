@@ -81,7 +81,7 @@ export function select({
   throw new Error("Program not found. Give the full path to the executable.");
 }
 
-function local(path: string) {
+export function local(path: string) {
   if (realpathSync(path) !== path) throw new Error("The approved path now points elsewhere.");
   const fd = openSync(path, constants.O_RDONLY | constants.O_NONBLOCK | constants.O_NOFOLLOW);
   try {
