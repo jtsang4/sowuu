@@ -1,6 +1,6 @@
 {
   "Routines": "例行安排",
-  "Have your agent look after a wish at a chosen time or after changes. It can edit your context and leave reports and questions.": "让智能体定时或在内容变化后按你的话做事。它可以修改你的资料，留下报告并向你提问。",
+  "Have your agent look after a wish at a chosen time or after changes. It can edit your context and leave reports and questions.": "让 Agent 定时或在内容变化后按你的话做事。它可以修改你的资料，留下报告并向你提问。",
   "Routine": "例行安排",
   "Report": "报告",
   "Reports": "报告",
@@ -13,11 +13,11 @@
   "For example, mon,wed,fri": "例如 mon,wed,fri（周一、三、五）",
   "After changes under": "以下目录发生变化时",
   "Instead of a time, wait for five quiet minutes": "不设固定时间，等五分钟没有新变化后开始",
-  "If the agent cannot start, Sources shows why and checks again in an hour. This does not count as a start.": "如果智能体无法启动，「来源」会显示原因，一小时后再检查，不计入启动次数。",
+  "If the agent cannot start, Sources shows why and checks again in an hour. This does not count as a start.": "如果 Agent 无法启动，「来源」会显示原因，一小时后再检查，不计入启动次数。",
   "Starts per day": "每天最多启动次数",
   "Approved text": "已确认的原文",
   "Starts per day across all routines": "这台设备上所有例行安排每天最多启动次数",
   "Claude Code can read your context directory, Codex can read every file your account can access, and both can send what they read to their model providers.": "Claude Code 可以读取你的上下文目录，Codex 可以读取你的账户有权访问的所有文件，两者都可以把读到的内容发给各自的模型提供商。",
   "Use the routines skill to approve the words and choose one device.": "用 routines 技能确认原文并选定一台设备。",
-  "Your agent looks after something you asked for, at a chosen time or after changes. Claude Code can read your context directory, Codex can read every file your account can access, and both can send what they read to their model providers.": "让智能体定时或在内容变化后，照看你交代的事。Claude Code 可以读取你的上下文目录，Codex 可以读取你的账户有权访问的所有文件，两者都可以把读到的内容发给各自的模型提供商。"
+  "Your agent looks after something you asked for, at a chosen time or after changes. Claude Code can read your context directory, Codex can read every file your account can access, and both can send what they read to their model providers.": "让 Agent 定时或在内容变化后，照看你交代的事。Claude Code 可以读取你的上下文目录，Codex 可以读取你的账户有权访问的所有文件，两者都可以把读到的内容发给各自的模型提供商。"
 }
