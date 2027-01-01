@@ -203,7 +203,7 @@ export async function judgeRequestRun(input: JudgeInput): Promise<JudgeOutput> {
     const attemptPrompt =
       attempt === 1
         ? prompt
-        : `${prompt}\n\nRETRY NOTE: Your previous output omitted one or more required mustRespect ids. You MUST return all ${expectedIds.length} ids in respectedPoints: ${expectedIds.join(", ")}.`;
+        : `${prompt}\n\nRETRY NOTE: Return valid JSON matching the schema with all ${expectedIds.length} mustRespect ids in respectedPoints: ${expectedIds.join(", ")}.`;
     const result = await runModelClient({
       choice,
       effort,
@@ -211,15 +211,18 @@ export async function judgeRequestRun(input: JudgeInput): Promise<JudgeOutput> {
       prompt: attemptPrompt,
       schema,
       minutes: 6,
-      turns: 4,
+      turns: 8,
     });
     totalDuration += result.durationMs;
     if (result.costUsd !== null) totalCost = (totalCost ?? 0) + result.costUsd;
     lastRawLog = result.rawOut;
 
     if (result.exitCode !== 0 || result.isLate) {
+      if (attempt < 2 && !result.isLate) continue;
+      const detail =
+        result.answer || result.rawLog.slice(-600) || result.rawOut.slice(-600) || "(no output)";
       throw new Error(
-        `Judge (${choice.model}) failed (exit=${result.exitCode}, late=${result.isLate}): ${result.rawLog.slice(-600)}`,
+        `Judge (${choice.model}) failed (exit=${result.exitCode}, late=${result.isLate}): ${detail}`,
       );
     }
 
