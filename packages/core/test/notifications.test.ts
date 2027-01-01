@@ -1028,3 +1028,39 @@ test("second device without a local extension still notifies, and stored values 
   await server.stop();
   await laptop.stop();
 });
+
+test("desktop reminders on this computer stay on at first and can be switched off", async () => {
+  const dir = tempDir();
+  const core = await workshop(dir);
+  await add(core, dir);
+  expect(core.notifications().here).toBe(true);
+  ask(core, "repair/kiln", 3);
+  later(MINUTE);
+
+  core.setNotifyHere({ on: false });
+  expect(core.notifications().here).toBe(false);
+  expect(core.notifyHere({ inUse: true })).toEqual({ show: null, waiting: [] });
+
+  // Setting persists across a restart, silences "Tell me right away" here too, and does not silence phone notifications.
+  await core.stop();
+  const after = await restart(dir);
+  expect(after.notifications().here).toBe(false);
+  expect(after.notifyHere({ inUse: true })).toEqual({ show: null, waiting: [] });
+  later(11 * MINUTE);
+  await after.tell();
+  expect(titles(dir)).toEqual(["kiln"]);
+
+  after.notify({ target: "repair", on: true, now: true, why: "urgent" });
+  later(MINUTE);
+  ask(after, "repair/burst", null);
+  later(MINUTE);
+  expect(after.notifyHere({ inUse: true })).toEqual({ show: null, waiting: [] });
+
+  after.setNotifyHere({ on: true });
+  expect(after.notifications().here).toBe(true);
+  expect(said(after)).toBe("burst");
+  later(HOUR);
+  ask(after, "repair/shelf", 2);
+  later(MINUTE);
+  expect(said(after)).toBe("shelf");
+});

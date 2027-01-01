@@ -49,6 +49,7 @@ const METHODS = [
   "overview",
   "seen",
   "notifyHere",
+  "setNotifyHere",
   "notifyFailed",
   "notifications",
   "notify",

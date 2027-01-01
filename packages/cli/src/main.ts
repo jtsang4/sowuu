@@ -1966,14 +1966,14 @@ async function tryNotifier(client: Client, request: Parameters<Client["tryNotifi
 
 /** All that runs by itself, in the groups of the app, each with its next steps. */
 async function printAutomatic(client: Client): Promise<void> {
-  const [subscriptions, { rules, automaticPause }, known] = await Promise.all([
+  const [subscriptions, { rules, automaticPause, here }, known] = await Promise.all([
     client.listSubscriptions(),
     client.notifications(),
     client.sources({ complete: true }),
   ]);
   const fieldsOf = (s: Subscriptions[number]) =>
     known.find(({ extension, id }) => extension === s.extension && id === s.source)?.params;
-  print({ automaticPause, subscriptions, rules }, () =>
+  print({ automaticPause, subscriptions, rules, here }, () =>
     [
       automaticPause && describePause(automaticPause),
       subscriptions.length === 0 &&
@@ -1982,7 +1982,11 @@ async function printAutomatic(client: Client): Promise<void> {
         const isMessage = title === ROLES.message.title;
         const lines = items.map((s) => describeSubscription(s, fieldsOf(s)));
         if (isMessage) {
-          lines.unshift("On each computer where the Sowuu app runs");
+          lines.unshift(
+            here
+              ? "On each computer where the Sowuu app runs"
+              : "On this computer: off (other computers where the Sowuu app runs go on)",
+          );
           lines.push(
             ...rules.map(({ path, on, now, why }) =>
               now

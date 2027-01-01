@@ -442,9 +442,10 @@ export default {
   "Add…": "添加…",
   "Automatic runs are on": "自动运行已开启",
   "Pause all": "全部暂停",
-  "Always on while Sowuu runs, even with the window closed":
-    "Sowuu 运行时始终开启，关掉窗口也能收到",
-  "Always on while Sowuu is open": "Sowuu 打开时始终开启",
+  "On while Sowuu runs, even with the window closed":
+    "Sowuu 运行时开启，关掉窗口也能收到",
+  "On while Sowuu is open": "Sowuu 打开时开启",
+  "No reminders on this computer": "这台电脑不再提醒",
   "Add more": "添加更多",
   "Repair my Sowuu source {name}: {hint}": "请帮我修复 Sowuu 来源“{name}”：{hint}",
   "Copy for agent": "复制给 Agent",

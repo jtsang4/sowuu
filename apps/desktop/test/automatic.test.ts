@@ -265,7 +265,7 @@ test("pins broken sources first, shows sidebar amber cue, discloses cost only fo
   await row("Flaky feed · alpha")
     .getByText("Paused · Nothing new arrives. What is already there stays.")
     .waitFor();
-  expect(await page.getByText(/Always on while|^Checked/).count()).toBe(0);
+  expect(await page.getByText(/On while|^Checked/).count()).toBe(0);
   await sidebar(/^Everything/).click();
   expect(await cue.count()).toBe(0);
   await sidebar(/Automatic runs paused/).click();
@@ -273,9 +273,16 @@ test("pins broken sources first, shows sidebar amber cue, discloses cost only fo
   await page.getByText("Automatic runs are on").waitFor();
   const isOn = (name: string) =>
     row(name).getByRole("switch").getAttribute("aria-checked", { timeout: 2000 });
+  expect(await isOn("On this computer")).toBe("true");
   expect(await isOn("Phone (ntfy)")).toBe("true");
   expect(await isOn("Flaky feed · alpha")).toBe("false");
   expect(await isOn("Background helper · daily")).toBe("false");
+
+  await row("On this computer").getByRole("switch").click();
+  await row("On this computer").getByText("No reminders on this computer").waitFor();
+  expect(await isOn("On this computer")).toBe("false");
+  await row("On this computer").getByRole("switch").click();
+  expect(await isOn("On this computer")).toBe("true");
 });
 
 test("folds Extensions into General, hides empty owned pages from sidebar, and keeps Board reachable via ⌘K and Settings", async () => {

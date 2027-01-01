@@ -35,6 +35,7 @@
   const listedRules = $derived(
     rules.filter((r) => !(r.now && all.some((x) => !brokenAt(x) && notifyPath(x) === r.path))),
   );
+  const hereOn = $derived(notifications.data?.here ?? true);
   const isPaused = $derived(!!status.data?.automaticPause);
 
   /** The extension whose settings are open, also because this device lacks something before it can collect. */
@@ -55,6 +56,7 @@
   );
   const pauseAll = new Task(() => call("pause"));
   const notify = new Task((req: Parameters<Client["notify"]>[0]) => call("notify", req));
+  const turnHere = new Task((on: boolean) => call("setNotifyHere", { on }));
   const notifyPath = (item: ListedSubscription, s = sourceOf(item)) =>
     s?.authored ? (s.perSubscription ? `${s.writes}/${item.id}` : s.writes) : null;
 
@@ -295,13 +297,23 @@
             <Row
               title={t("On this computer")}
               detail={
-                isPaused
-                  ? t("Goes on when you resume")
-                  : window.sowuu.platform === "darwin"
-                    ? t("Always on while Sowuu runs, even with the window closed")
-                    : t("Always on while Sowuu is open")
+                !hereOn
+                  ? t("No reminders on this computer")
+                  : isPaused
+                    ? t("Goes on when you resume")
+                    : window.sowuu.platform === "darwin"
+                      ? t("On while Sowuu runs, even with the window closed")
+                      : t("On while Sowuu is open")
               }
-            />
+            >
+              <span class={["flex", isPaused && "opacity-40"]}>
+                <Switch
+                  checked={hereOn}
+                  label={t("Turned on")}
+                  onchange={(on) => turnHere.run(on)}
+                />
+              </span>
+            </Row>
           {/if}
           {#each items as item (item.id)}{@render row(item)}{/each}
           {#if isMessages}

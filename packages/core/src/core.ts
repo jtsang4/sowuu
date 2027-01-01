@@ -804,8 +804,9 @@ export class Core {
   /** Whether a pause would stop anything, on whichever device. */
   #runsByItself(): boolean {
     return (
-      this.actions.types().some((type) => type.overview && type.date) ||
-      this.#notifications.rules().some(({ on, now }) => on && now) ||
+      ((this.actions.types().some((type) => type.overview && type.date) ||
+        this.#notifications.rules().some(({ on, now }) => on && now)) &&
+        (this.#notifyHereOn() || this.#others().size > 0)) ||
       this.extensions.hasProcessors((device) => this.#present(device)) ||
       this.extractors.busy ||
       this.listSubscriptions().some(
@@ -1168,11 +1169,22 @@ export class Core {
     return false;
   }
 
+  #notifyHereOn(): boolean {
+    return this.store.db.kv<boolean>("notifyHere") !== false;
+  }
+
+  /** Turns desktop reminders on or off on this computer only. */
+  setNotifyHere({ on }: { on: boolean }): void {
+    this.store.db.setKv("notifyHere", on ? undefined : false);
+    this.events.emit("status");
+  }
+
   /** Only the versions that were on screen can be seen, dismissed or refused. */
   notifyHere({ inUse }: { inUse: boolean }) {
+    const on = this.#notifyHereOn();
     const pending = this.#notifications.pending();
     const due =
-      inUse && !this.#sending && this.#mayNotify()
+      inUse && on && !this.#sending && this.#mayNotify()
         ? this.#notifications.due(COMPUTER, pending)
         : [];
     const show = due.length
@@ -1183,7 +1195,7 @@ export class Core {
         }
       : null;
     this.#notifications.said(due, COMPUTER);
-    const waiting = pending.waiting.map(({ revision }) => revision);
+    const waiting = on ? pending.waiting.map(({ revision }) => revision) : [];
     return { show, waiting };
   }
 
@@ -1343,7 +1355,11 @@ export class Core {
   }
 
   notifications() {
-    return { rules: this.#notifications.rules(), automaticPause: this.#pauseStatus() };
+    return {
+      rules: this.#notifications.rules(),
+      automaticPause: this.#pauseStatus(),
+      here: this.#notifyHereOn(),
+    };
   }
 
   /** `target` is a resource, or a type and all below it. Returns what that is. */
