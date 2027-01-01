@@ -143,12 +143,11 @@ export class SpaceApi {
     throw await errorFrom(response);
   }
 
-  async isAccepted(revision: string): Promise<boolean> {
+  async isAccepted(revision: string): Promise<number | null> {
     try {
-      await this.#json(`/revisions/${revision}`);
-      return true;
+      return (await this.#json<{ seq: number }>(`/revisions/${revision}`)).seq;
     } catch (error) {
-      if (error instanceof ApiError && error.status === 404) return false;
+      if (error instanceof ApiError && error.status === 404) return null;
       throw error;
     }
   }

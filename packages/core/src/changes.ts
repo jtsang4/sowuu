@@ -33,6 +33,7 @@ interface Move {
   revision: string;
   deleted: number;
   time: number;
+  seq: number | null;
 }
 
 /**
@@ -89,6 +90,8 @@ export interface OverviewChanges {
   cards: string[];
   /** Older deadlines that may have arrived only now. */
   earlier?: string[];
+  /** Count from the latest Overview visit across devices, not only this one. */
+  lastVisit?: boolean;
 }
 
 /** The title of a source that writes for the user, or null for any other. */
@@ -105,6 +108,7 @@ export function changesSince(
   nameOf: (device: string) => string | null,
   authoredBy: AuthoredBy = () => null,
   isSettled?: (type: string, meta: Values) => boolean,
+  seenSeq?: number,
 ): Omit<ResourceChanges, "changes"> & {
   changes: OverviewChange[];
   missed?: number;
@@ -146,12 +150,20 @@ export function changesSince(
   let missed = 0;
   for (const row of rows) {
     if (shown.has(row.revision)) continue;
+    if (
+      seenSeq !== undefined &&
+      row.seq !== null &&
+      row.seq <= seenSeq &&
+      isWithin(row.path, "personal")
+    ) {
+      continue;
+    }
     if (earlier.has(row.revision)) {
       missed++;
       continue;
     }
     const now = store.revision(row.revision);
-    const { change, before } = compare(store, row, now, span.base, lastGap);
+    const { change, before } = compare(store, row, now, span.base, lastGap, seenSeq);
     if (!change) {
       same.push(row.position);
       continue;
@@ -195,7 +207,7 @@ export function changesSince(
   const describe = ({ row, change, settled }: Found): OverviewChange => {
     const { path, revision, type } = row;
     const now = store.revision(revision);
-    const { before } = compare(store, row, now, span.base, lastGap);
+    const { before, beforePos } = compare(store, row, now, span.base, lastGap, seenSeq);
     const title = titleOf(store, row, now);
     return {
       uri: uriOf(path),
@@ -209,7 +221,7 @@ export function changesSince(
       change,
       time: row.time,
       ...(now && { written: Math.min(writtenAt(store, now), row.time) }),
-      by: authorsOf(store, path, span, nameOf),
+      by: authorsOf(store, path, { ...span, base: Math.max(span.base, beforePos) }, nameOf),
       ...(now?.origin && isPulled(now) && { origin: originOf(now) }),
       ...(before.revision && { before: before.revision.id }),
       ...(!now || before.isGone
@@ -397,6 +409,14 @@ function codeOf(store: Store, { base, before, upto }: Span, prefix: string, issu
   );
 }
 
+/** The local move position that a whole-context mark from this device names, or null. */
+export function markPosition(store: Store, mark: string): number | null {
+  const groups = MARK.exec(mark)?.groups;
+  if (!groups || groups.before !== undefined || groups.of !== undefined) return null;
+  const base = Number(groups.base);
+  return codeOf(store, stateAt(base), "", false) === groups.code ? base : null;
+}
+
 function spanOf(store: Store, since: string, prefix: string): Span {
   const last = store.lastMove();
   if (since === NOW) return stateAt(last);
@@ -467,21 +487,29 @@ interface Before {
  */
 function compare(
   store: Store,
-  { path, deleted, revision: head }: Move,
+  { path, position, deleted, revision: head }: Move,
   now: Revision | null,
   base: number,
   lastGap: () => number,
-): { change?: ChangeKind; before: Before } {
+  seenSeq?: number,
+): { change?: ChangeKind; before: Before; beforePos: number } {
+  const seen = seenSeq !== undefined && isWithin(path, "personal") ? seenSeq : -1;
   const find = (condition: string) =>
     store.db.get<Move>(
-      `SELECT * FROM moves WHERE path = ? AND position <= ? ${condition} ORDER BY position DESC LIMIT 1`,
+      `SELECT * FROM moves
+       WHERE path = ? AND position < ? AND (position <= ? OR (seq IS NOT NULL AND seq <= ?))
+         ${condition}
+       ORDER BY position DESC LIMIT 1`,
       path,
+      position,
       base,
+      seen,
     );
   const was = find("");
+  const beforePos = was?.position ?? 0;
   const live = was?.deleted ? find("AND deleted = 0") : was;
   let revision = live ? store.revision(live.revision) : null;
-  if (live && revision && isPulled(revision) && live.position < base) {
+  if (live && revision && isPulled(revision) && live.position < Math.max(base, beforePos)) {
     // A remote parent names the preceding upload. Only a local edit names the preceding head here.
     const follows = (v: Revision | null) =>
       v?.device === store.device.id && !v.merged && v.parent === live.revision;
@@ -496,11 +524,11 @@ function compare(
   }
   const before = { revision, isGone: live !== undefined && !revision };
   const wasHere = was !== undefined && !was.deleted;
-  if (deleted) return wasHere ? { change: "deleted", before } : { before };
-  if (!was) return { change: "new", before };
-  if (!wasHere) return { change: "back", before };
+  if (deleted) return wasHere ? { change: "deleted", before, beforePos } : { before, beforePos };
+  if (!was) return { change: "new", before, beforePos };
+  if (!wasHere) return { change: "back", before, beforePos };
   const isSame = was.revision === head || (revision && now && isAlike(revision, now));
-  return isSame ? { before } : { change: "changed", before };
+  return isSame ? { before, beforePos } : { change: "changed", before, beforePos };
 }
 
 /** Nobody wrote anything when a device merged two versions. */

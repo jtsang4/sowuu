@@ -45,6 +45,13 @@ export const troubleSchema = z.object({
 });
 export type Trouble = z.infer<typeof troubleSchema>;
 
+/** Up to where somebody looked at the Overview on one device. */
+export const lookedSchema = z.object({
+  time: z.number(),
+  seq: z.int().positive(),
+});
+export type Looked = z.infer<typeof lookedSchema>;
+
 const reportSchema = z.object({
   name: z.string(),
   /** As in addresses. Versions until 0.6.0 do not say it. */
@@ -75,6 +82,8 @@ const reportSchema = z.object({
     .record(z.string(), z.array(z.enum(["text", "recognised"])))
     .optional()
     .catch(undefined),
+  /** Up to where somebody looked at the Overview there. Versions until 0.9.1 do not say it. */
+  looked: lookedSchema.optional().catch(undefined),
 });
 export type DeviceReport = z.infer<typeof reportSchema>;
 
@@ -83,7 +92,7 @@ const DELAY = 2000;
  * Messages can contain times or numbers that differ after each attempt, and a source can fail now and
  * then. Such news waits, so that it does not make a new version each time.
  */
-const MINOR_NEWS = 30 * 60_000;
+export const MINOR_NEWS = 30 * 60_000;
 
 /**
  * What each device tells the others about itself. A login that expired on a server without a screen
@@ -99,6 +108,7 @@ export class DeviceReports {
   #due = Infinity;
   #isStopped = false;
   #written = -Infinity;
+  #toldLooked = -Infinity;
   /** When it last told of a failure that may pass by itself. */
   readonly #toldFailure = new Map<string, number>();
 
@@ -169,12 +179,15 @@ export class DeviceReports {
     const failures = Object.keys(next.quiet).filter(
       (key) => next.quiet[key]?.kind === "error" && !last?.quiet[key],
     );
+    const hasLooked = canonicalJson(last?.looked) !== canonicalJson(next.looked);
     let previous = this.#written;
     for (const key of failures)
       previous = Math.min(previous, this.#toldFailure.get(key) ?? -Infinity);
+    if (hasLooked) previous = Math.min(previous, this.#toldLooked);
     const wait = previous + MINOR_NEWS - now;
     if (last && isMinor(last, next) && wait > 0) return this.touch(wait);
     this.#written = now;
+    if (hasLooked) this.#toldLooked = now;
     for (const [key, time] of this.#toldFailure) {
       if (time + MINOR_NEWS <= now) this.#toldFailure.delete(key);
     }
@@ -204,7 +217,7 @@ function canonical(report: DeviceReport, withMinor = true): string {
         canonicalJson(t.offer),
       ])
       .sort(([a], [b]) => (String(a) < String(b) ? -1 : 1));
-  const { name, slug, platform, version, left, note, zone, notified, extract } = rest;
+  const { name, slug, platform, version, left, note, zone, notified, extract, looked } = rest;
   return JSON.stringify([
     name,
     slug,
@@ -221,6 +234,7 @@ function canonical(report: DeviceReport, withMinor = true): string {
     zone,
     notified && withoutRepeats(notified),
     canonicalJson(extract),
+    withMinor ? looked : null,
   ]);
 }
 

@@ -1254,8 +1254,10 @@ export class Store {
         "UPDATE resources SET server = NULL, inflight = NULL WHERE instr(path, ? || '/') = 1",
         name,
       );
+      this.db.run("UPDATE moves SET seq = NULL WHERE instr(path, ? || '/') = 1", name);
       this.db.run("DELETE FROM uploaded WHERE space = ?", id);
       this.db.setKv(`observed:${name}`, undefined);
+      if (name === "personal") this.db.setKv("looked", undefined);
       for (const key of ["position", "rejected"]) this.db.setKv(`sync:${id}:${key}`, undefined);
     });
   }
@@ -1286,7 +1288,7 @@ export class Store {
   }
 
   /** Records the server's latest revision and combines it with local changes. */
-  integrate(theirs: Revision): void {
+  integrate(theirs: Revision, seq?: number): void {
     const { path } = theirs;
     // Without this, an edit is merged later, when the files are written.
     const state = this.#attempt(path, () => this.#absorb(path));
@@ -1312,6 +1314,7 @@ export class Store {
         theirs.id,
         path,
       );
+      if (seq !== undefined) this.noteSeq(path, theirs.id, seq);
     });
     this.#show(path, state);
     if (theirs.deleted) this.#retryBlocked();
@@ -1410,13 +1413,26 @@ export class Store {
     return false;
   }
 
-  markAccepted(path: string, revisionId: string): void {
-    this.db.run(
-      "UPDATE resources SET server = ?, inflight = NULL WHERE path = ?",
-      revisionId,
-      path,
-    );
+  markAccepted(path: string, revisionId: string, seq?: number): void {
+    this.db.transaction(() => {
+      this.db.run(
+        "UPDATE resources SET server = ?, inflight = NULL WHERE path = ?",
+        revisionId,
+        path,
+      );
+      if (seq !== undefined) this.noteSeq(path, revisionId, seq);
+    });
     this.#touch(path);
+  }
+
+  /** Notes the server's number for a revision that is already in `moves`. */
+  noteSeq(path: string, revisionId: string, seq: number): void {
+    this.db.run(
+      "UPDATE moves SET seq = ? WHERE path = ? AND revision = ? AND seq IS NULL",
+      seq,
+      path,
+      revisionId,
+    );
   }
 
   wantsContent(path: string, entry: FileEntry): boolean {

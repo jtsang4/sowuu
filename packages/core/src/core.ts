@@ -20,6 +20,7 @@ import { readConfig, Secrets, writeConfig } from "./config.ts";
 import {
   changesSince,
   compareFile,
+  markPosition,
   textOf,
   type FileDiff,
   type OverviewChanges,
@@ -70,10 +71,10 @@ import { hasFailed, Subscriptions } from "./extensions/subscriptions.ts";
 import type { SubscriptionInfo } from "./extensions/subscriptions.ts";
 import { barePath, COMPUTER, Notifications } from "./notifications.ts";
 import type { Ending } from "./notifications.ts";
-import { DeviceReports } from "./reports.ts";
+import { DeviceReports, MINOR_NEWS } from "./reports.ts";
 import { Pause } from "./pause.ts";
 import type { PauseStatus } from "./pause.ts";
-import type { DeviceReport, Trouble } from "./reports.ts";
+import type { DeviceReport, Looked, Trouble } from "./reports.ts";
 import { copyName, filesOf, Store } from "./store.ts";
 import type {
   CollectedItem,
@@ -567,7 +568,12 @@ export class Core {
       else if (paths.some((p) => this.subscriptions.ownsSetting(p))) this.subscriptions.reconcile();
       this.processors.kick();
       this.extractors.kick();
-      if (paths.some((p) => this.#reports.owns(p))) this.#followZone();
+      if (paths.some((p) => this.#reports.owns(p))) {
+        this.#followZone();
+        if (paths.some((p) => this.#reports.owns(p) && !p.endsWith(`/${this.store.device.id}`))) {
+          this.events.emit("status");
+        }
+      }
       if (this.#agentNote.concerns(paths)) {
         this.#agentNote.look();
         this.events.emit("status");
@@ -845,6 +851,7 @@ export class Core {
       root: this.store.root,
       device: this.store.device,
       zone: this.#latestZone() ?? null,
+      looked: this.#otherLooked(),
       policy: this.store.policy,
       receiveOnly: this.#config.receiveOnly,
       devices: this.#devices(),
@@ -1226,9 +1233,28 @@ export class Core {
     return { ...this.#listed(added), replaced: replace };
   }
 
-  /** The person has these in front of them. */
-  seen({ revisions }: { revisions: string[] }): void {
-    this.#notifications.see(revisions);
+  /** The person has these in front of them, or interacted with the Overview up to `mark`. */
+  seen({ revisions = [], mark }: { revisions?: string[]; mark?: string }): { seq: number | null } {
+    if (revisions.length) this.#notifications.see(revisions);
+    return { seq: mark ? this.#noteLooked(mark) : null };
+  }
+
+  #noteLooked(mark: string): number | null {
+    const upto = markPosition(this.store, mark);
+    if (upto === null) return null;
+    const runner = this.#spaces.get("personal");
+    if (!runner) return null;
+    const seq = runner.space.syncedSeq(upto);
+    if (seq === null || !runner.space.sends) return seq;
+    const now = Date.now();
+    const prev = this.store.db.kv<Looked>("looked");
+    if (prev && seq <= prev.seq && now - prev.time < MINOR_NEWS) return seq;
+    this.store.db.setKv("looked", {
+      time: now,
+      seq: Math.max(seq, prev?.seq ?? 0),
+    } satisfies Looked);
+    this.#reports.touch();
+    return seq;
   }
 
   notifications() {
@@ -1321,6 +1347,7 @@ export class Core {
       this.#deviceNames(),
       (origin) => this.subscriptions.authoredBy(origin),
       request.overview && this.actions.settled(),
+      request.overview?.lastVisit ? this.#otherLooked()?.seq : undefined,
     );
   }
 
@@ -2473,6 +2500,18 @@ export class Core {
     return this.#others().get(device)?.left ? NOBODY : device;
   }
 
+  /** The furthest another device of this person has looked at the Overview. */
+  #otherLooked(): Looked | null {
+    let best: Looked | null = null;
+    for (const { looked } of this.#others().values()) {
+      if (!looked) continue;
+      if (!best || looked.seq > best.seq || (looked.seq === best.seq && looked.time > best.time)) {
+        best = looked;
+      }
+    }
+    return best;
+  }
+
   /** What does not work here, for the other devices. */
   #report(): DeviceReport {
     const { name, slug } = this.store.device;
@@ -2490,6 +2529,7 @@ export class Core {
       zone: this.store.db.kv<Zone>("zone"),
       notified: this.#notifications.own,
       extract: this.extractors.capabilities(),
+      looked: this.store.db.kv<Looked>("looked"),
     };
     const said = (message: string | null) => (message ? { message } : {});
     for (const { id, error, state } of this.extensions.list()) {

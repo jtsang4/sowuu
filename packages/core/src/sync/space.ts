@@ -199,6 +199,26 @@ export class SpaceSync {
     return syncStatus(this.#store, this.membership.name, this.membership.space, this.sends);
   }
 
+  /** Highest server change shown up to `upto`, with no earlier commit missing or refused. */
+  syncedSeq(upto: number): number | null {
+    let ceiling = this.#position.seq;
+    for (const { seq } of Object.values(this.#rejected())) ceiling = Math.min(ceiling, seq - 1);
+    const { name } = this.membership;
+    const unseen = this.#store.db.get<{ seq: number | null }>(
+      "SELECT min(seq) AS seq FROM moves WHERE position > ? AND seq IS NOT NULL AND instr(path, ? || '/') = 1",
+      upto,
+      name,
+    )?.seq;
+    if (unseen != null) ceiling = Math.min(ceiling, unseen - 1);
+    const seq = this.#store.db.get<{ seq: number | null }>(
+      "SELECT max(seq) AS seq FROM moves WHERE position <= ? AND seq IS NOT NULL AND seq <= ? AND instr(path, ? || '/') = 1",
+      upto,
+      ceiling,
+      name,
+    )?.seq;
+    return seq && seq > 0 ? seq : null;
+  }
+
   listen(onChange: () => void, signal: AbortSignal): Promise<void> {
     return this.#api.listen(onChange, signal);
   }
@@ -221,8 +241,9 @@ export class SpaceSync {
       this.membership.name,
     );
     await each(rows, async ({ path, inflight }) => {
-      if (await this.#api.isAccepted(inflight as string)) {
-        this.#store.markAccepted(path, inflight as string);
+      const seq = await this.#api.isAccepted(inflight as string);
+      if (seq !== null) {
+        this.#store.markAccepted(path, inflight as string, seq);
       } else {
         this.#store.db.run("UPDATE resources SET inflight = NULL WHERE path = ?", path);
       }
@@ -339,7 +360,10 @@ export class SpaceSync {
     }
     const { path } = revision;
     const row = this.#store.row(path);
-    if (row?.server === revision.id) return null;
+    if (row?.server === revision.id) {
+      this.#store.noteSeq(path, revision.id, commit.seq);
+      return null;
+    }
     if (this.#store.isSuperseded(path, revision.id)) {
       return PROBLEMS.older;
     }
@@ -354,7 +378,7 @@ export class SpaceSync {
     // The content of a revision that was just replaced may be gone. Its successor follows.
     if (lacking.length > 0 && !(await this.#find(commit))) return "replaced";
     this.#rememberUploaded(revision);
-    this.#store.integrate(revision);
+    this.#store.integrate(revision, commit.seq);
     if (isPause(path)) this.#store.flush();
     this.#store.reportSync(path, null);
     return null;
@@ -471,11 +495,12 @@ export class SpaceSync {
   /** Returns false when another device was faster and its changes have to be merged first. */
   async #push(rejected: Rejected): Promise<boolean> {
     let complete = true;
+    const accepted = new Set<number>();
     const send = async ({ path }: ResourceRow) => {
       // Leave local edits pending until we can merge the server's version.
       if (this.#resourceId(path) in rejected) return;
       try {
-        if (await this.#send(path)) this.#store.reportSync(path, null);
+        if (await this.#send(path, accepted)) this.#store.reportSync(path, null);
         else complete = false;
       } catch (error) {
         const message = problemOf(error);
@@ -505,7 +530,15 @@ export class SpaceSync {
     return complete;
   }
 
-  async #send(path: string): Promise<boolean> {
+  /** Advance the cursor across our own accepted commits when nothing came in between. */
+  #advance(accepted: Set<number>): void {
+    const position = this.#position;
+    const before = position.seq;
+    while (accepted.delete(position.seq + 1)) position.seq++;
+    if (position.seq > before) this.#store.db.setKv(`${this.#key}:position`, position);
+  }
+
+  async #send(path: string, accepted = new Set<number>()): Promise<boolean> {
     const row = this.#store.row(path) as ResourceRow;
     const head = this.#store.revision(row.head) as Revision;
     if (row.server === row.head) return true;
@@ -534,8 +567,12 @@ export class SpaceSync {
       this.#store.db.run("UPDATE resources SET inflight = ? WHERE path = ?", head.id, path);
       const result = await this.#api.commit(commit);
       if (result.status === "accepted") {
-        this.#remember(result);
-        this.#store.markAccepted(path, head.id);
+        this.#store.db.transaction(() => {
+          this.#remember(result);
+          this.#store.markAccepted(path, head.id, result.seq);
+          accepted.add(result.seq);
+          this.#advance(accepted);
+        });
         return true;
       }
       this.#store.db.run("UPDATE resources SET inflight = NULL WHERE path = ?", path);
