@@ -2760,10 +2760,10 @@ agents
   );
 
 agents
-  .command("tools")
+  .command("tools [names...]")
   .description("List names of programs, skills and connectors agents can use here")
-  .action(() => {
-    const tools = findTools(homedir());
+  .action((names: string[]) => {
+    const tools = findTools(homedir(), names.length ? names : undefined);
     print(tools, () => describeTools(tools));
   });
 

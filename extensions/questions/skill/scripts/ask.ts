@@ -315,10 +315,10 @@ async function actOf(given: Given, root: string, resources: Reading): Promise<Ac
     if (!words) return undefined;
     const act = { words: words.trim(), ...(text && { text }) };
     if (!name) return { yours: act };
-    const means = await findMeans(name, root);
-    if (means) return { step: { ...act, with: means } };
     if (/\/scripts\/[^/]+\.ts$/.test(name))
       throw new Error("A script of a skill goes into --step-script, and not into --step-with");
+    const means = await findMeans(name, root);
+    if (means) return { step: { ...act, with: means } };
     throw new Failed(
       `${name} was not found in the PATH of this command, and is no skill or connection of an agent here. If it is elsewhere or comes with the system, give its full path. If something else here can do it, as the page about this computer says, name that. If not, leave --step-with out and ask the person to do it themselves, also in the title`,
       NOT_HERE,

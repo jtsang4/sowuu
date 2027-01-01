@@ -32,7 +32,12 @@ function isName(text: string): boolean {
   );
 }
 
-function shown(all: string[], listed = all): Names {
+function shown(all: string[], listed = all, wanted?: string[]): Names {
+  if (wanted?.length) {
+    const ask = new Set(wanted.map((name) => name.toLowerCase()));
+    const names = [...new Set(all)].filter((name) => ask.has(name.toLowerCase()));
+    return { names: names.sort((a, b) => a.localeCompare(b)), more: 0 };
+  }
   const names = [...new Set(listed)].filter(isName).slice(0, MOST);
   return {
     names: names.sort((a, b) => a.localeCompare(b)),
@@ -81,14 +86,14 @@ function programsIn(dir: string): string[] {
 }
 
 /** What somebody chose by hand is in small directories, and what a package manager fills is large. */
-function programs(): Names {
+function programs(wanted?: string[]): Names {
   const each = [...new Set(pathDirs().map((dir) => resolve(dir)))]
     .filter((dir) => !isSystem(dir))
     .map(programsIn)
     .sort((a, b) => a.length - b.length);
   let room = MOST;
   const small = each.filter((names) => (room -= names.length) >= 0);
-  return shown(each.flat(), small.flat());
+  return shown(each.flat(), small.flat(), wanted);
 }
 
 /** The names of the servers, and nothing else of the file. */
@@ -103,7 +108,7 @@ function connectorsIn(file: string): string[] {
 }
 
 /** What the agents on this device can use, by name only. It does not say what the person lets them do with it. */
-export function findTools(home: string): Tools {
+export function findTools(home: string, wanted?: string[]): Tools {
   const dirs = findAgents(home, process.env).map(({ file }) => dirname(file));
   dirs.push(join(home, ".agents"), join(home, ".gemini/antigravity-cli"));
   const skills = dirs.flatMap((dir) =>
@@ -115,9 +120,9 @@ export function findTools(home: string): Tools {
   const connectors = dirs.flatMap((dir) => files.map((name) => join(dir, name)));
   connectors.push(join(home, ".claude.json"));
   return {
-    programs: programs(),
-    skills: shown(skills),
-    connectors: shown(connectors.flatMap(connectorsIn)),
+    programs: programs(wanted),
+    skills: shown(skills, skills, wanted),
+    connectors: shown(connectors.flatMap(connectorsIn), undefined, wanted),
   };
 }
 

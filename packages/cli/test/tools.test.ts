@@ -25,7 +25,10 @@ function somebody() {
       SystemRoot: process.env.SystemRoot,
       PATH: dirs.map((dir) => join(home, dir)).join(delimiter),
     };
-    const command = [CLI, ...args, "agents", "tools"];
+    const [flags, names] = args.includes("--")
+      ? [args.slice(0, args.indexOf("--")), args.slice(args.indexOf("--"))]
+      : [args, []];
+    const command = [CLI, ...flags, "agents", "tools", ...names];
     return (await promisify(execFile)(process.execPath, command, { env, timeout: 20_000 })).stdout;
   };
   return {
@@ -123,4 +126,22 @@ test("the list says that it permits nothing by itself", async () => {
   expect(said).toMatch(/permits nothing.*look after their affairs.*what those affairs need/);
   expect(said).toMatch(/plain request to set up Sowuu, ask first/);
   expect(said).toMatch(/Sending, spending, changing and deleting always wait for their yes/);
+});
+
+test("naming tools checks hidden and overflow entries without listing the rest", async () => {
+  const { write, tools } = somebody();
+  for (let i = 0; i < 160; i++) write(`.claude/skills/skill-${i}/SKILL.md`, "");
+  write(
+    ".claude.json",
+    JSON.stringify({ mcpServers: { "acme.mail": {}, "secret-token-a1b2c3d4e5f6g7h8": {} } }),
+  );
+  const full = JSON.parse(await tools([], "--json")) as Tools;
+  expect(full.skills.more).toBe(10);
+  expect(full.connectors).toEqual({ names: [], more: 2 });
+  const checked = JSON.parse(
+    await tools([], "--json", "--", "ACME.MAIL", "skill-155", "no-such-tool"),
+  ) as Tools;
+  expect(checked.connectors).toEqual({ names: ["acme.mail"], more: 0 });
+  expect(checked.skills).toEqual({ names: ["skill-155"], more: 0 });
+  expect(JSON.stringify(checked)).not.toContain("secret-token");
 });

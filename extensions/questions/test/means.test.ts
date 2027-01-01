@@ -356,3 +356,29 @@ test("expired open cards are not mutated when their program disappears", async (
   await expect(goOn(laptop, path)).rejects.toThrow("There is no new answer");
   expect((await laptop.question(path)).revision).toBe(before);
 });
+
+test("agent connectors and skills work end-to-end as --step-with, including hidden names", async () => {
+  const config = join(laptop.home, ".claude.json");
+  fs.writeFileSync(config, JSON.stringify({ mcpServers: { postbox: {}, "acme.mail": {} } }));
+  try {
+    const path = await askWith({ "step-with": "postbox" });
+    expect((await laptop.question(path)).meta).toMatchObject({
+      consent: "asked",
+      asked: { step: { with: { name: "postbox" } } },
+    });
+    const hidden = await askWith({ "step-with": "acme.mail" });
+    expect((await laptop.question(hidden)).meta).toMatchObject({
+      consent: "asked",
+      asked: { step: { with: { name: "acme.mail" } } },
+    });
+    await agree(laptop, path);
+    agentSays(place, { done: true, begun: true, result: "Sent by postbox." });
+    expect(await goOn(laptop, path)).toBe("Sent by postbox.");
+    // Removing the connector after agreement blocks execution without dropping consent.
+    await agree(laptop, hidden);
+    fs.rmSync(config);
+    await expect(goOn(laptop, hidden)).rejects.toThrow("acme.mail was not found on this computer");
+  } finally {
+    fs.rmSync(config, { force: true });
+  }
+});

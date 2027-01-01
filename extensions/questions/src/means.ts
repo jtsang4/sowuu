@@ -39,16 +39,46 @@ function findProgram(name: string, root: string): string | undefined {
     .find((file) => isProgram(file, root));
 }
 
+interface ToolList {
+  names: string[];
+  more: number;
+}
+const isToolList = (v: unknown): v is ToolList =>
+  typeof v === "object" &&
+  v !== null &&
+  Array.isArray((v as ToolList).names) &&
+  (v as ToolList).names.every((n) => typeof n === "string") &&
+  typeof (v as ToolList).more === "number";
+
 /** The skills and connections of the agents here. Sowuu knows their names and never reads how they log in. */
-async function ofAgents(): Promise<string[]> {
-  const { skills, connectors } = JSON.parse(await sowuu(["--json", "agents", "tools"])) as {
-    skills: { name: string }[];
-    connectors: string[];
-  };
-  return [...skills.map(({ name }) => name), ...connectors];
+async function ofAgents(wanted?: string[]): Promise<{ names: string[]; more: number }> {
+  let parsed: unknown;
+  try {
+    const args = wanted?.length
+      ? ["--json", "agents", "tools", "--", ...wanted]
+      : ["--json", "agents", "tools"];
+    parsed = JSON.parse(await sowuu(args));
+  } catch (error) {
+    throw new Error(`Could not check the tools of agents here: ${(error as Error).message}`, {
+      cause: error,
+    });
+  }
+  const { skills, connectors } = (parsed ?? {}) as Record<string, unknown>;
+  if (!isToolList(skills) || !isToolList(connectors)) {
+    throw new Error("Could not check the tools of agents here: unexpected answer");
+  }
+  return { names: [...skills.names, ...connectors.names], more: skills.more + connectors.more };
 }
 
 const isNamed = (name: string) => (other: string) => other.toLowerCase() === name.toLowerCase();
+
+async function findAgentTool(names: string[]): Promise<string | undefined> {
+  const match = (tools: string[]) => names.flatMap((n) => tools.filter(isNamed(n)))[0];
+  const list = await ofAgents();
+  const found = match(list.names);
+  if (found || list.more === 0) return found;
+  return match((await ofAgents(names)).names);
+}
 
 /** What somebody names as the program for a step, or null if it is not on this device. */
 export async function findMeans(given: string, root: string): Promise<Means | null> {
@@ -59,14 +89,13 @@ export async function findMeans(given: string, root: string): Promise<Means | nu
     const path = findProgram(name, root);
     if (path) return { name: basename(name), path };
   }
-  const tools = await ofAgents().catch(() => []);
-  const name = names.flatMap((n) => tools.filter(isNamed(n)))[0];
+  const name = await findAgentTool(names);
   return name ? { name } : null;
 }
 
 /** Where it is now, or null if nobody finds it. */
 export async function stillHere({ name, path }: Means, root: string): Promise<Means | null> {
-  if (!path) return (await ofAgents().catch(() => [])).some(isNamed(name)) ? { name } : null;
+  if (!path) return (await findAgentTool([name])) ? { name } : null;
   // Some version managers give each session a directory of its own.
   const now = isProgram(path, root) ? path : findProgram(name, root);
   return now ? { name, path: now } : null;

@@ -1,15 +1,25 @@
 import * as fs from "node:fs";
 import { tmpdir } from "node:os";
 import { delimiter, join } from "node:path";
-import { afterEach, expect, test, vi } from "vite-plus/test";
-import { findMeans } from "../src/means.ts";
+import { afterEach, beforeEach, expect, test, vi } from "vite-plus/test";
+import { findMeans, stillHere } from "../src/means.ts";
 
+const CLI = join(import.meta.dirname, "../../../packages/cli/dist/main.mjs");
 const temps: string[] = [];
 const makeTemp = () => {
   const dir = fs.realpathSync(fs.mkdtempSync(join(tmpdir(), "means-lookup-")));
   temps.push(dir);
   return dir;
 };
+
+beforeEach(() => {
+  const home = makeTemp();
+  vi.stubEnv("SOWUU_CLI", CLI);
+  vi.stubEnv("HOME", home);
+  vi.stubEnv("USERPROFILE", home);
+  vi.stubEnv("CLAUDE_CONFIG_DIR", join(home, ".claude"));
+  vi.stubEnv("CODEX_HOME", join(home, ".codex"));
+});
 
 afterEach(() => {
   vi.unstubAllEnvs();
@@ -85,3 +95,34 @@ test.skipIf(process.platform === "win32")(
     expect(await findMeans("evil", root)).toBeNull();
   },
 );
+
+test("finds real agent skills, connectors, and hidden entries via sowuu agents tools, and surfaces errors", async () => {
+  const home = process.env.HOME!;
+  fs.mkdirSync(join(home, ".claude/skills/kiln-desk"), { recursive: true });
+  fs.writeFileSync(join(home, ".claude/skills/kiln-desk/SKILL.md"), "# kiln\n");
+  fs.writeFileSync(
+    join(home, ".claude.json"),
+    JSON.stringify({ mcpServers: { postbox: {}, "acme.mail": {} } }),
+  );
+  vi.stubEnv("PATH", "");
+
+  expect(await findMeans("postbox", "/context")).toEqual({ name: "postbox" });
+  expect(await findMeans("POSTBOX send", "/context")).toEqual({ name: "postbox" });
+  expect(await findMeans("kiln-desk", "/context")).toEqual({ name: "kiln-desk" });
+  expect(await findMeans("acme.mail", "/context")).toEqual({ name: "acme.mail" });
+  expect(await findMeans("no-such-tool", "/context")).toBeNull();
+  expect(await stillHere({ name: "postbox" }, "/context")).toEqual({ name: "postbox" });
+  expect(await stillHere({ name: "acme.mail" }, "/context")).toEqual({ name: "acme.mail" });
+  expect(await stillHere({ name: "no-such-tool" }, "/context")).toBeNull();
+
+  // Command failure or unexpected output must throw, never report "not found".
+  const broken = join(home, "broken.mjs");
+  fs.writeFileSync(broken, 'console.log("{}")\n');
+  vi.stubEnv("SOWUU_CLI", broken);
+  await expect(findMeans("postbox", "/context")).rejects.toThrow("Could not check the tools");
+  await expect(stillHere({ name: "postbox" }, "/context")).rejects.toThrow(
+    "Could not check the tools",
+  );
+  vi.stubEnv("SOWUU_CLI", join(home, "missing.mjs"));
+  await expect(findMeans("postbox", "/context")).rejects.toThrow("Could not check the tools");
+});
