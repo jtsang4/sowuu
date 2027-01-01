@@ -17,7 +17,9 @@ import {
   dateText,
   localDate,
   localDay,
+  localTime,
   needsPerson,
+  parseDate,
   standingOf,
 } from "@sowuu/core/dates";
 import type { TypeDates } from "@sowuu/core/dates";
@@ -277,14 +279,6 @@ const ago = (time: number, now = Date.now()) => {
   return minutes < 0 ? `in ${amount}` : `${amount} ago`;
 };
 
-/** On the clock of this device, in the form that `--since` and `LIST.md` have. */
-function dateAndTime(time: number): string {
-  const date = new Date(time);
-  const two = (n: number) => String(n).padStart(2, "0");
-  const day = [date.getFullYear(), two(date.getMonth() + 1), two(date.getDate())].join("-");
-  return `${day} ${two(date.getHours())}:${two(date.getMinutes())}`;
-}
-
 const root = () => {
   const config = readConfig(home);
   if (!config) throw new NotSetUpError();
@@ -385,8 +379,8 @@ const sourceName = ({ title, values = [] }: Pick<Need, "title" | "values">) =>
 const hintLine = ({ hint }: Pick<Trouble, "hint">) => (hint ? `\n  ${atRoot(hint, root())}` : "");
 
 const describeTrouble = ({ kind, message, since, neverSucceeded, lastSeen, hint }: Trouble) =>
-  `${message || TROUBLES[kind]}${lastSeen ? ` ${dateAndTime(lastSeen)}` : ""}${
-    since ? ` (last up to date ${dateAndTime(since)})` : neverSucceeded ? " (never up to date)" : ""
+  `${message || TROUBLES[kind]}${lastSeen ? ` ${localTime(lastSeen)}` : ""}${
+    since ? ` (last up to date ${localTime(since)})` : neverSucceeded ? " (never up to date)" : ""
   }${hint?.startsWith("sowuu ") ? "\n  Your agent can repair it with:" : ""}${hintLine({ hint })}`;
 
 const describeOutdated = (source: Outdated) => {
@@ -398,7 +392,7 @@ const describeOutdated = (source: Outdated) => {
   const why =
     kind === "error"
       ? since
-        ? `last up to date ${dateAndTime(since)}`
+        ? `last up to date ${localTime(since)}`
         : source.neverSucceeded
           ? "never up to date"
           : "check failed"
@@ -542,10 +536,7 @@ type AutomaticPause = NonNullable<Awaited<ReturnType<Client["pause"]>>>;
 
 function describePause(pause: AutomaticPause): string {
   const { device, since, stopping, sending, pending, older, confirmed } = pause;
-  const when = new Date(since).toLocaleString("en-GB", {
-    dateStyle: "medium",
-    timeStyle: "medium",
-  });
+  const when = localTime(since);
   const lines = [
     stopping ? "Stopping automatic runs…" : `Automatic runs paused since ${when} from ${device}.`,
   ];
@@ -1078,7 +1069,7 @@ async function readFile(client: Client, uri: string, file: string, revision?: st
   if (found.size === null) {
     const { gone } = found;
     if (revision !== undefined || !gone) throw new Error(`${path} is not in this version`);
-    const date = new Date(gone.time).toLocaleString();
+    const date = localTime(gone.time);
     throw new Error(
       [
         gone.to
@@ -1175,9 +1166,11 @@ program
           ? `written by: ${r.actor}`
           : null;
       print({ ...r, source }, () => {
-        const meta = Object.entries(r.meta).map(
-          ([k, v]) => `${k}: ${typeof v === "string" ? v : JSON.stringify(v)}`,
-        );
+        const meta = Object.entries(r.meta).map(([k, v]) => {
+          if (typeof v !== "string") return `${k}: ${JSON.stringify(v)}`;
+          const parsed = /^\d{4}-\d\d-\d\d[T ]\d\d:\d\d/.test(v.trim()) ? parseDate(v) : null;
+          return `${k}: ${parsed ? localDate(parsed) : v}`;
+        });
         return [
           `# ${r.title}`,
           shown(r.dir),
@@ -1270,7 +1263,7 @@ program
           .map((r) =>
             [
               r.id,
-              new Date(r.time).toLocaleString(),
+              localTime(r.time),
               describeVersion(r),
               describeAuthor({ actor: r.actor, device: r.deviceName }),
             ]
@@ -1308,7 +1301,7 @@ program
       const { uri, file } = await located(client, path);
       const found = await client.compare({ uri, file, from, to });
       const label = (side: (typeof found)["from"]) =>
-        side ? `${side.id}  ${new Date(side.time).toLocaleString()}` : "";
+        side ? `${side.id}  ${localTime(side.time)}` : "";
       print(found, () =>
         found.files
           .flatMap(({ file: name, from: old, change, sizes, hunks, why }) => {
@@ -1373,7 +1366,7 @@ program
         const was = result.was === result.file ? "" : `, when it was ${result.was}`;
         print({ uri, ...result }, () =>
           result.changed
-            ? `Restored ${fileAt(uri, result.file)} from ${new Date(result.time).toLocaleString()}${was}. Other files stay as they are.`
+            ? `Restored ${fileAt(uri, result.file)} from ${localTime(result.time)}${was}. Other files stay as they are.`
             : `${fileAt(uri, result.file)} is already like that.`,
         );
       },
@@ -1975,7 +1968,7 @@ const watching = ({ state: { error } }: Subscriptions[number]): Trouble | null =
 function describePulling(s: Subscriptions[number]): string {
   const { lastRun, lastSuccess } = s.state;
   if (!s.enabled) {
-    return `paused${lastSuccess ? `, last up to date ${dateAndTime(lastSuccess)}` : ""}`;
+    return `paused${lastSuccess ? `, last up to date ${localTime(lastSuccess)}` : ""}`;
   }
   const failed = !s.blocked && (s.state.failures > 0 || s.state.unavailable);
   const done = s.notifies ? "sent" : "checked";
@@ -2939,7 +2932,7 @@ async function finish(code: number): Promise<never> {
   const status = reader?.status ?? connectedStatus;
   const stale =
     code === 0 && freshnessScope !== undefined && status
-      ? staleNotice(status, freshnessScope, ago, dateAndTime)
+      ? staleNotice(status, freshnessScope, ago, localTime)
       : null;
   if (reader) {
     const { endedAt } = reader;

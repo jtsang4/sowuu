@@ -1,4 +1,5 @@
 import { join } from "node:path";
+import { localIso } from "@sowuu/sdk";
 import { afterAll, beforeAll, expect, test } from "vite-plus/test";
 import { Place } from "./devices.ts";
 import type { Device } from "./devices.ts";
@@ -39,7 +40,7 @@ test("a question has what somebody needs to answer it, and what the next agent n
       status: "open",
       consent: "",
       about: ["sowuu://personal/note/days", "sowuu://personal/note/kin#陈家/陈冬.md"],
-      until: new Date("2999-05-04T12:00").toISOString(),
+      until: localIso(new Date("2999-05-04T12:00")),
       device: "laptop",
       asked: { by: "tester", choices: ["18:00", "19:00"], otherwise: draft.otherwise },
     },
@@ -199,12 +200,26 @@ test("a question is asked even if nobody can say whether somebody goes on by its
   expect((await laptop.question(path)).meta).toMatchObject({ status: "open" });
 });
 
-test("the same deadline reaches devices in different time zones", async () => {
-  for (const until of ["2999-01-03", "2999-01-03T09:10"]) {
-    const path = await laptop.ask({ title: "Time " + until + "?", otherwise: "Nothing.", until });
-    const local = until.includes("T") ? until : until + "T23:59:59.999";
-    expect((await laptop.question(path)).meta.until).toBe(new Date(local).toISOString());
-  }
+test("the same deadline reaches devices in different time zones, without inventing 23:59 for a day", async () => {
+  const dayPath = await laptop.ask({
+    title: "Time 2999-01-03?",
+    otherwise: "Nothing.",
+    until: "2999-01-03",
+  });
+  expect((await laptop.question(dayPath)).meta.until).toBe("2999-01-03");
+  expect(await laptop.cli("ls", "question", "--where", "status=open")).toContain(
+    "(until: 2999-01-03)",
+  );
+  expect(await laptop.cli("read", dayPath)).not.toContain("23:59");
+
+  const timedPath = await laptop.ask({
+    title: "Time 2999-01-03T09:10?",
+    otherwise: "Nothing.",
+    until: "2999-01-03T09:10",
+  });
+  const stored = (await laptop.question(timedPath)).meta.until as string;
+  expect(stored).toBe(localIso(new Date("2999-01-03T09:10")));
+  expect(Date.parse(stored)).toBe(new Date("2999-01-03T09:10").getTime());
 });
 
 test("what was answered about one file of a folder says nothing about the next file", async () => {

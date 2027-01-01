@@ -1,6 +1,7 @@
 import type { Json, OverviewCondition, TypeDate, TypeDefinition, Values } from "@sowuu/sdk";
 import { parseDate } from "@sowuu/ui/dates";
 import type { DateValue } from "@sowuu/ui/dates";
+export { parseDate };
 import type { OverviewItem } from "./core.ts";
 import { isWithin } from "./names.ts";
 
@@ -101,15 +102,20 @@ export function localDay(time: number): string {
   return `${String(d.getFullYear()).padStart(4, "0")}-${two(d.getMonth() + 1)}-${two(d.getDate())}`;
 }
 
+/** The local day and minute, as `2027-01-31 14:00`. */
+export function localTime(time: number): string {
+  const d = new Date(time);
+  return `${localDay(time)} ${two(d.getHours())}:${two(d.getMinutes())}`;
+}
+
 /** The local date at its own precision: `2027`, `2027-03`, `2027-03-05`, or `2027-03-05 14:00`. */
 export function localDate({ start, hasTime, precision }: DateValue): string {
   const d = new Date(start);
   const year = String(d.getFullYear()).padStart(4, "0");
   if (precision === "year") return year;
   if (precision === "month") return `${year}-${two(d.getMonth() + 1)}`;
-  const day = `${year}-${two(d.getMonth() + 1)}-${two(d.getDate())}`;
   // A background process from before an update says only whether there is a time.
-  return hasTime ? `${day} ${two(d.getHours())}:${two(d.getMinutes())}` : day;
+  return hasTime ? localTime(start) : localDay(start);
 }
 
 /** The last moment that belongs to a date. What is due in March is due on the 31st. */

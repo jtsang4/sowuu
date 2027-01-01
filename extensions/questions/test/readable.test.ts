@@ -1,6 +1,7 @@
 import * as fs from "node:fs";
 import type { TypesContext } from "@sowuu/sdk";
-import { expect, test } from "vite-plus/test";
+import { expect, test, vi } from "vite-plus/test";
+import { inOrder, readAnswer, writeAnswer } from "../src/answer.ts";
 import { foreign, plain, problemsOf } from "../src/readable.ts";
 import types from "../src/types.ts";
 
@@ -74,5 +75,27 @@ test("no text for agents names a button, because its label depends on the langua
   expect(files).toContain("questions/skill/scripts/ask.ts");
   for (const file of [...files, "questions/src/agent.ts"]) {
     expect(fs.readFileSync(new URL(file, root), "utf8"), file).not.toMatch(named);
+  }
+});
+
+test("two answers in the same second keep their exact millisecond order, beside old UTC answers", () => {
+  vi.useFakeTimers({ toFake: ["Date"] });
+  try {
+    vi.setSystemTime(Date.UTC(2027, 0, 1, 19, 48, 12, 120));
+    const first = writeAnswer("First", "desktop");
+    vi.setSystemTime(Date.UTC(2027, 0, 1, 19, 48, 12, 850));
+    const second = writeAnswer("Second", "desktop");
+    const legacy = readAnswer(
+      "answers/legacy.md",
+      '---\nauthor: "desktop"\ntime: 2027-01-01T19:48:12.500Z\n---\nMiddle\n',
+    );
+    const ordered = inOrder([
+      readAnswer(second.file, second.content),
+      legacy,
+      readAnswer(first.file, first.content),
+    ]);
+    expect(ordered.map((a) => a.text)).toEqual(["First", "Middle", "Second"]);
+  } finally {
+    vi.useRealTimers();
   }
 });

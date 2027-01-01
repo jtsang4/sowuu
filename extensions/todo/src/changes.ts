@@ -1,4 +1,5 @@
 // The rules for tasks and projects. The buttons of the app and the scripts of the skill share them.
+import { localIso } from "@sowuu/sdk";
 import type { Action, Context, Creation, Field, Fields } from "@sowuu/sdk";
 
 export const OPEN = ["open", "doing"];
@@ -85,7 +86,7 @@ export const note = {
   input: { text: { type: "text", label: "Note", required: true } },
   run({ input, actor }) {
     // One file per note, so that notes from several devices never conflict.
-    const time = new Date().toISOString();
+    const time = localIso();
     const name = `notes/${time.slice(0, 19).replaceAll(":", "")}-${crypto.randomUUID().slice(0, 4)}.md`;
     const text = `---\nauthor: ${JSON.stringify(actor)}\ntime: ${time}\n---\n${input.text as string}\n`;
     return { files: { [name]: text }, message: "Note added" };

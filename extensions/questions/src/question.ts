@@ -1,4 +1,5 @@
 // What a question is, and how one begins. This runs in the app too, so nothing of Node.js is here.
+import { localIso } from "@sowuu/sdk";
 import type { Creation, Json, Resource, Values } from "@sowuu/sdk";
 
 /** What is done after the person agreed: by a program, or by an agent that gets these words and has the means. */
@@ -112,7 +113,7 @@ export const newQuestion = (draft: Draft, device: string): Creation => ({
         consent: act?.step ? "asked" : "",
         ...(about?.length && { about }),
         ...(from && { from }),
-        date: new Date().toISOString(),
+        date: localIso(),
         ...(until && { until }),
         ...(next && { hasNext: true }),
         device,

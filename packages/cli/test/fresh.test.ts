@@ -94,4 +94,6 @@ test("sandboxNotice always stays a single line, whether healthy or stale", () =>
     expect(sandboxNotice(endedAt, stale)).toContain("this content may be out of date");
     expect(sandboxNotice(endedAt, stale)).toContain("Local snapshot");
   }
+  expect(sandboxNotice(NOW - 60_000, null)).toMatch(/\d{4}-\d{2}-\d{2} \d{2}:\d{2}/);
+  expect(sandboxNotice(NOW - 60_000, null)).not.toMatch(/[AP]M/);
 });

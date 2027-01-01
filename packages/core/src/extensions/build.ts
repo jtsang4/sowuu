@@ -1,7 +1,7 @@
 import * as fs from "node:fs";
 import { isBuiltin } from "node:module";
 import { basename, dirname, join } from "node:path";
-import { linkKey, sowuuCommand, windowsShell } from "@sowuu/sdk";
+import { linkKey, localIso, sowuuCommand, windowsShell } from "@sowuu/sdk";
 import { build, transform } from "esbuild";
 import type { BuildOptions, BuildResult, Plugin } from "esbuild";
 
@@ -11,6 +11,7 @@ export const defineTypes = (setup) => setup;
 export const sowuuCommand = ${sowuuCommand.toString()};
 export const windowsShell = ${windowsShell.toString()};
 export const linkKey = ${linkKey.toString()};
+export const localIso = ${localIso.toString()};
 export class SourceError extends Error {
   name = "SourceError";
   constructor(message, hint) { super(message); this.hint = hint; }

@@ -1,4 +1,5 @@
 // What can happen to a question. The buttons of the app and the scripts of the skill share these rules.
+import { localIso } from "@sowuu/sdk";
 import type { Action, Json, Resource, Values } from "@sowuu/sdk";
 import { ANSWER, writeAnswer } from "./answer.ts";
 import { askedIn, isOver, NEXT, storedIn } from "./question.ts";
@@ -68,7 +69,7 @@ export const troubleText = (trouble: Trouble) => {
 
 /** Whoever works longer than this is gone. */
 export const LONGEST = 30 * 60_000;
-const workingUntil = () => new Date(Date.now() + LONGEST).toISOString();
+const workingUntil = () => localIso(Date.now() + LONGEST);
 
 const json = (value: unknown) => value as Json;
 export const agreedIn = ({ meta }: Pick<Resource, "meta">) =>
@@ -157,7 +158,7 @@ export const agree = {
     }
     const agreed: Agreed = {
       base: resource.revision,
-      time: new Date().toISOString(),
+      time: localIso(),
       ...(words && { said: words }),
       ...(delta && { change: delta }),
     };
@@ -272,7 +273,7 @@ const workOf = (kind: Working["kind"], who: Who, by: string, answers: string[]):
   ...who,
   kind,
   by,
-  time: new Date().toISOString(),
+  time: localIso(),
   answers,
 });
 

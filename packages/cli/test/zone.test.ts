@@ -169,10 +169,17 @@ test("a server on another clock reads and writes dates where the person is", asy
   expect(await shelf.sowuu("ls", "note", "--since", "2027-02-11")).toContain("Late call");
   // The command has a clock of its own.
   expect(await shelf.sowuu("ls", "trip")).toContain("start: 2027-02-11 04:00");
+  // `read` and `history` print the same local YYYY-MM-DD HH:MM form, never raw UTC or locale AM/PM.
+  expect(await laptop.sowuu("read", "trip/one")).toContain("start: 2027-02-11 04:00");
+  expect(await shelf.sowuu("read", "trip/one")).toContain("start: 2027-02-11 04:00");
+  const history = await shelf.sowuu("history", "trip/one");
+  expect(history).toMatch(/\d{4}-\d{2}-\d{2} \d{2}:\d{2}/);
+  expect(history).not.toMatch(/[AP]M/);
 
   // What the person does elsewhere later counts, also with the summer time there.
   await shelf.client.here({ zone: "Europe/Berlin" });
   await arrives("Europe/Berlin");
+  expect(await shelf.sowuu("read", "trip/one")).toContain("start: 2027-02-10 21:00");
   await means("2027-02-10T18:00", "2027-02-10T17:00:00.000Z");
   await means("2027-07-10T18:00", "2027-07-10T16:00:00.000Z");
   await laptop.client.here({ zone: "Asia/Shanghai" });

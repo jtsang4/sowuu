@@ -546,7 +546,8 @@ test("what only programs need is one field that nobody has to read", async () =>
   later(3 * MINUTE);
   await a.poll();
   await a.finish();
-  const { date: _, ...meta } = reports()[0]!.meta;
+  const { date, ...meta } = reports()[0]!.meta;
+  expect(date).toMatch(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}[+-]\d{2}:\d{2}$/);
   expect(meta).toEqual({
     device: "pine",
     wish: "sowuu://personal/note/wish",

@@ -66,13 +66,8 @@ export function localDateFormat(options: Intl.DateTimeFormatOptions) {
 
 const day = localDateFormat({ month: "short", day: "numeric" });
 const dayOfYear = localDateFormat({ year: "numeric", month: "short", day: "numeric" });
-const clock = localDateFormat({ hour: "2-digit", minute: "2-digit", hour12: false });
-const second = localDateFormat({
-  hour: "2-digit",
-  minute: "2-digit",
-  second: "2-digit",
-  hour12: false,
-});
+const clock = localDateFormat({ timeStyle: "short" });
+const second = localDateFormat({ timeStyle: "medium" });
 const full = localDateFormat({ dateStyle: "medium", timeStyle: "short" });
 const month = localDateFormat({ month: "long" });
 const monthOfYear = localDateFormat({ year: "numeric", month: "long" });
@@ -129,6 +124,7 @@ export function exactTime(ms: number): string {
   return (today(date) ? second : full).format(date);
 }
 
+export const clockTime = (ms: number): string => clock.format(ms);
 export const fullDate = (ms: number): string => full.format(ms);
 export const longDay = (ms: number): string => dayOfYear.format(ms);
 export const fullMonth = (ms: number): string => monthOfYear.format(ms);

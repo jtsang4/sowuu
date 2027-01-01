@@ -1,3 +1,4 @@
+import { localTime } from "@sowuu/core/dates";
 import type { Status } from "./launch.ts";
 
 export const OFFLINE_STALE = 60_000;
@@ -51,10 +52,10 @@ export function sandboxNotice(endedAt: number | null, stale: string | null): str
   if (!stale) {
     return endedAt === null
       ? `Local snapshot. Recent changes may be missing. ${tail}`
-      : `Sowuu is not running. Local snapshot from ${new Date(endedAt).toLocaleString()}. ${tail} Ask to run \`sowuu daemon start\` outside the sandbox.`;
+      : `Sowuu is not running. Local snapshot from ${localTime(endedAt)}. ${tail} Ask to run \`sowuu daemon start\` outside the sandbox.`;
   }
   const lower = stale[0]!.toLowerCase() + stale.slice(1);
   return endedAt === null
     ? `Local snapshot; ${lower} ${tail}`
-    : `Sowuu is not running. Local snapshot from ${new Date(endedAt).toLocaleString()}; ${lower} ${tail} Ask to run \`sowuu daemon start\` outside the sandbox.`;
+    : `Sowuu is not running. Local snapshot from ${localTime(endedAt)}; ${lower} ${tail} Ask to run \`sowuu daemon start\` outside the sandbox.`;
 }

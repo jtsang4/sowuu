@@ -1,11 +1,6 @@
 import type { DateValue } from "@sowuu/ui/dates";
-import { localDateFormat, locale, monthName, now, t, yearName } from "@sowuu/ui";
+import { clockTime, localDateFormat, locale, monthName, now, t, yearName } from "@sowuu/ui";
 
-const clock = localDateFormat({
-  hour: "2-digit",
-  minute: "2-digit",
-  hour12: false,
-});
 const date = localDateFormat({ weekday: "short", month: "short", day: "numeric" });
 const long = localDateFormat({ weekday: "long", month: "long", day: "numeric" });
 
@@ -17,7 +12,8 @@ function dayOf(time: number): string {
   const local = day.toLocaleDateString("sv");
   if (local === dayBefore(1)) return t("yesterday");
   if (local === dayBefore(-1)) return t("tomorrow");
-  if (day.getFullYear() !== new Date(now()).getFullYear())
+  const midnight = (ms: number) => new Date(ms).setHours(0, 0, 0, 0);
+  if (Math.abs(Math.round((midnight(time) - midnight(now())) / 86_400_000)) >= 180)
     return day.toLocaleDateString(locale, { dateStyle: "medium" });
   // A weekday alone can be the one before or the one after.
   return date.format(time);
@@ -25,7 +21,7 @@ function dayOf(time: number): string {
 
 /** The day and the time. */
 export const moment = (time: number): string =>
-  t("{day}, {time}", { day: dayOf(time), time: clock.format(time) });
+  t("{day}, {time}", { day: dayOf(time), time: clockTime(time) });
 
 /** A whole day, month, or year needs no clock time. */
 export const end = ({

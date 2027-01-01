@@ -8,7 +8,7 @@ import type {
   ResourceChanges,
 } from "@sowuu/sdk";
 import { INDEX, uriOf } from "@sowuu/core/names";
-import { localDay } from "@sowuu/core/dates";
+import { localDay, localTime } from "@sowuu/core/dates";
 import { lostText } from "@sowuu/core/lines";
 import { AUTHORED_FIRST } from "@sowuu/core/messages";
 import type { UndoItem, UndoResult } from "@sowuu/core/undo";
@@ -35,7 +35,7 @@ export function describeChanges(found: ResourceChanges, path?: string, prefix?: 
     ...(notedFrom === undefined
       ? []
       : [
-          `Before ${new Date(notedFrom).toLocaleString()} only edit dates are known. Late arrivals may be missing.`,
+          `Before ${localTime(notedFrom)} only edit dates are known. Late arrivals may be missing.`,
         ]),
     ...describeAuthored(authored, (type) => command(type, since)),
     ...changes.flatMap((change) =>
@@ -205,7 +205,7 @@ export function describeUndo({ dryRun, items, counts, takeBack }: UndoResult, cl
         `changed ${item.steps} times in this stretch, cannot separate — check ${cli} history ${shown(item.dir)}`,
       item.later === "kept" && "later edit kept",
       item.later === "conflict" && "later edit clashes (conflict copy)",
-      item.written !== undefined && `written ${new Date(item.written).toLocaleString()}`,
+      item.written !== undefined && `written ${localTime(item.written)}`,
       item.reason && item.later !== "conflict" && item.reason,
     ].filter(Boolean);
     return `  ${shown(item.dir)}  ${inLine(item.title)}  (${notes.join(" · ")})`;

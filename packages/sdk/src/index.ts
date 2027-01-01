@@ -757,6 +757,18 @@ export function linkKey(link: string): string | null {
   return host.replace(/^www\./, "") + path + query + page;
 }
 
+/** An instant on the local clock with milliseconds and offset, such as `2027-01-02T03:45:12.345+08:00`. */
+export function localIso(time: number | Date = Date.now()): string {
+  // Extensions get the source of this function, so it uses nothing from outside it.
+  const d = time instanceof Date ? time : new Date(time);
+  const two = (n: number) => String(n).padStart(2, "0");
+  const ms = String(d.getMilliseconds()).padStart(3, "0");
+  const offset = -d.getTimezoneOffset();
+  const sign = offset < 0 ? "-" : "+";
+  const abs = Math.abs(offset);
+  return `${String(d.getFullYear()).padStart(4, "0")}-${two(d.getMonth() + 1)}-${two(d.getDate())}T${two(d.getHours())}:${two(d.getMinutes())}:${two(d.getSeconds())}.${ms}${sign}${two(Math.floor(abs / 60))}:${two(abs % 60)}`;
+}
+
 /** The `sowuu` field in an extension's `package.json`. */
 export interface ExtensionManifest {
   title: string;

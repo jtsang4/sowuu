@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { defineCollector, Unavailable } from "@sowuu/sdk";
+import { defineCollector, localIso, Unavailable } from "@sowuu/sdk";
 import type {
   Context,
   Resource,
@@ -287,7 +287,7 @@ async function record(
         .filter(Boolean)
         .join("\n\n");
   const meta: Values = {
-    date: new Date(attempt.start).toISOString(),
+    date: localIso(attempt.start),
     device: ctx.device.slug,
     wish: uri,
     ...(editsOnly && { "changed in this run": edited.map((c) => c.uri) }),

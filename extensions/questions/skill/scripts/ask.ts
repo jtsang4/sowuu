@@ -1,6 +1,7 @@
 import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { text as textOf } from "node:stream/consumers";
+import { localIso } from "@sowuu/sdk";
 import type { ResourceSummary, Values } from "@sowuu/sdk";
 import { defineScript } from "@sowuu/sdk/script";
 import { answeredAbout } from "../../src/answers.ts";
@@ -132,13 +133,16 @@ export default defineScript({
     }
     const problems = problemsOf(draft);
     if (problems.length > 0) throw new Error(problems.join("\n"));
-    if (until !== undefined && !(endOf(until) > Date.now())) {
+    const deadline = until?.trim();
+    if (deadline !== undefined && !(endOf(deadline) > Date.now())) {
       throw new Error(
         `--until has to be a later moment, such as 2027-01-31T18:00, and not ${until}`,
       );
     }
 
-    if (until !== undefined) draft.until = new Date(endOf(until)).toISOString();
+    if (deadline !== undefined) {
+      draft.until = /^\d{4}-\d{2}-\d{2}$/.test(deadline) ? deadline : localIso(endOf(deadline));
+    }
 
     const all = await resources.list("question");
     const replaced = await replacedBy(given, address, all);

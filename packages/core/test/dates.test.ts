@@ -1,9 +1,10 @@
 import * as fs from "node:fs";
 import { join } from "node:path";
 import { expect, onTestFinished, test } from "vite-plus/test";
+import { localIso } from "@sowuu/sdk";
 import { createConfig } from "../src/config.ts";
 import { Core } from "../src/core.ts";
-import { dateAt, dateOfType, localDay } from "../src/dates.ts";
+import { dateAt, dateOfType, localDay, localTime } from "../src/dates.ts";
 import { eventually, read, startCore, tempDir } from "./helpers.ts";
 import { install, publish } from "./mail.ts";
 
@@ -196,4 +197,39 @@ test("the most specific type says which date matters", () => {
   expect(dateAt(types, "personal/chat/room")?.field).toBe("sent");
   expect(dateAt(types, "chat/draft")).toBeUndefined();
   expect(dateAt(types, "personal")).toBeUndefined();
+});
+
+test("localIso writes local time with offset across DST, and old Z pages sort beside new ones", async () => {
+  const prev = process.env.TZ;
+  try {
+    process.env.TZ = "Asia/Shanghai";
+    expect(localIso(Date.UTC(2027, 0, 1, 19, 48, 12, 345))).toBe("2027-01-02T03:48:12.345+08:00");
+    expect(Date.parse(localIso(Date.UTC(2027, 0, 1, 19, 48, 12, 345)))).toBe(
+      Date.UTC(2027, 0, 1, 19, 48, 12, 345),
+    );
+    expect(localTime(Date.UTC(2027, 0, 1, 19, 48, 12))).toBe("2027-01-02 03:48");
+
+    process.env.TZ = "America/New_York";
+    expect(localIso(Date.UTC(2027, 0, 2, 1, 15, 0))).toBe("2027-01-01T20:15:00.000-05:00");
+    expect(localIso(Date.UTC(2027, 6, 2, 1, 15, 0))).toBe("2027-07-01T21:15:00.000-04:00");
+
+    process.env.TZ = "Europe/Berlin";
+    expect(localIso(Date.UTC(2027, 2, 28, 0, 30, 0))).toBe("2027-03-28T01:30:00.000+01:00");
+    expect(localIso(Date.UTC(2027, 2, 28, 1, 30, 0))).toBe("2027-03-28T03:30:00.000+02:00");
+  } finally {
+    if (prev === undefined) delete process.env.TZ;
+    else process.env.TZ = prev;
+  }
+
+  const dir = tempDir();
+  const core = await startCore(dir, "laptop");
+  await install(core, publish(dir, plans));
+  await eventually(() => expect(core.dates().some(({ id }) => id === "concert")).toBe(true));
+  // 03:45+08:00 is 19:45Z (earlier than 20:00Z, later than 19:30Z).
+  put(core, "concert", {
+    First: "start: 2029-01-01T19:30:00Z",
+    Middle: "start: 2029-01-02T03:45:00+08:00",
+    Last: "start: 2029-01-01T20:00:00Z",
+  });
+  expect(titles(core, "concert")).toEqual(["First", "Middle", "Last"]);
 });
