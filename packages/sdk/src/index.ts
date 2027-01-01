@@ -316,9 +316,10 @@ export interface SourceDefinition {
   /** What the user can choose for each subscription. */
   params?: Record<string, Setting>;
   /**
-   * What a subscription does, for the list of sources. Each sentence names parameters in braces, such as
-   * `"Checks {shop} every day at {at}"`, and the first one shows of which all parameters have a value.
-   * For parameters whose values alone do not say enough, for example that something starts by itself.
+   * What a subscription does, for the list of sources. Each single-line sentence (up to 200 characters) names
+   * shared parameters in braces, such as `"Checks {shop} every day at {at}"`, and the first one shows of which
+   * all parameters have a value. For parameters whose values alone do not say enough, for example that something
+   * starts by itself.
    */
   summary?: readonly string[];
   /** Seconds between checks. */

@@ -9,7 +9,7 @@ import { platformProblem } from "./manifest.ts";
 import type { ExtensionPackage } from "./manifest.ts";
 import { ExtensionProcess } from "./process.ts";
 import type { Contributions, HostApi, Observed, PartInit, WorkerApi } from "./protocol.ts";
-import { namesIn } from "../summary.ts";
+import { checkSummary } from "../summary.ts";
 
 /** An author sees what their extension has done as long as they try it. */
 const IDLE = process.env.SOWUU_DEV === "1" ? null : 5 * 60_000;
@@ -112,10 +112,8 @@ export class Extension {
         `Source "${followed.id}" cannot set "authored" when "relation" is "followed"`,
       );
     }
-    for (const { id, summary = [], params = {} } of offered.sources) {
-      const unknown = summary.flatMap(namesIn).find((name) => !(name in params));
-      if (unknown)
-        throw new Error(`The summary of source "${id}" names "${unknown}", which is no parameter`);
+    for (const { id, summary, params, notifies } of offered.sources) {
+      checkSummary(id, summary, params, notifies);
     }
     return (this.contributions = offered);
   }

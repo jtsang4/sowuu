@@ -2154,7 +2154,12 @@ export class Core {
     return {
       ...s,
       params,
-      summary: summaryOf(this.subscriptions.sentencesOf(s), params, (v) => this.#titleFor(v)),
+      summary: summaryOf(
+        this.subscriptions.sentencesOf(s),
+        params,
+        (v) => this.#titleFor(v),
+        this.subscriptions.fieldsOf(s),
+      ),
       values: s.notifies ? [s.id.slice(-6)] : this.#inWords(s, s.params),
       collectors: this.#collectors(s),
     };

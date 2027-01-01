@@ -423,9 +423,10 @@ counted, and with the word it would hide what nobody has told them yet. If a sou
 Say what matters in the title and the first sentence.
 
 **Summary.** In the list of sources, people see the title and the values of the parameters. If these alone do not say what
-happens, give whole sentences with parameters in braces, for example
+happens, give single-line sentences (up to 200 characters) with shared parameters in braces, for example
 `summary: ["Checks {shop} every day at {at}", "Checks {shop} every hour"]`. The first one shows of which all parameters have a
-value. Say above all what starts by itself and can cost something. Translations need the same names in braces.
+value. Say above all what starts by itself and can cost something. Translations need the same names in braces; values of
+parameters with `options` are translated too.
 
 ### Secrets
 
