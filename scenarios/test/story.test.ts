@@ -356,6 +356,10 @@ test("cron and launchd calendar schedules fire only when a due minute fell in be
   const tueMorn = timeOf(1, "08:00");
   const tueNoon = timeOf(1, "12:00");
   expect(cronDue("0 7 * * *", monEve, tueMorn)).toBe(true);
+  expect(cronDue("0 8 * Mar MON-FRI", monEve, tueMorn)).toBe(true);
+  expect(cronDue("0 8 * Mar MON-FRI", tueMorn, tueNoon)).toBe(false);
+  expect(cronDue("0-99999999999999999 * * * *", monEve, tueMorn)).toBe(false);
+  expect(cronDue("0 7 32 * 2", monEve, tueMorn)).toBe(false);
   expect(cronDue("0 7 * * *", tueMorn, tueNoon)).toBe(false);
   expect(cronDue("0 20 * * 5", timeOf(3, "18:00"), timeOf(4, "19:00"))).toBe(false);
   expect(cronDue("0 20 * * 5", timeOf(4, "19:00"), timeOf(5, "09:00"))).toBe(true);

@@ -90,7 +90,9 @@ export function calendarDue(
 function parseCronField(field: string, min: number, max: number, wrapZero = false): Set<number> {
   const values = new Set<number>();
   for (const part of field.split(",")) {
-    const [rangePart, stepPart] = part.split("/");
+    const match = /^(\*|\d+(?:-\d+)?)(?:\/(\d+))?$/.exec(part);
+    if (!match) return new Set();
+    const [, rangePart, stepPart] = match;
     const step = stepPart ? Number(stepPart) : 1;
     if (!Number.isInteger(step) || step < 1) return new Set();
     let start = min;
@@ -99,7 +101,7 @@ function parseCronField(field: string, min: number, max: number, wrapZero = fals
       const [a, b] = rangePart!.split("-");
       start = Number(a);
       end = b === undefined ? start : Number(b);
-      if (!Number.isInteger(start) || !Number.isInteger(end)) return new Set();
+      if (start < min || end > max || start > end) return new Set();
     }
     for (let v = start; v <= end; v += step) {
       values.add(wrapZero && v === 7 ? 0 : v);
@@ -108,19 +110,28 @@ function parseCronField(field: string, min: number, max: number, wrapZero = fals
   return values;
 }
 
-/** Whether a 5-field cron expression matches any UTC minute in `(from, to]`. */
-export function cronDue(expr: string, from: number, to: number): boolean {
+/** Installation and execution agree on the fields and their bounds. */
+export function cronSchedule(expr: string) {
   const parts = expr.trim().split(/\s+/);
-  if (parts.length !== 5) return false;
+  if (parts.length !== 5) return;
   const [minF, hourF, domF, monthF, dowF] = parts as [string, string, string, string, string];
+  const names = (field: string, list: string[]) =>
+    field
+      .toLowerCase()
+      .replace(/[a-z]+/g, (name) => (list.includes(name) ? String(list.indexOf(name)) : name));
   const mins = parseCronField(minF, 0, 59);
   const hours = parseCronField(hourF, 0, 23);
   const doms = parseCronField(domF, 1, 31);
-  const months = parseCronField(monthF, 1, 12);
-  const dows = parseCronField(dowF, 0, 7, true);
-  const domWild = domF === "*";
-  const dowWild = dowF === "*";
-  return eachMinute(from, to, (d) => {
+  const months = parseCronField(
+    names(monthF, " jan feb mar apr may jun jul aug sep oct nov dec".split(" ")),
+    1,
+    12,
+  );
+  const dows = parseCronField(names(dowF, "sun mon tue wed thu fri sat".split(" ")), 0, 7, true);
+  if (![mins, hours, doms, months, dows].every((s) => s.size)) return;
+  const domWild = domF.startsWith("*");
+  const dowWild = dowF.startsWith("*");
+  return (d: Date) => {
     if (
       !mins.has(d.getUTCMinutes()) ||
       !hours.has(d.getUTCHours()) ||
@@ -130,5 +141,10 @@ export function cronDue(expr: string, from: number, to: number): boolean {
     const domOk = doms.has(d.getUTCDate());
     const dowOk = dows.has(d.getUTCDay());
     return !domWild && !dowWild ? domOk || dowOk : domOk && dowOk;
-  });
+  };
+}
+
+export function cronDue(expr: string, from: number, to: number) {
+  const matches = cronSchedule(expr);
+  return !!matches && eachMinute(from, to, matches);
 }

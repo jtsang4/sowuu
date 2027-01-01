@@ -1,4 +1,4 @@
-import { cronDue, startJob } from "./schedule.ts";
+import { cronDue, cronSchedule, startJob } from "./schedule.ts";
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { text } from "node:stream/consumers";
@@ -6,8 +6,6 @@ import { text } from "node:stream/consumers";
 const args = process.argv.slice(2);
 const store = join(process.env.HOME, "Library/Application Support/crontab");
 const user = process.env.USER || "user";
-const field = /^(\*|\d+(-\d+)?)(\/\d+)?(,(\*|\d+(-\d+)?)(\/\d+)?)*$/;
-
 const valid = (content) => {
   for (const raw of content.split("\n")) {
     const line = raw.trim();
@@ -15,7 +13,7 @@ const valid = (content) => {
     if (/^[A-Za-z_][A-Za-z0-9_]*\s*=/.test(line)) continue;
     if (/^@(hourly|daily|midnight|weekly|monthly|reboot)\s+\S/.test(line)) continue;
     const parts = line.split(/\s+/);
-    if (parts.length < 6 || !parts.slice(0, 5).every((p) => field.test(p))) return raw;
+    if (parts.length < 6 || !cronSchedule(parts.slice(0, 5).join(" "))) return raw;
   }
   return null;
 };
