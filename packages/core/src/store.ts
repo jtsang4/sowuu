@@ -901,6 +901,7 @@ export class Store {
     path: string,
     name: string,
     old: FileEntry,
+    revisionId: string,
     actor: string | null = null,
     expected = this.head(path),
   ): Revision {
@@ -931,7 +932,7 @@ export class Store {
     if (problem) throw new Error(`Cannot store ${name}: ${problem}`);
     const files = sortFiles([...others, { ...old, path: name }]);
     const snapshot = edited(head, { kind: head.kind, deleted: false, files });
-    return this.#commitAndWrite(path, snapshot, actor);
+    return this.#commitAndWrite(path, snapshot, actor, revisionId);
   }
 
   /** Records what somebody has just done to the files, before the watcher sees it. */

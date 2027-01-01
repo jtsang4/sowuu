@@ -338,13 +338,13 @@ async function simulate(seed: number): Promise<void> {
     if (!head || head.deleted) return;
     const { path: file, hash } = pick(head.files);
     const steps = store.versions.ofFile(path, file).filter((s) => s.entry !== null);
-    const { entry } = pick(steps);
+    const { entry, id } = pick(steps);
     if (store.blobs.missing(entry!).length > 0) return;
     const now = store.blobs.read(head.files.find((f) => f.path === file)!)?.toString() ?? "";
     const before = visible(store);
     let next;
     try {
-      next = store.restoreFile(path, file, entry!);
+      next = store.restoreFile(path, file, entry!, id);
     } catch (error) {
       if (!(error instanceof Error && error.message === PROBLEMS.stale)) throw error;
       expect(store.head(path)).toEqual(head);

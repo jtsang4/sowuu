@@ -362,27 +362,32 @@ test.each(["synced", "derived"] as const)(
   },
 );
 
-test("a name, a toggle and a restore cannot approve background work", async () => {
-  const { core, claude } = await withNote(tempDir());
-  core.addAgents({ uri: NOTE });
-  core.working({ pid: process.pid, running: true });
-  const { revision } = core.write({
-    uri: NOTE,
-    files: { "index.md": TEXT + "Unseen" },
-    actor: "desktop",
-  });
-  core.working({ pid: process.pid, running: false });
-  expect(claude.read()).not.toContain("Unseen");
-  core.removeAgents();
-  core.addAgents({});
-  expect(claude.read()).not.toContain("Unseen");
-  core.undoNote({ revision, actor: "desktop" });
-  core.store.flush();
-  core.restore({ uri: NOTE, revision, actor: "desktop" });
-  core.store.flush();
-  expect(claude.read()).not.toContain("Unseen");
-  expect(change(core)?.waiting).toBe(true);
-});
+test.each(["folder", "file"])(
+  "a name, a toggle and a %s restore cannot approve background work",
+  async (what) => {
+    const { core, claude } = await withNote(tempDir());
+    core.addAgents({ uri: NOTE });
+    core.working({ pid: process.pid, running: true });
+    const { revision } = core.write({
+      uri: NOTE,
+      files: { "index.md": TEXT + "Unseen" },
+      actor: "desktop",
+    });
+    core.working({ pid: process.pid, running: false });
+    expect(claude.read()).not.toContain("Unseen");
+    core.removeAgents();
+    core.addAgents({});
+    expect(claude.read()).not.toContain("Unseen");
+    core.undoNote({ revision, actor: "desktop" });
+    core.store.flush();
+    const request = { uri: NOTE, revision, actor: "desktop" };
+    if (what === "folder") core.restore(request);
+    else await core.restoreFile({ ...request, file: "index.md" });
+    core.store.flush();
+    expect(claude.read()).not.toContain("Unseen");
+    expect(change(core)?.waiting).toBe(true);
+  },
+);
 
 test("the device that makes a change must vouch for it, whatever name it gives", async () => {
   const { core, claude } = await withNote(tempDir());

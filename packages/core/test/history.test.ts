@@ -58,8 +58,8 @@ async function changesOf(store: Store) {
     .map((v) => store.versions.changes(HOUSE, v).changes.map((c) => `${c.change} ${c.file}`));
 }
 async function restore(store: Store, file: string, version: number) {
-  const entry = (await versionsOf(store, file))[version]!.entry!;
-  return store.restoreFile(HOUSE, file, entry);
+  const { id, entry } = (await versionsOf(store, file))[version]!;
+  return store.restoreFile(HOUSE, file, entry!, id);
 }
 async function twoHouses(files: Record<string, string> = CARDS, policy = {}) {
   const world = new World();
@@ -325,7 +325,9 @@ test("a device that skips a large file can bring back its small version, and ski
   await world.settle();
   expect(now(b.store, GATE)).toBeNull();
   const [skipped] = await versionsOf(b.store, GATE);
-  expect(() => b.store.restoreFile(HOUSE, GATE, skipped!.entry!)).toThrow("not on this device");
+  expect(() => b.store.restoreFile(HOUSE, GATE, skipped!.entry!, skipped!.id)).toThrow(
+    "not on this device",
+  );
   await restore(b.store, GATE, 1);
   await world.settle();
   for (const { store } of [a, b]) expect(now(store, GATE)).toBe(CARDS[GATE]);
@@ -580,3 +582,29 @@ test("a deletion does not connect two files through a name they once shared", as
   });
   expect((await steps(core, "new.md")).map((s) => s.change)).toEqual(["moved", "added"]);
 });
+
+test.each(["move", "edit"])(
+  "history follows the folder when sync merges the %s first",
+  async (first) => {
+    const { world, a, b } = await twoHouses();
+    const next = "East/17 Gate.md";
+    const dir = a.store.dirOf(HOUSE);
+    fs.renameSync(join(dir, "Mill"), join(dir, "East"));
+    put(b.store, { [GATE]: "repaired", "Mill/18 Wheel.md": "new wheel" });
+    await (first === "move" ? a : b).cycle();
+    await world.settle();
+    for (const { store } of [a, b]) {
+      const history = await versionsOf(store, next);
+      expect(history[0]!.entry?.path).toBe(next);
+      expect(history.at(-1)?.file).toBe(GATE);
+      expect(history.filter((s) => s.change === "moved")).toHaveLength(1);
+    }
+    await restore(a.store, next, (await versionsOf(a.store, next)).length - 1);
+    await world.settle();
+    for (const { store } of [a, b]) {
+      expect(now(store, next)).toBe(CARDS[GATE]);
+      expect(now(store, GATE)).toBeNull();
+      expect(now(store, "East/18 Wheel.md")).toBe("new wheel");
+    }
+  },
+);

@@ -27,6 +27,8 @@ import {
   isSystemPath,
   isWithin,
   pathOf,
+  spell,
+  spellingOf,
   URI_PREFIX,
   uriOf,
   SKILLS,
@@ -309,18 +311,6 @@ const NAMED = 20;
 /** After so much, in characters or in ms, a comparison of a resource only names the other files. */
 const MOST_COMPARED = 400_000;
 const LONGEST_COMPARISON = 2000;
-/** A directory can be written differently now than when it had the file. */
-function inPresentDirectories(file: string, files: FileEntry[]): string {
-  const segments = file.split("/");
-  for (let depth = segments.length - 1; depth > 0; depth--) {
-    const dir = fold(`${segments.slice(0, depth).join("/")}/`);
-    const known = files.find((f) => fold(f.path).startsWith(dir));
-    if (known) {
-      return [...known.path.split("/").slice(0, depth), ...segments.slice(depth)].join("/");
-    }
-  }
-  return file;
-}
 const SPACE_SECRET = "space:";
 const SIGNING_SECRET = "signing";
 const LONGEST_GOODBYE = 5000;
@@ -1273,7 +1263,8 @@ export class Core {
         throw new Error(PROBLEMS.reused);
       }
     }
-    const name = inPresentDirectories(latest.file, head.files);
+    const spelling = spellingOf(head.files.map((f) => f.path));
+    const name = spell(latest.file, (key, segment) => spelling.get(key) ?? segment);
     if (this.store.blobs.missing(old.entry).length) {
       await this.#readyForSync();
       const runner = this.#runnerFor(path);
@@ -1284,7 +1275,7 @@ export class Core {
           if (lacking.length) throw new Error(PROBLEMS.unavailable);
         });
     }
-    const next = this.store.restoreFile(path, name, old.entry, actor ?? null, head);
+    const next = this.store.restoreFile(path, name, old.entry, revision, actor ?? null, head);
     return { file: name, was: old.file, time, changed: next.id !== head.id };
   }
 
