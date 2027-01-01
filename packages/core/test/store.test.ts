@@ -184,8 +184,11 @@ test("one missing directory is a deletion, a mass disappearance is not", async (
   fs.rmSync(join(store.root, "personal"), { recursive: true });
   await store.scan();
   expect(store.paused()).toMatchObject({ reason: "many-deletions", count: 29 });
+  expect(store.paused()?.titles?.[0]).toBe("1");
+  expect(store.notices().some((n) => n.kind === "paused")).toBe(true);
   expect(store.list()).toHaveLength(29);
   store.restoreMissing();
+  expect(store.notices().some((n) => n.kind === "paused")).toBe(false);
   expect(read(store, "personal/note/n7/index.md")).toBe("# 7\n");
 
   fs.renameSync(store.root, `${store.root}-unplugged`);

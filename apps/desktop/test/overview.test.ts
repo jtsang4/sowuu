@@ -1590,3 +1590,24 @@ test("shows deleted counts on Overview and sidebar, and opens Deleted from a del
   await page.getByRole("heading", { name: "Deleted" }).waitFor();
   await page.getByRole("navigation").getByRole("button", { name: /^Overview/ }).click();
 });
+
+test("paused deletions card shows the page title instead of a raw sowuu:// address", async () => {
+  const real = await page.evaluate(() => window.sowuu.call("status"));
+  try {
+    await pretend(app, "status", {
+      ...real,
+      paused: {
+        reason: "many-deletions",
+        count: 12,
+        sample: ["sowuu://personal/plot/meadow-row/plot-003"],
+        titles: ["Plot 003 – Hofmann"],
+      },
+    });
+    await page.reload();
+    await page.getByText("12 at once, for example Plot 003 – Hofmann. Was that on purpose?").waitFor();
+    expect(await page.getByText(/sowuu:\/\/personal\/plot/).count()).toBe(0);
+  } finally {
+    await stopPretending(app);
+    await page.reload();
+  }
+});

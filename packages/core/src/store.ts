@@ -222,6 +222,8 @@ export interface Paused {
   reason: "root-missing" | "many-deletions";
   count: number;
   sample: string[];
+  /** Titles matching `sample`, so the app can name a page without showing a raw address. */
+  titles?: string[];
   /** How many of `count` had their main page emptied to 0 bytes rather than removed. */
   emptied?: number;
 }
@@ -1644,11 +1646,14 @@ export class Store {
       this.#report(path, alike.has(path) ? [{ path, message: PROBLEMS.similar }] : [], "looks");
     const goneCount = missing.length + emptied.length;
     if (isMany(goneCount, present) && !options.confirmDeletions) {
-      const sample = [...missing, ...emptied].slice(0, 5).map(uriOf);
+      const affected = [...missing, ...emptied].slice(0, 5);
+      const sample = affected.map(uriOf);
+      const titles = affected.map((path) => this.row(path)?.title || basename(path));
       this.#pause({
         reason: "many-deletions",
         count: goneCount,
         sample,
+        titles,
         ...(emptied.length > 0 && { emptied: emptied.length }),
       });
       return;
@@ -1663,7 +1668,7 @@ export class Store {
       });
     }
     for (const path of emptied) this.#attempt(path, () => this.#absorb(path));
-    this.db.setKv("paused", undefined);
+    this.#unpause();
     this.#retryBlocked();
     this.#writeLists(new Set([...this.#problems.list.keys(), ...this.#groups()]));
   }
@@ -1721,7 +1726,7 @@ export class Store {
       fs.mkdirSync(this.root, { recursive: true, mode: 0o700 });
       fs.writeFileSync(join(this.root, MARKER), this.#rootId());
       for (const { path } of rows) this.#settle(path);
-      this.db.setKv("paused", undefined);
+      this.#unpause();
       return;
     }
     const missing: string[] = [];
@@ -1740,7 +1745,7 @@ export class Store {
       for (const path of emptied) this.#expectEmptied(path);
     });
     for (const path of [...missing, ...emptied]) this.#settle(path);
-    this.db.setKv("paused", undefined);
+    this.#unpause();
   }
 
   /** Applies a changed disk policy. Files leave this device only when they hold no local change. */
@@ -1764,6 +1769,12 @@ export class Store {
       this.notice("paused", null, NOTICES[paused.reason]);
     }
     this.db.setKv("paused", paused);
+  }
+
+  #unpause(): void {
+    if (!this.paused()) return;
+    this.db.setKv("paused", undefined);
+    this.db.run("UPDATE notices SET dismissed = 1 WHERE kind = 'paused' AND dismissed = 0");
   }
 
   /** Writes what waited for a folder with almost the same name, if that is gone now. */

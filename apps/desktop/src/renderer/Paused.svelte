@@ -33,7 +33,7 @@
       ? t("Nothing is treated as deleted. Reconnect the disk, or restore the files here.")
       : t("{n} at once, for example {sample}. Was that on purpose?", {
           n: paused.count,
-          sample: paused.sample[0] ?? "",
+          sample: paused.titles?.[0] || paused.sample[0] || "",
         })}
   </p>
   <div class="mt-3.5 flex flex-wrap gap-2">
