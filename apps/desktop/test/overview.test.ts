@@ -562,9 +562,10 @@ test("what waits is gone with its extension, without a claim about the folders",
         .count(),
     ).toBe(0);
     const cliStatus = await demo.cli("desk", "status");
-    expect(cliStatus).toContain("Turned off: Guesthouse (1 open, e.g. Keep the booking?)");
+    expect(cliStatus).toContain("Turned off: Guesthouse (1 open, such as Keep the booking?)");
     expect(cliStatus).not.toContain("Nothing known waits for the user");
     await button("Turn on").click();
+    await card("Keep the booking?").waitFor();
   } finally {
     await demo.cli("desk", "ext", "enable", "guesthouse");
   }
@@ -1162,55 +1163,62 @@ test("does not say that nothing waits while an extension starts", async () => {
   await pretend(app, "overview", overview, "complete");
   await page.reload();
   await headline("Checking…").waitFor();
+  await stopPretending(app);
+  await page.reload();
 });
 
-test("shows overdue items compactly and puts settled changes below active ones", async () => {
+test("somebody with forty old things sees the latest four, and no alarm", async () => {
   const status = await page.evaluate(() => window.sowuu.call("status"));
-  const quiet = { ...status, needs: [], conflicts: [], problems: [], unseen: [], retrying: [] };
-  const none = { count: 0, items: [] };
-  const past = (days: number) => {
-    const start = Date.now() - days * 24 * HOUR;
-    return { start, end: start + 24 * HOUR, hasTime: false };
-  };
-  const overdue = {
-    count: 5,
-    items: Array.from({ length: 5 }, (_, i) => ({
-      uri: `sowuu://personal/book-loan/b${i}`,
-      dir: `/context/personal/book-loan/b${i}`,
-      type: "book-loan",
-      title: `Overdue loan ${i + 1}`,
-      revision: `ov${i}`,
-      date: past(6 - i),
-    })),
-  };
+  await pretend(app, "status", { ...status, needs: [], conflicts: [], problems: [] });
+  await page.reload();
+  const day = (n: number) => new Date(Date.now() - n * 24 * HOUR).toLocaleDateString("sv");
+  const chore = (n: number, done = false) =>
+    demo.write(
+      "desk",
+      `personal/chore/late-${n}/index.md`,
+      `---\ntitle: Inspection ${n}\nby: ${day(n)}\ndone: ${done}\n---\n`,
+    );
+  for (let n = 1; n <= 40; n++) chore(n);
+  const late = page.getByRole("region", { name: "Overdue" });
+  await late.getByRole("heading", { name: "40 things are overdue" }).waitFor();
+  await nothingWaits();
+  expect(await late.getByRole("listitem").allTextContents()).toEqual(
+    [1, 2, 3, 4].map((n) => expect.stringContaining(`Inspection ${n}`)),
+  );
+  const said = await demo.cli("desk", "status");
+  expect(said.match(/^Overdue: /gm)).toHaveLength(5);
+  expect(said).toContain("Overdue: 36 more.");
+  expect((await demo.cli("desk", "status", "--limit", "40")).match(/^Overdue: /gm)).toHaveLength(
+    40,
+  );
+
+  await late.getByRole("button", { name: "36 more", exact: true }).click();
+  await page.getByRole("heading", { level: 1, name: "Chores" }).waitFor();
+  await page.getByRole("option", { name: /Inspection 40/ }).waitFor();
+  await page
+    .getByRole("navigation")
+    .getByRole("button", { name: /^Overview/ })
+    .click();
+  for (let n = 1; n <= 40; n++) chore(n, true);
+  await late.waitFor({ state: "detached" });
+  await stopPretending(app);
+});
+
+test("puts what is settled below what is not", async () => {
+  const change = (title: string, type: string, time: number, settled?: boolean) => ({
+    uri: `sowuu://personal/${type}/x`,
+    dir: `/context/personal/${type}/x`,
+    type,
+    revision: title,
+    title,
+    change: "changed",
+    time,
+    by: [],
+    ...(settled && { settled }),
+  });
   const now = Date.now();
-  const changes = [
-    {
-      uri: "sowuu://personal/offer/closed",
-      dir: "/context/personal/offer/closed",
-      type: "offer",
-      revision: "r-closed",
-      title: "Closed offer",
-      change: "changed",
-      time: now,
-      by: [{ actor: "codex", device: "Desk" }],
-      settled: true,
-    },
-    {
-      uri: "sowuu://personal/note/active",
-      dir: "/context/personal/note/active",
-      type: "note",
-      revision: "r-note",
-      title: "Active bench note",
-      change: "changed",
-      time: now - 60_000,
-      by: [{ actor: "codex", device: "Desk" }],
-    },
-  ];
-  await pretend(app, "status", quiet);
-  await pretend(app, "overview", { open: none, ended: none, overdue, next: null, starting: false });
   await pretend(app, "changes", {
-    changes,
+    changes: [change("Closed offer", "offer", now, true), change("Bench", "note", now - HOUR)],
     collected: [],
     rest: [],
     same: 0,
@@ -1218,15 +1226,8 @@ test("shows overdue items compactly and puts settled changes below active ones",
     mark: "b",
   });
   await page.reload();
-  await headline("5 things are overdue").waitFor();
-  const section = page.getByRole("region", { name: "Overdue" });
-  await section.getByText("Overdue loan 1").waitFor();
-  expect(await section.getByText("Overdue loan 4").count()).toBe(0);
-  await section.getByRole("button", { name: "2 more" }).click();
-  await section.getByText("Overdue loan 5").waitFor();
-
   const happened = page.getByRole("region", { name: "Changes" });
   const top = async (text: string) => (await happened.getByText(text).boundingBox())!.y;
-  expect(await top("Active bench note")).toBeLessThan(await top("Closed offer"));
+  expect(await top("Bench")).toBeLessThan(await top("Closed offer"));
   await stopPretending(app);
 });

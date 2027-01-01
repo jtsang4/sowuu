@@ -613,7 +613,11 @@ and ask before sending the test. Only the user supplies the code. Keep the subsc
               ? "未查看的事项通常在截止前 4 小时提醒，夜间的提醒提前到晚上 8 点。请保持 Sowuu 运行。"
               : "Sowuu reminds you about unseen items 4 hours before the deadline, moving overnight reminders to 20:00. Keep the app running.",
           ...ways.map((way) => {
-            const state = describeNotifier(way);
+            const state = way.enabled
+              ? describeCollectors(way, whyNotSent)
+              : zh
+                ? "已暂停"
+                : "paused";
             return `${way.extension}/${way.source}  ${way.id}  ${describeValues(way.params)}  ${state}`;
           }),
           ways.some((way) => way.enabled && way.collectors.some((c) => !c.stopped))
@@ -714,10 +718,13 @@ program
   .command("status")
   .summary("Show what waits for the user and what does not work")
   .description("Show what waits for the user, what is synced, and what does not work")
-  .option("-n, --limit <count>", "how many waiting and missed items to show", "10")
+  .option(
+    "-n, --limit <count>",
+    "how many waiting, missed and overdue items to show (default: 10, and 4 overdue)",
+  )
   .action(
-    withClient(async (client, flags: { limit: string }) => {
-      const limit = Number(flags.limit);
+    withClient(async (client, flags: { limit?: string }) => {
+      const limit = Number(flags.limit ?? 10);
       if (!Number.isSafeInteger(limit) || limit <= 0)
         throw new Error("Use a positive whole number for --limit.");
       const found = await client.overview({ complete: true, limit }).catch((error: unknown) => {
@@ -726,135 +733,128 @@ program
           return null;
         throw error;
       });
-      const { open, ended, overdue, disabled, starting } = found ?? {};
+      const { open, ended, overdue, off, starting } = found ?? {};
       // A failed start must be in the status too.
       const s = await client.status();
       // After an update, an older process can still be running. The next lines say so.
       const known = await client.agents().catch(() => null);
       const { page = null } = known ? withPlace(known, s.root) : {};
-      print(
-        { ...s, page, overview: open ? { open, ended, overdue, disabled, starting } : null },
-        () => {
-          const lines = [`${s.root}  ${amount(s.resources)}  (${s.device.name}, ${s.version})`];
-          if (s.version !== VERSION) lines.push("Updated. Apply it with `sowuu daemon restart`.");
-          if (s.automaticPause) lines.push(describePause(s.automaticPause));
-          for (const space of s.spaces) {
-            const detail =
-              space.error ?? (space.lastSync ? `synced ${ago(space.lastSync)}` : "starting");
-            const unsent = space.unsent > 0 ? `, ${space.unsent} waiting to upload` : "";
-            lines.push(`${space.name}: ${space.state}, ${detail}${unsent}  ${space.server}`);
-          }
-          const refusals = [...refusalsByReason(s.spaces)];
-          for (const [message, n] of refusals) {
-            lines.push(
-              message === PROBLEMS.newer
-                ? `  Update Sowuu on this device to receive ${amount(n)}.`
-                : `  Refused changes to ${amount(n)}: ${message}`,
-            );
-          }
-          if (s.spaces.length === 0)
-            lines.push(
-              trial
-                ? `The trial space of ${trial.dir}`
-                : "Only on this device. See `sowuu connect` and `sowuu join`.",
-            );
-          if (s.paused?.reason === "root-missing")
-            lines.push(`DELETIONS PAUSED: ${s.root} is not available.`);
-          if (s.paused?.reason === "many-deletions") {
-            lines.push(
-              `DELETIONS PAUSED: ${amount(s.paused.count)} disappeared, for example ${s.paused.sample.slice(0, 1).map(place).join("")}.`,
-              "  Undo with `sowuu undelete`, or record the deletion with `sowuu scan --confirm-deletions`.",
-            );
-          }
-          const waiting = open ? (open.waiting ?? open.count) : undefined;
-          const isQuiet =
-            waiting === 0 &&
-            !overdue?.count &&
-            !disabled?.length &&
-            [s.needs, s.conflicts, s.problems, refusals].every((x) => x.length === 0) &&
-            known !== null &&
-            !known.page?.change?.waiting &&
-            !s.paused;
-          if (!open)
-            lines.push("Restart with `sowuu daemon restart` to check what waits for the user.");
-          else if (starting)
-            lines.push("Extensions are still starting, so something can be missing here.");
-          else if (!known) lines.push("Could not check the page for agents. See `sowuu agents`.");
-          else if (isQuiet) {
-            const isAlone =
-              (s.unseen ?? []).length > 0 ||
-              s.spaces.some(({ state, lastSync }) => state !== "idle" || !lastSync);
-            const soFar = isAlone || (s.retrying ?? []).length > 0;
-            lines.push(
-              `Nothing known waits for the user${soFar ? " so far" : ""}.${isAlone ? " Another device may have more." : ""}`,
-            );
-          }
-          for (const item of open?.items ?? []) {
-            lines.push(
-              item.inProgress
-                ? `In progress: ${shown(item.dir)}  ${item.title}`
-                : describeWaiting(item),
-            );
-          }
-          const shownWaiting = (open?.items ?? []).filter((item) => !item.inProgress).length;
-          if (open && waiting !== undefined && waiting > shownWaiting) {
-            lines.push(
-              `Waiting: ${waiting - shownWaiting} more. See \`sowuu status --limit ${open.count}\`.`,
-            );
-          }
-          for (const { dir, title, date } of ended?.items ?? []) {
-            lines.push(`Missed: ${shown(dir)}  ${title}  (ended ${moment(date!)})`);
-          }
-          if (ended && ended.count > ended.items.length)
-            lines.push(
-              `Missed: ${ended.count - ended.items.length} more. See \`sowuu status --limit ${ended.count}\`.`,
-            );
-          for (const { dir, title, date } of overdue?.items ?? []) {
-            lines.push(`Overdue: ${shown(dir)}  ${title}  (due ${moment(date)})`);
-          }
-          if (overdue && overdue.count > overdue.items.length)
-            lines.push(
-              `Overdue: ${overdue.count - overdue.items.length} more. See \`sowuu status --limit ${overdue.count}\`.`,
-            );
-          for (const item of disabled ?? []) {
-            const parts = [
-              item.open > 0 && `${item.open} open`,
-              item.overdue > 0 && `${item.overdue} overdue`,
-            ].filter(Boolean);
-            const examples = item.sample.length ? `, e.g. ${item.sample.join(", ")}` : "";
-            lines.push(
-              `Turned off: ${item.title} (${parts.join(", ")}${examples}). Turn on with \`sowuu ext enable ${item.extension}\`.`,
-            );
-          }
-          for (const need of s.needs) lines.push(describeNeed(need));
-          const retry = s.automaticPause ? "Failed once" : "Failed once, Sowuu tries again";
-          for (const need of s.retrying ?? []) lines.push(`${retry}: ${describeSubject(need)}`);
-          for (const need of s.unseen ?? []) lines.push(describeSubject(need));
-          if (known) lines.push(...troublesOf(known, place));
-          for (const r of s.conflicts) {
-            const files = r.files ?? [];
-            const isOneFile = files.length === 1 && files[0] !== INDEX;
-            const at = isOneFile ? `${r.dir}/${files[0]}` : r.dir;
-            const title = isOneFile ? `${r.title} / ${files[0]}` : r.title;
-            const detail =
-              files.length > 1 ? `(${files.join(", ")}, two versions)` : "(two versions)";
-            lines.push(`Waiting: ${shown(at)}  ${title}  ${detail}`);
-          }
-          for (const p of s.problems) {
-            lines.push(`Waiting: ${visibleName(p.path)}: ${p.message}`);
-            if (p.message === PROBLEMS.noIndex && !s.paused && !s.policy.mirror)
-              lines.push(`  sowuu scan --create-index ${shown(join(s.root, p.path))}`);
-          }
-          for (const n of s.notices.slice(0, 10)) {
-            if (n.kind === "rejected" && refusals.length) continue;
-            lines.push(
-              `${ago(n.time)}: ${n.path ? `${shown(join(s.root, n.path))}: ` : ""}${n.message}`,
-            );
-          }
-          if (s.savedEdits) lines.push(`Edits that were moved aside: ${s.savedEdits}`);
-          return lines.join("\n");
-        },
-      );
+      const overview = open ? { open, ended, overdue, off, starting } : null;
+      print({ ...s, page, overview }, () => {
+        const lines = [`${s.root}  ${amount(s.resources)}  (${s.device.name}, ${s.version})`];
+        if (s.version !== VERSION) lines.push("Updated. Apply it with `sowuu daemon restart`.");
+        if (s.automaticPause) lines.push(describePause(s.automaticPause));
+        for (const space of s.spaces) {
+          const detail =
+            space.error ?? (space.lastSync ? `synced ${ago(space.lastSync)}` : "starting");
+          const unsent = space.unsent > 0 ? `, ${space.unsent} waiting to upload` : "";
+          lines.push(`${space.name}: ${space.state}, ${detail}${unsent}  ${space.server}`);
+        }
+        const refusals = [...refusalsByReason(s.spaces)];
+        for (const [message, n] of refusals) {
+          lines.push(
+            message === PROBLEMS.newer
+              ? `  Update Sowuu on this device to receive ${amount(n)}.`
+              : `  Refused changes to ${amount(n)}: ${message}`,
+          );
+        }
+        if (s.spaces.length === 0)
+          lines.push(
+            trial
+              ? `The trial space of ${trial.dir}`
+              : "Only on this device. See `sowuu connect` and `sowuu join`.",
+          );
+        if (s.paused?.reason === "root-missing")
+          lines.push(`DELETIONS PAUSED: ${s.root} is not available.`);
+        if (s.paused?.reason === "many-deletions") {
+          lines.push(
+            `DELETIONS PAUSED: ${amount(s.paused.count)} disappeared, for example ${s.paused.sample.slice(0, 1).map(place).join("")}.`,
+            "  Undo with `sowuu undelete`, or record the deletion with `sowuu scan --confirm-deletions`.",
+          );
+        }
+        const waiting = open ? (open.waiting ?? open.count) : undefined;
+        const isQuiet =
+          waiting === 0 &&
+          !off?.length &&
+          [s.needs, s.conflicts, s.problems, refusals].every((x) => x.length === 0) &&
+          known !== null &&
+          !known.page?.change?.waiting &&
+          !s.paused;
+        if (!open)
+          lines.push("Restart with `sowuu daemon restart` to check what waits for the user.");
+        else if (starting)
+          lines.push("Extensions are still starting, so something can be missing here.");
+        else if (!known) lines.push("Could not check the page for agents. See `sowuu agents`.");
+        else if (isQuiet) {
+          const isAlone =
+            (s.unseen ?? []).length > 0 ||
+            s.spaces.some(({ state, lastSync }) => state !== "idle" || !lastSync);
+          const soFar = isAlone || (s.retrying ?? []).length > 0;
+          lines.push(
+            `Nothing known waits for the user${soFar ? " so far" : ""}.${isAlone ? " Another device may have more." : ""}`,
+          );
+        }
+        for (const item of open?.items ?? []) {
+          lines.push(
+            item.inProgress
+              ? `In progress: ${shown(item.dir)}  ${item.title}`
+              : describeWaiting(item),
+          );
+        }
+        const shownWaiting = (open?.items ?? []).filter((item) => !item.inProgress).length;
+        if (open && waiting !== undefined && waiting > shownWaiting) {
+          lines.push(
+            `Waiting: ${waiting - shownWaiting} more. See \`sowuu status --limit ${open.count}\`.`,
+          );
+        }
+        for (const { dir, title, date } of ended?.items ?? []) {
+          lines.push(`Missed: ${shown(dir)}  ${title}  (ended ${moment(date!)})`);
+        }
+        if (ended && ended.count > ended.items.length)
+          lines.push(
+            `Missed: ${ended.count - ended.items.length} more. See \`sowuu status --limit ${ended.count}\`.`,
+          );
+        // Much of it can be old. So only the latest are here, unless somebody asks for more.
+        const late = overdue?.items.slice(0, flags.limit ? limit : 4) ?? [];
+        for (const { dir, title, date } of late) {
+          lines.push(`Overdue: ${shown(dir)}  ${title}  (due ${moment(date)})`);
+        }
+        if (overdue && overdue.count > late.length)
+          lines.push(
+            `Overdue: ${overdue.count - late.length} more. See \`sowuu status --limit ${overdue.count}\`.`,
+          );
+        for (const { id, title, count, titles } of off ?? [])
+          lines.push(
+            `Turned off: ${title} (${count} open, such as ${titles[0]}). Turn on with \`sowuu ext enable ${id}\`.`,
+          );
+        for (const need of s.needs) lines.push(describeNeed(need));
+        const retry = s.automaticPause ? "Failed once" : "Failed once, Sowuu tries again";
+        for (const need of s.retrying ?? []) lines.push(`${retry}: ${describeSubject(need)}`);
+        for (const need of s.unseen ?? []) lines.push(describeSubject(need));
+        if (known) lines.push(...troublesOf(known, place));
+        for (const r of s.conflicts) {
+          const files = r.files ?? [];
+          const isOneFile = files.length === 1 && files[0] !== INDEX;
+          const at = isOneFile ? `${r.dir}/${files[0]}` : r.dir;
+          const title = isOneFile ? `${r.title} / ${files[0]}` : r.title;
+          const detail =
+            files.length > 1 ? `(${files.join(", ")}, two versions)` : "(two versions)";
+          lines.push(`Waiting: ${shown(at)}  ${title}  ${detail}`);
+        }
+        for (const p of s.problems) {
+          lines.push(`Waiting: ${visibleName(p.path)}: ${p.message}`);
+          if (p.message === PROBLEMS.noIndex && !s.paused && !s.policy.mirror)
+            lines.push(`  sowuu scan --create-index ${shown(join(s.root, p.path))}`);
+        }
+        for (const n of s.notices.slice(0, 10)) {
+          if (n.kind === "rejected" && refusals.length) continue;
+          lines.push(
+            `${ago(n.time)}: ${n.path ? `${shown(join(s.root, n.path))}: ` : ""}${n.message}`,
+          );
+        }
+        if (s.savedEdits) lines.push(`Edits that were moved aside: ${s.savedEdits}`);
+        return lines.join("\n");
+      });
     }),
   );
 
@@ -1990,27 +1990,19 @@ sub
       );
     }),
   );
-const describeCollectors = ({ collectors }: Subscriptions[number]) =>
+const describeCollectors = (
+  { collectors }: Subscriptions[number],
+  why: (stopped: Trouble) => string | null = () => null,
+) =>
   collectors
-    .map(({ id, name, leaving }) => `${name ?? id}${leaving ? " (until another one can)" : ""}`)
+    .map(({ id, name, leaving, stopped }) => {
+      const reason = stopped && why(stopped);
+      return `${name ?? id}${leaving ? " (until another one can)" : ""}${reason ? ` (${reason})` : ""}`;
+    })
     .join(", ") || (zh ? "未选择发送设备" : "no device");
 
-function describeNotifier(way: Subscriptions[number]): string {
-  if (!way.enabled) return zh ? "已暂停" : "paused";
-  if (!way.collectors.length) return zh ? "未选择发送设备" : "no device";
-  const reason = (stopped: Trouble) =>
-    stopped.kind === "off"
-      ? zh
-        ? "扩展已关闭"
-        : "extension turned off"
-      : stopped.message || TROUBLES[stopped.kind];
-  return way.collectors
-    .map(({ id, name, leaving, stopped }) => {
-      const label = `${name ?? id}${leaving ? " (until another one can)" : ""}`;
-      return stopped ? `${label} (${reason(stopped)})` : label;
-    })
-    .join(", ");
-}
+const whyNotSent = ({ kind, message }: Trouble) =>
+  kind === "off" ? (zh ? "扩展已关闭" : "extension turned off") : message || TROUBLES[kind];
 
 /** An error that does not keep the source from being checked. It only notices changes later. */
 const watching = ({ state: { error } }: Subscriptions[number]): Trouble | null =>

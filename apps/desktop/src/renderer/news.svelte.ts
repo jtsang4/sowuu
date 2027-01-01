@@ -27,9 +27,12 @@ export class News {
   readonly answer = $derived(this.#answer.data);
   readonly byDay = $derived(this.#answer.byDay);
   readonly failed = $derived(this.#answer.failed);
-  /** In the order in which they were written, because that is the time beside them. */
+  /** In the order in which they were written, because that is the time beside them. What is settled comes last. */
   readonly changes = $derived(
-    (this.answer?.changes ?? []).toSorted((a, b) => writtenAt(b) - writtenAt(a)),
+    (this.answer?.changes ?? []).toSorted(
+      (a, b) =>
+        Number(a.settled ?? false) - Number(b.settled ?? false) || writtenAt(b) - writtenAt(a),
+    ),
   );
   readonly count = $derived(
     (this.answer?.rest ?? []).reduce(

@@ -5,33 +5,15 @@ import { live } from "./core.svelte.ts";
 /** Names that also appear when the extension is off. */
 const PLAIN: Record<string, string> = { note: "Notes", "agent-session": "Conversations" };
 
-/** Names for kinds of content, from the extensions that define them or their last known names. */
+/** Names for kinds of content, from the extensions that define them, also when those are off. */
 export function kindNames(): (type: string) => string {
-  const types = live("types");
-  const knownTypes = live("knownTypes");
+  const types = live("knownTypes");
   return (type) => {
     const [kind = "", ...rest] = type.split("/");
-    const known =
-      types.data?.find((x) => x.id === kind) ?? knownTypes.data?.find((x) => x.id === kind);
+    const known = types.data?.find((x) => x.id === kind);
     const name =
       known?.plural ?? known?.title ?? (Object.hasOwn(PLAIN, kind) ? PLAIN[kind] : undefined);
     return [name ? t(name) : kind, ...rest].join(" / ");
-  };
-}
-
-/** Singular name for a resource's type, matching the most specific live or last known type. */
-export function typeTitle(): (type: string) => string {
-  const types = live("types");
-  const knownTypes = live("knownTypes");
-  return (type) => {
-    const match = (list?: { id: string; title: string }[]) =>
-      list
-        ?.filter((x) => type === x.id || type.startsWith(`${x.id}/`))
-        .sort((a, b) => b.id.length - a.id.length)[0];
-    const known = match(types.data) ?? match(knownTypes.data);
-    if (known) return t(known.title);
-    const [kind = ""] = type.split("/");
-    return Object.hasOwn(PLAIN, kind) ? t(PLAIN[kind]!) : kind;
   };
 }
 

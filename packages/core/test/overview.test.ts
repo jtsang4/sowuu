@@ -29,8 +29,7 @@ const shape = {
   collector: `import { defineCollector } from "@sowuu/sdk"; export default defineCollector(() => {});`,
 };
 
-async function pottery(): Promise<Core> {
-  const dir = tempDir();
+async function pottery(dir = tempDir()): Promise<Core> {
   const core = await startCore(dir, "laptop");
   await install(core, publish(dir, shape));
   await eventually(() => expect(core.extensions.get("kiln")).toBeDefined());
@@ -195,98 +194,113 @@ test("what waits is gone while its extension is off, and there again after that"
   await core.extensions.setEnabled("kiln", false);
   expect(await core.overview()).toMatchObject({
     open: { count: 0 },
-    disabled: [
-      { extension: "kiln", title: "kiln", open: 1, overdue: 0, sample: ["Fire the vase?"] },
-    ],
+    off: [{ id: "kiln", title: "kiln", count: 1, titles: ["Fire the vase?"] }],
   });
   await core.extensions.setEnabled("kiln", true);
   expect(await count()).toBe(1);
-  expect((await core.overview()).disabled).toEqual([]);
+  expect((await core.overview()).off).toEqual([]);
 
-  // Once settled, turning the extension off leaves no disabled notice.
+  // What is settled, or too late to answer, waits for nobody.
+  ask(core, "bowl", { pickup: "1996-05-10" });
   await core.act({ target: "personal/firing/vase", action: "accept" });
   await core.extensions.setEnabled("kiln", false);
-  expect((await core.overview()).disabled).toEqual([]);
-  await core.extensions.setEnabled("kiln", true);
+  expect((await core.overview()).off).toEqual([]);
 });
 
-test("types with date.overdue surface late items on Overview and mark settled items in changes", async () => {
-  const dir = tempDir();
-  const core = await startCore(dir, "laptop");
-  vi.useFakeTimers({ toFake: ["Date"], now: new Date("2027-03-10T12:00:00Z") });
-  onTestFinished(() => void vi.useRealTimers());
-  await install(core, publish(dir, shape));
-  await install(
-    core,
-    publish(dir, {
-      name: "shelf",
-      owns: ["book-loan"],
-      collector: shape.collector,
-      types: `
+const LOANS = {
+  name: "shelf",
+  owns: ["book-loan"],
+  collector: shape.collector,
+  types: `
 import { defineTypes } from "@sowuu/sdk";
 export default defineTypes((ctx) => {
   ctx.type({
-    id: "book-loan",
-    title: "Book loan",
-    plural: "Book loans",
+    id: "book-loan", title: "Book loan", plural: "Book loans",
     date: { field: "return_by", overdue: { returned: [false] } },
-    create: { run: () => ({ title: "Loan", body: "" }) },
   });
 });`,
-    }),
-  );
-  await eventually(() => {
-    expect(core.extensions.get("kiln")).toBeDefined();
-    expect(core.extensions.get("shelf")).toBeDefined();
-  });
+};
+async function shelf(dir = tempDir()): Promise<Core> {
+  const core = await startCore(dir, "laptop");
+  await install(core, publish(dir, LOANS));
+  await eventually(() => expect(core.extensions.get("shelf")).toBeDefined());
+  return core;
+}
+const lend = (core: Core, id: string, return_by: string, returned = "false") =>
+  put(core, `book-loan/${id}`, { title: id, return_by, returned });
 
-  const { mark: since } = core.changes({ since: "now" });
-  // Nothing overdue yet.
-  expect((await core.overview()).overdue).toEqual({ count: 0, items: [] });
+test("what is overdue is listed apart, the latest first, and does not wait", async () => {
+  const dir = tempDir();
+  const core = await shelf(dir);
+  await install(core, publish(dir, shape));
+  vi.useFakeTimers({ toFake: ["Date"], now: new Date("2027-03-10T12:00:00Z") });
+  onTestFinished(() => void vi.useRealTimers());
+  const none = { count: 0, items: [], places: [] };
+  expect(await core.overview()).toMatchObject({ overdue: none, next: null });
 
-  put(core, "book-loan/older", { title: "Atlas", return_by: "2027-03-04", returned: "false" });
-  put(core, "book-loan/newer", { title: "Scores", return_by: "2027-03-08", returned: "false" });
-  put(core, "book-loan/done", { title: "Manual", return_by: "2027-03-01", returned: "true" });
-  put(core, "book-loan/soon", {
-    title: "Guide",
-    return_by: "2027-03-10T18:00:00Z",
-    returned: "false",
-  });
-  // Already has overview: {}, so it stays in open and is not duplicated in overdue.
+  lend(core, "older", "2027-03-04");
+  lend(core, "newer", "2027-03-08");
+  lend(core, "done", "2027-03-01", "true");
+  lend(core, "soon", "2027-03-10T18:00:00Z");
+  lend(core, "undated", "one day");
+  // The author of this type did not say that being late matters, and this one is a card already.
+  put(core, "glaze/blue", { date: "2027-03-01" });
   put(core, "firing/order/late", { title: "Teapot", due: "2027-03-05", paid: "false" });
-  put(core, "note/plain", { title: "Bench log" }, "Checked kiln bricks.");
-  put(core, "firing/closed", { title: "Bowl firing", stage: "accepted" });
 
-  const view = await core.overview();
-  expect(view.overdue.count).toBe(2);
-  expect(ids(view.overdue)).toEqual(["older", "newer"]);
-  expect(ids(view.open)).toEqual(["late"]);
-  // Upcoming loan deadline schedules the next Overview refresh.
+  const view = await core.overview({ limit: 1 });
+  expect(view.overdue).toMatchObject({
+    count: 2,
+    items: [{ title: "newer", place: "personal/book-loan" }],
+    places: [{ place: "personal/book-loan", count: 2 }],
+  });
+  expect(view.open).toMatchObject({ count: 1, waiting: 1, items: [{ title: "Teapot" }] });
   expect(view.next).toBe(Date.parse("2027-03-10T18:00:00Z"));
-
-  const diff = core.changes({ since, overview: { shown: [], cards: [] } });
-  const settledBy = Object.fromEntries(diff.changes.map((c) => [c.title, Boolean(c.settled)]));
-  expect(settledBy).toMatchObject({
-    "Bowl firing": true,
-    Manual: true,
-    Atlas: false,
-    "Bench log": false,
-  });
-
-  // Turning off the custom extension still reports its overdue items and keeps its remembered type names.
-  await core.extensions.setEnabled("shelf", false);
-  expect((await core.overview()).disabled).toEqual([
-    { extension: "shelf", title: "shelf", open: 0, overdue: 2, sample: ["Atlas", "Scores"] },
+  vi.setSystemTime("2027-03-10T18:00:01Z");
+  expect(ids((await core.overview()).overdue)).toEqual(["soon", "newer", "older"]);
+  // The list that the page opens has them at its top.
+  expect(core.list({ prefix: "personal/book-loan", limit: 3 }).map(({ title }) => title)).toEqual([
+    "older",
+    "newer",
+    "soon",
   ]);
-  expect(core.knownTypes().find((t) => t.id === "book-loan")).toMatchObject({
-    title: "Book loan",
-    plural: "Book loans",
-  });
-  await core.extensions.remove("shelf");
-  expect(core.knownTypes().find((t) => t.id === "book-loan")).toMatchObject({
-    title: "Book loan",
-    plural: "Book loans",
-  });
+
+  // Whoever turned an extension off does not want to hear about old things. They are still on the disk.
+  await core.extensions.setEnabled("shelf", false);
+  expect(await core.overview()).toMatchObject({ overdue: none, off: [] });
+});
+
+test("says of a change whether anything is left to do, as the type sees it", async () => {
+  const core = await shelf();
+  const { mark: since } = core.changes({ since: "now" });
+  lend(core, "out", "2027-03-04");
+  lend(core, "back", "2027-03-04", "true");
+  put(core, "note/plain", { title: "plain" });
+  const settled = (overview?: { shown: string[]; cards: string[] }) =>
+    core.changes({ since, overview }).changes.filter((c) => c.settled);
+  expect(settled({ shown: [], cards: [] }).map(({ title }) => title)).toEqual(["back"]);
+  expect(settled()).toEqual([]);
+});
+
+test("names of an extension that is off are those of its last version here, and go with it", async () => {
+  const dir = tempDir();
+  const core = await pottery(dir);
+  const nameOf = (id: string) => core.knownTypes().find((type) => type.id === id)?.title;
+  await core.extensions.setEnabled("kiln", false);
+  expect(nameOf("glaze")).toBe("Glaze");
+  // A new version gave one type up and named another anew.
+  await core.extensions.setEnabled("kiln", true);
+  const types = TYPES.replace('title: "Glaze"', 'title: "Colour"').replace(
+    'ctx.type({ id: "firing/log", title: "Log" });',
+    "",
+  );
+  await install(core, publish(dir, { ...shape, types }));
+  await eventually(() => expect(nameOf("glaze")).toBe("Colour"));
+  await core.extensions.setEnabled("kiln", false);
+  expect([nameOf("glaze"), nameOf("firing/log")]).toEqual(["Colour", undefined]);
+
+  await core.extensions.remove("kiln");
+  expect(nameOf("glaze")).toBeUndefined();
+  expect(core.store.db.kv("extensionTypes")).not.toHaveProperty("kiln");
 });
 
 test("the first scan cannot report an all clear before it reaches the last folder", async () => {

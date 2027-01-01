@@ -20,7 +20,7 @@ export function writeGuesthouse(dir: string, letters = 0): { source: string; log
         types: "types.ts",
         collector: "collector.ts",
         ui: "ui.ts",
-        owns: ["request", "guest", "letter", "offer"],
+        owns: ["request", "guest", "letter", "offer", "chore"],
         translations: { zh: "zh.json" },
       },
     }),
@@ -58,6 +58,7 @@ export default defineTypes((ctx) => {
   ctx.type({ id: "offer/parcel", title: "Parcel", overview: { ready: [true] },
     actions: { collect: { title: "Collect", run: () => ({ set: { ready: false } }) } },
   });
+  ctx.type({ id: "chore", title: "Chore", plural: "Chores", date: { field: "by", overdue: { done: [false] } }, create });
   ctx.type({ id: "guest", title: "Guest", plural: "Guests", create });
   ctx.type({ id: "letter", title: "Letter", plural: "Letters", create });
 });`,

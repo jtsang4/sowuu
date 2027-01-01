@@ -105,7 +105,11 @@ export function changesSince(
   nameOf: (device: string) => string | null,
   authoredBy: AuthoredBy = () => null,
   isSettled?: (type: string, meta: Values) => boolean,
-): ResourceChanges & { missed?: number; answered?: boolean } {
+): Omit<ResourceChanges, "changes"> & {
+  changes: OverviewChange[];
+  missed?: number;
+  answered?: boolean;
+} {
   const prefix = given ? pathOf(given) : "";
   const span = spanOf(store, since, prefix);
   const isAlone = isResourcePath(prefix) && store.row(prefix) !== undefined;
@@ -184,14 +188,11 @@ export function changesSince(
         continue;
       }
     }
-    const settled =
-      overview && change !== "deleted" && isSettled
-        ? isSettled(row.type, store.summary(row.path)?.meta ?? {})
-        : false;
-    found.push(settled ? { ...item, settled: true } : item);
+    const meta = change === "deleted" ? undefined : store.summary(row.path)?.meta;
+    found.push({ ...item, settled: meta && isSettled?.(row.type, meta) });
   }
 
-  const describe = ({ row, change, settled }: Found): ResourceChange => {
+  const describe = ({ row, change, settled }: Found): OverviewChange => {
     const { path, revision, type } = row;
     const now = store.revision(revision);
     const { before } = compare(store, row, now, span.base, lastGap);
@@ -223,7 +224,7 @@ export function changesSince(
   collected.push(...authored.splice(MAX_CHANGES));
   // Below a path, the order has to be that of the positions, because the next part begins at one.
   const order = prefix ? found : inTurn(found);
-  const listed: { position: number; entry: ResourceChange }[] = [];
+  const listed: { position: number; entry: OverviewChange }[] = [];
   let size = 0;
   for (const item of order) {
     if (listed.length > 0 && (listed.length >= MAX_CHANGES || size >= MAX_TEXTS)) break;
@@ -263,6 +264,11 @@ export function changesSince(
 }
 
 type Row = Move & Pick<ResourceRow, "type" | "title" | "head">;
+
+export interface OverviewChange extends ResourceChange {
+  /** Nothing is left to do about it, as its type says. */
+  settled?: boolean;
+}
 
 /** A resource that is different. Its versions are read again for the few that are described, and not kept for all. */
 interface Found {

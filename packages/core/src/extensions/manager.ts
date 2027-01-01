@@ -1,6 +1,7 @@
 import * as fs from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { isDeepStrictEqual } from "node:util";
 import type { ExtensionManifest, Json, Values } from "@sowuu/sdk";
 import { z } from "zod";
 import { sha256 } from "../blobs.ts";
@@ -16,7 +17,7 @@ import type { Lock, Staged } from "./installer.ts";
 import { readPackage, readTranslations } from "./manifest.ts";
 import type { ExtensionPackage } from "./manifest.ts";
 import { endLeftovers } from "./programs.ts";
-import type { Contributions, HostApi } from "./protocol.ts";
+import type { Contributions, HostApi, TypeInfo } from "./protocol.ts";
 import { readSkill } from "./skills.ts";
 import type { Skill } from "./skills.ts";
 import { formatSpec, parseSpec } from "./spec.ts";
@@ -135,6 +136,7 @@ export const NOBODY = "nobody";
 
 /** The first start after an installation is slow, because the system checks every new program. */
 const LONGEST_START = 30_000;
+const TYPES = "extensionTypes";
 /** Many write `todos` or `agent_session` for an extension that they know from a list. */
 const loosely = (id: string) => id.replace(/^sowuu-|-|s$/g, "");
 
@@ -183,6 +185,7 @@ export class ExtensionManager {
   #stopped = false;
 
   #collecting = 0;
+  #lastTypes: Record<string, TypeInfo[]>;
 
   /** A source or processor may edit files directly, including through a program it starts. */
   async collect<T>(work: () => Promise<T>): Promise<T> {
@@ -200,6 +203,7 @@ export class ExtensionManager {
     this.#installer = new Installer(options.dir, options.env?.());
     this.#settings = new Settings(options.store, "extension", rowSchema);
     this.#choices = new Choices(options.store);
+    this.#lastTypes = options.store.db.kv(TYPES) ?? {};
     // Left behind by a crash.
     if (!options.store.db.readOnly) {
       this.#installer.discardInterrupted();
@@ -250,6 +254,31 @@ export class ExtensionManager {
     return [...this.#entries.values()].flatMap((entry) =>
       entry.extension && this.#stateOf(entry) === "ready" ? [entry.extension] : [],
     );
+  }
+
+  /** Types of those that are installed but not ready, as they were the last time. Other rules need an extension that is on. */
+  idleTypes(): (TypeInfo & { extension: string; isOff: boolean })[] {
+    return [...this.#entries].flatMap(([extension, entry]) => {
+      const state = this.#stateOf(entry);
+      if (state === "ready") return [];
+      const types = entry.wanted.offers?.types ?? this.#lastTypes[extension] ?? [];
+      return types.map((type) => ({ ...type, extension, isOff: state === "disabled" }));
+    });
+  }
+
+  /** Only what is installed stays, so it cannot grow, and a new version replaces all that the old one said. */
+  #rememberTypes(): void {
+    const { db } = this.#options.store;
+    if (db.readOnly) return;
+    const types = Object.fromEntries(
+      [...this.#entries].flatMap(([id, { extension }]) => {
+        const known = extension?.contributions.types ?? this.#lastTypes[id];
+        return known ? [[id, known]] : [];
+      }),
+    );
+    if (isDeepStrictEqual(types, this.#lastTypes)) return;
+    this.#lastTypes = types;
+    db.setKv(TYPES, types);
   }
 
   get(id: string): Extension | undefined {
@@ -636,6 +665,7 @@ export class ExtensionManager {
     }
     this.#options.onChange();
     await Promise.all(loading);
+    this.#rememberTypes();
     this.#options.onChange();
   }
 
