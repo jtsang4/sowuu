@@ -54,10 +54,10 @@
       <h2 class="mb-3 text-small text-faint">{t("Added notes")}</h2>
       <ol class="space-y-3">
         {#each notes as { path } (path)}
-        <li>
-          <a class="data text-accent hover:underline" href={addressOf(uri, path)}>{path}</a>
-          <Note {resource} file={path} />
-        </li>
+          <li>
+            <a class="data text-accent hover:underline" href={addressOf(uri, path)}>{path}</a>
+            <Note {resource} file={path} />
+          </li>
         {/each}
       </ol>
     {/if}

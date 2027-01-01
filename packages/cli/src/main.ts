@@ -5,7 +5,14 @@ import { Writable } from "node:stream";
 import { styleText } from "node:util";
 import { createConfig, defaultHome, NotSetUpError, readConfig, VERSION } from "@sowuu/core";
 import { defaultRoot } from "@sowuu/core/config";
-import type { Collected, ContentSource, Need, Outdated, OverviewItem, RevisionSummary } from "@sowuu/core/core";
+import type {
+  Collected,
+  ContentSource,
+  Need,
+  Outdated,
+  OverviewItem,
+  RevisionSummary,
+} from "@sowuu/core/core";
 import { dateOfType, dateText, localDay, standingOf } from "@sowuu/core/dates";
 import type { InstallPlan } from "@sowuu/core/extensions/manager";
 import type { Client } from "@sowuu/core/ipc";

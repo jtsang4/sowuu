@@ -480,7 +480,7 @@ test("what is gone or may be old is said wherever it is read, on both devices", 
       expect(file.stderr).toMatch(line);
       expect(await device.json("read", last)).toMatchObject({
         text: "41 kg",
-        source: {subscription: scale, stopped: {kind:"error"}},
+        source: { subscription: scale, stopped: { kind: "error" } },
       });
       expect(await device.json("ls", "hive")).toHaveLength(1);
       const status = await device.cli("status");
