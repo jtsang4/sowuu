@@ -58,6 +58,50 @@ afterAll(async () => {
   expect(errors).toEqual([]);
 });
 
+test("a step that is about saved content links it by title instead of repeating it", async () => {
+  demo.write("laptop", "personal/note/合唱团/index.md", "# Look after the choir\n\nRemind me.\n");
+  await demo.cli("laptop", "scan");
+  await ask({
+    title: "Shall an agent look after the choir?",
+    otherwise: "Nobody does.",
+    "step-words": "Set it up",
+    "step-script": "routines/scripts/add.ts",
+    "step-input": JSON.stringify({
+      wish: join(demo.root("laptop"), "personal/note/合唱团"),
+      at: "19:00",
+    }),
+  });
+  await open("Shall an agent look after the choir?");
+  await main().getByText("19:00", { exact: true }).waitFor();
+  expect(await main().getByText("note/合唱团").count()).toBe(0);
+  await main().getByRole("link", { name: "Look after the choir" }).click();
+  await main().getByText("Remind me.").waitFor();
+  await page.getByRole("navigation").getByRole("button", { name: "Questions" }).click();
+  // So does a short address. What the step uses is noted with another spelling, because links encode such names.
+  await ask({
+    title: "Shall an agent look after the choir weekly?",
+    otherwise: "Nobody does.",
+    "step-words": "Set it up",
+    "step-script": "routines/scripts/add.ts",
+    "step-input": JSON.stringify({
+      wish: "note/合唱团",
+      at: "19:00",
+    }),
+  });
+  await open("Shall an agent look after the choir weekly?");
+  await main().getByRole("link", { name: "Look after the choir" }).waitFor();
+  expect(await main().getByText("note/合唱团").count()).toBe(0);
+  for (const title of [
+    "Shall an agent look after the choir weekly?",
+    "Shall an agent look after the choir?",
+  ]) {
+    await open(title);
+    await main().getByRole("heading", { level: 1, name: title }).waitFor();
+    await main().getByRole("button", { name: "No longer needed" }).click();
+    await main().getByText("Nobody has to answer this any more.").waitFor();
+  }
+});
+
 test("one click answers, and the page says what happens then", async () => {
   await open("Which time should Jo get?");
   await main().getByText("Without an answer: Jo is told nothing.").waitFor();

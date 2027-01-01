@@ -1,10 +1,42 @@
 <!-- What "Do it" does, letter by letter. Nobody agrees to what they cannot see. -->
 <script lang="ts">
+  import type { ViewerProps } from "@sowuu/sdk/ui";
   import { Button, t } from "@sowuu/ui";
   import { isScript } from "./question.ts";
   import type { Step } from "./question.ts";
 
-  const { step, busy, agree }: { step: Step; busy: boolean; agree?: () => void } = $props();
+  interface Props {
+    step: Step;
+    host: ViewerProps["host"];
+    busy: boolean;
+    agree?: () => void;
+  }
+  const { step, host, busy, agree }: Props = $props();
+  /**
+   * Content that an option names, by title, because a path says nothing. The step holds only for the version that was
+   * there when it was asked.
+   */
+  const uses = $derived(
+    Object.keys((isScript(step) && step.uses) || {}).filter((used) => used.startsWith("sowuu://")),
+  );
+  const plain = (address: string) => {
+    try {
+      return decodeURIComponent(address).normalize();
+    } catch {
+      return address.normalize();
+    }
+  };
+  /** It can be a path on any device or an address, which can leave out the space. */
+  function isAt(value: string, uri: string): boolean {
+    const path = value
+      .replace(/^"(.*)"$/, "$1")
+      .replaceAll("\\", "/")
+      .replace(/\/(index\.md)?$/, "");
+    const address = plain(uri).slice("sowuu://".length);
+    const given = path.startsWith("sowuu://") ? plain(path) : path.normalize();
+    return `/${given}`.endsWith(`/${address}`) || `personal/${given}` === address;
+  }
+  const named = $derived(Promise.all(uses.map((uri) => host.read(uri).catch(() => null))));
   const values = $derived(
     isScript(step)
       ? Object.entries(step.input).map(([name, value]) => ({
@@ -31,8 +63,20 @@
   {#if values.length > 0}
     <dl>
       {#each values as { name, value } (name)}
+        {const used = $derived(uses.find((uri) => isAt(value, uri)))}
         <dt>{name}</dt>
-        <dd>{value}</dd>
+        <dd>
+          {#if used}
+            {#await named}
+              …
+            {:then found}
+              {const content = $derived(found.find((item) => item?.uri === used))}
+              {#if content}<a href={content.uri}>{content.title}</a>{:else}{value}{/if}
+            {/await}
+          {:else}
+            {value}
+          {/if}
+        </dd>
       {/each}
     </dl>
   {/if}
@@ -69,6 +113,12 @@
     color: var(--muted);
     font-size: 12px;
     line-height: 17px;
+  }
+  a {
+    color: var(--accent);
+  }
+  a:hover {
+    text-decoration: underline;
   }
   .words {
     font-weight: 500;

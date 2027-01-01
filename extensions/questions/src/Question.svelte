@@ -163,6 +163,7 @@
     {#if asked.step}
       <Step
         step={asked.step}
+        {host}
         {busy}
         agree={isOpen && !isMissed && meta.consent === "asked" ? () => choose() : undefined}
       />

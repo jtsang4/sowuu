@@ -34,9 +34,13 @@ them first without a step. Prefer the script of a skill with its exact options. 
 for an agent in `step-words` and the exact outgoing text in `step-text`. The person sees both. Name the
 program, recipient and subject once, in plain language. An agent could deviate.
 
-For a step, the title asks whether to do it. Sowuu adds **Do it** for consent. Leave choices for
-alternatives only. A sentence, even “yes, but …”, is an answer. Consent holds once. A changed step
-needs fresh consent.
+For a step, the title asks whether to do it, and names what a yes gives up (“Cancel Jo’s visit on Monday and
+offer Friday?”). Sowuu adds **Do it** for consent. Leave choices for alternatives only. A sentence, even “yes,
+but …”, is an answer. Consent holds once. A changed step needs fresh consent.
+
+With a step, **text** is at most two sentences (40 words): why, and what neither the title nor the message says.
+Repeat nothing that the card shows already. `step-words` only names the act, such as “Mail to Jo”. Keep the message as
+short as a person would. If the step is about a longer text that is saved, such as a wish, pass its path: the card links it.
 
 ## The command
 
@@ -49,7 +53,7 @@ Run `sowuu run <directory of this skill>/scripts/ask.ts --stdin` with JSON like 
   "about": ["sowuu://personal/journal/may"],
   "choices": ["I’ll tell Jo myself", "Show me a different draft"],
   "otherwise": "Jo may arrive too late to set up.",
-  "step-words": "Send Jo a mail",
+  "step-words": "Mail to Jo",
   "step-script": "mail/scripts/send.ts",
   "step-input": {
     "to": "jo@example.org",

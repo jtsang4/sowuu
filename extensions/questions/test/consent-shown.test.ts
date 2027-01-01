@@ -74,6 +74,15 @@ test("done differently than shown: content that the step names has changed", asy
   await agree(laptop, path);
   await goOn(laptop, path);
   expect(sent(place)).toHaveLength(1);
+  // A path relative to the context works the same way, regardless of the working directory.
+  const relative = await askToSend(laptop, {
+    to: "jo@example.org",
+    note: "personal/note/invitation",
+  });
+  await agree(laptop, relative);
+  await goOn(laptop, relative);
+  expect(sent(place)).toHaveLength(2);
+  expect(sent(place)[1]).toMatchObject({ note: "sowuu://personal/note/invitation" });
 });
 
 test("done by an edit of a file: only a button or a script agrees", async () => {

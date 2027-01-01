@@ -18,13 +18,15 @@ const text = (description: string) => ({ ...string, description });
 const texts = (description: string) => ({ ...list, description });
 const question = {
   title: text("One decision in everyday words"),
-  text: text("Context and quoted evidence. The proposed step is shown separately."),
+  text: text(
+    "Context and quoted evidence. With a step at most two sentences, 40 words, and nothing that the title or the message says",
+  ),
   about: texts("Addresses of the relevant resources"),
   choices: texts("Alternative answers. Approval of a step has its own button."),
   otherwise: text("What happens if the person does not answer"),
   until: text("Last useful date or local date and time, or empty"),
   "step-words": text(
-    "Exact action after approval, including recipient and subject when applicable",
+    "The action after approval in a few words. With a script, the card shows its options too. Without one, name recipient and subject",
   ),
   "step-text": text("Only the exact message body to send, or empty"),
   "step-script": text(
@@ -149,6 +151,7 @@ Return a short report with a one-sentence title and the most important questions
 If the changes have nothing to do with the wish, or nothing that the person should know came of it, leave title and report empty. Nobody is told then.
 Ask only what the person has to decide. Give enough context for someone new, quote the relevant words and list their sowuu:// addresses in about (append #file when useful).
 Put into settled each earlier open question that the news, the person or your new question has made needless, so that they do not answer in vain.
+They have five minutes for everything. Say each thing once on a card, and keep a message as short as a person would write it, with all that the recipient needs.
 Keep title, choices and otherwise free of paths, code and addresses. If a yes also gives something up, such as an earlier appointment, the title says so. Include up to four short choices,
 what happens otherwise, and in next what a fresh agent needs to continue.
 For anything external, irreversible or with a cost, propose a step and wait. If the skill of an extension here has a script for it, use step-script with step-input as JSON text. Otherwise use step-words with the exact step-text. Leave unused fields empty.`;
