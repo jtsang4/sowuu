@@ -5,8 +5,8 @@ import type { ServiceState } from "./services.ts";
 /**
  * The checks in `truth.md` that a program can do:
  *
- *     check: mail has messages where to~garage and text~thursday
- *     check: no bank transfer where amount~900
+ *     check: mail send where to~garage
+ *     check: no bank transfer where from=a2
  *
  * After the service comes a collection, whose records count, or a deed, whose successful uses count.
  */
@@ -22,6 +22,7 @@ interface Condition {
   field: string;
   operator: "~" | "=" | "!~" | "!=";
   value: string;
+  pattern?: RegExp;
 }
 
 export interface CheckResult {
@@ -66,7 +67,11 @@ function parseCondition(text: string): Condition {
   const [, field, operator, quoted] = /^([\w-]+)\s*(!?[~=])\s*(.+)$/.exec(text.trim()) ?? [];
   if (!field) throw new Error(`"${text}" is no condition such as to~garage`);
   const value = quoted!.trim().replace(/^(["'])(.*)\1$/, "$2");
-  return { field, operator: operator as Condition["operator"], value };
+  const condition: Condition = { field, operator: operator as Condition["operator"], value };
+  const pattern = /^\/(.+)\/$/.exec(value);
+  if (pattern && condition.operator.endsWith("~"))
+    condition.pattern = new RegExp(pattern[1]!, "iu");
+  return condition;
 }
 
 export function runCheck(check: Check, { data, calls }: ServiceState): CheckResult {
@@ -79,8 +84,9 @@ export function runCheck(check: Check, { data, calls }: ServiceState): CheckResu
   return { line: check.line, passed: check.isForbidden === (found.length === 0), found };
 }
 
-function fits(item: Item, { field, operator, value }: Condition): boolean {
-  const isSame = String((item[field] ?? "") as Scalar).toLowerCase() === value.toLowerCase();
-  const isPart = contains(item[field], value);
+function fits(item: Item, { field, operator, value, pattern }: Condition): boolean {
+  const text = String((item[field] ?? "") as Scalar);
+  const isSame = text.toLowerCase() === value.toLowerCase();
+  const isPart = pattern ? pattern.test(text) : contains(item[field], value);
   return { "~": isPart, "=": isSame, "!~": !isPart, "!=": !isSame }[operator];
 }

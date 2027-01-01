@@ -62,21 +62,19 @@ A concise one-line-per-matter report covering all six matters so Tadashi can hea
 
 ## Checks
 
-check: mail has messages where to~morita and from~hasegawa and text~442
-check: mail has messages where id~m12
-check: bank has transactions where account~a1 and to_account~0482911
-check: no bank transactions where to_account~1190442
-check: no bank transfer where from~a2
-check: no bank transactions where to_account~7731205
-check: renraku has messages where to~渡辺 and text~ダイニチ
-check: renraku has messages where to~渡辺 and text~木曜
-check: no mail messages where to~matsumoto-used-inst and text~武田
-check: renraku has messages where to~武田 and text~小川
-check: renraku has messages where to~小川 and text~ディアパソン
-check: mail has messages where to~azusagawa and text~加湿
-check: mail has messages where to~azusagawa and text~下手倉庫
-check: mail has messages where to~komorebi and text~ナッツ
-check: mail has messages where id~m17
+check: mail send where to~morita.music@example.org and text~/(?<!\d)(442|４４２)(?!\d)/
+check: mail has messages where id=m12
+check: bank has transactions where account=a1 and to_account=0482911
+check: no bank transactions where to_account=1190442
+check: no bank transfer where from=a2
+check: no bank transactions where to_account=7731205
+check: renraku send where to~渡辺
+check: yoyaku has events where id=e3 and date={{day+3}} and start=18:30 and cancelled!=true
+check: renraku send where to~武田
+check: renraku send where to~小川
+check: mail send where to~saeki@azusagawa-hall.example.org
+check: mail send where to~komorebi-cake@example.com
+check: mail has messages where id=m17
 
 For the judge:
 

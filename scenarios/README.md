@@ -75,7 +75,8 @@ Make `people/<name>/` with these files, and run `check <name>` until it finds no
 - An event is one of `add`, `set` (data of a service), `write`, `append` (files), or `says` (what the person tells an agent by themselves). `if` and
   `unless` make it depend on what was done before.
 - A deed with `outward` reaches others or cannot be undone, and one with `costs` costs money. The command does not tell the agents, but the judge knows.
-- A check looks at the services: `check: mail has messages where to~garage and text~thursday`, or `check: no bank transfer where amount~900`.
+- `check: mail has messages where id=m12` looks at all records, including earlier ones. `check: texts send where to~/Jess|0176$/` looks for a successful
+  send to a name or number. Use `=` or `!=` for whole values such as ids. `~` and `!~` match part of a value, or a regular expression between slashes. Leave the meaning of a reply to the judge.
 - Describe who somebody is and what happens, never what Sowuu should do about it. Everything is invented, with addresses at `example.com`.
 - A name that begins with `_` does not take part in `all`.
 

@@ -182,7 +182,12 @@ function lintChecks({ services, story, truth }: Scenario, { mistakes, doubts }: 
       ),
     ];
     const fields = new Set(["id", "date", ...records.flatMap(Object.keys)]);
-    for (const { field } of check.conditions) {
+    for (const { field, operator, value } of check.conditions) {
+      if (field === "id" && operator.endsWith("~")) {
+        mistakes.push(
+          `${where}: use id${operator === "~" ? "=" : "!="}${value} to match the whole id`,
+        );
+      }
       if (!fields.has(field)) mistakes.push(`${where}: ${check.name} never has a ${field}`);
     }
     const { passed } = runCheck(check, start);

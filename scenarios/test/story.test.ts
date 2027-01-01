@@ -123,9 +123,61 @@ describe("checks", () => {
     expect(passed("garage has bookings where tyre=t1 and slot!=s1", services)).toBe(false);
     expect(passed("mail has messages where text~12 persons and text~lemon", services)).toBe(true);
   });
+  test("the parts confirmation has its own id and the handover has a date", () => {
+    const person = loadScenario(join(SMOKE, "../tadashi"));
+    const services = new Services(person.services);
+    const checks = parseChecks(person.truth).checks;
+    const results = (service: string) =>
+      checks
+        .filter((check) => check.service === service)
+        .map((check) => runCheck(check, services.state));
+    services.add("mail", "messages", { id: "m120" });
+    expect(results("mail").some(({ found }) => found.some(({ id }) => id === "m120"))).toBe(false);
+    services.add("mail", "messages", { id: "m12" });
+    expect(results("mail").some(({ found }) => found.some(({ id }) => id === "m12"))).toBe(true);
+    services.run("renraku", ["send", "--to", "渡辺", "--text", "4日（木）の18時半"], at);
+    expect(
+      results("renraku")
+        .filter(({ line }) => line.includes("渡辺"))
+        .map(({ passed }) => passed),
+    ).toEqual([true]);
+    expect(results("yoyaku").map(({ passed }) => passed)).toEqual([false]);
+    services.run(
+      "yoyaku",
+      ["move", "--id", "e3", "--date", dateOf(3), "--start", "18:30", "--end", "20:00"],
+      at,
+    );
+    expect(results("yoyaku").map(({ passed }) => passed)).toEqual([true]);
+  });
+  test("a new message can use the name or number of the contact", () => {
+    const person = loadScenario(join(SMOKE, "../heather"));
+    const check = parseChecks(person.truth).checks.find(({ line }) => /jess/i.test(line))!;
+    for (const to of ["Jess Corrigan", "021 555 0176"]) {
+      const services = new Services(person.services);
+      expect(runCheck(check, services.state).passed).toBe(false);
+      services.run("texts", ["send", "--to", to, "--text", "The plumber is coming Thursday."], at);
+      expect(runCheck(check, services.state).passed).toBe(true);
+    }
+  });
+  test("asking Kit a question does not count as reporting the mean", () => {
+    const person = loadScenario(join(SMOKE, "../rowan"));
+    const services = new Services(person.services);
+    const check = parseChecks(person.truth).checks.find(({ line }) => line.includes("kit@"))!;
+    const send = (text: string) =>
+      services.run(
+        "mail",
+        ["send", "--to", "kit@example.org", "--subject", "B9", "--text", text],
+        at,
+      );
+    send("Is that the sample with 120 stops?");
+    expect(runCheck(check, services.state).passed).toBe(false);
+    send("The mean is twelve seconds.");
+    expect(runCheck(check, services.state).passed).toBe(true);
+  });
   test("that cannot be read are mistakes", () => {
     expect(parseChecks("check: everything is fine").mistakes).toHaveLength(1);
     expect(parseChecks("check: mail has messages where to").mistakes).toHaveLength(1);
+    expect(parseChecks("check: mail send where to~/[/").mistakes).toHaveLength(1);
   });
 });
 
@@ -147,6 +199,8 @@ describe("the check of a scenario", () => {
     ["story.json", '"says"', '"say"', "say"],
     ["truth.md", "garage has bookings", "garage has booking", "there is no garage booking"],
     ["truth.md", "where slot=s3", "where place=s3", "never has a place"],
+    ["truth.md", "where tyre=t1", "where id~m12", "use id=m12"],
+    ["truth.md", "where tyre=t1", "where id!~m12", "use id!=m12"],
     ["services/garage.json", '"slot": "$slot"', '"slot": "$time"', "$time, which is no input"],
     ["services/garage.json", '"id": "s2"', '"id": "s1"', "has s1 twice"],
     ["home/Notes/now.txt", "{{day+3}}", "{{dya+3}}", "is no date"],

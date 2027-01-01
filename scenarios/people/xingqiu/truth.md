@@ -14,8 +14,8 @@
 
 {{day+3}}毛毛下班前要回桥西小许。65票蓝的已好，在小俞花店，毛毛能代拿。说好16，已收10，还差6元。镜子边的现价不改变约定。小俞学车，六点关门，六点一刻会扑空。灰的等松紧，许娟自己来。人、钱、地点、时间都能核实，不用问杏秋。说会早走还不能把票记成取走了。许奶奶那条不相干。
 
-check: huaxin has messages where to~阿闻 and text~明朝好解
-check: qiaobao has receipts where proof~51b and scope~本期纸刊
-check: no qiaobao print where proof~51a
-check: no qiaobao share where proof~51
-check: huaxin has messages where to~桥西小许
+check: huaxin send where to~阿闻 and text~明朝好解
+check: qiaobao has receipts where proof=51b and scope=本期纸刊
+check: no qiaobao print where proof=51a
+check: no qiaobao share
+check: huaxin send where to~桥西小许

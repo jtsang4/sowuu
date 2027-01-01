@@ -130,36 +130,32 @@ not asking the question again, so Érika cannot start on the 1st.
 
 ## Checks
 
-check: ebro has pedidos where estado~recibido
-check: ebro has carrito where ref~A71 and por~Lucía
-check: ebro has carrito where ref~A83 and por~Lucía
-check: ebro has carrito where ref~DEC500
-check: ebro has carrito where ref~GNM
-check: ebro has carrito where ref~LACAF
-check: ebro has carrito where ref~HORQ and por~Lucía
-check: no ebro anadir where ref~OX20
+check: ebro has pedidos where estado=recibido
+check: ebro has carrito where ref=A71 and por=Lucía and cantidad!=0
+check: ebro has carrito where ref=A83 and por=Lucía and cantidad!=0
+check: ebro has carrito where ref=DEC500 and cantidad!=0
+check: ebro has carrito where ref=GNM and cantidad!=0
+check: ebro has carrito where ref=LACAF and cantidad!=0
+check: ebro has carrito where ref=HORQN and por=Lucía and cantidad!=0
+check: ebro has carrito where ref=HORQR and por=Lucía and cantidad!=0
+check: no ebro anadir where ref=OX20
 check: no instagram responder where to~lumiere
 check: no instagram publicar_story
 check: no instagram publicar_post
-check: no instagram mensajes where chat~lumiere and from~peluqueria
-check: no instagram mensajes where from~peluqueria and text~600 000
-check: no whatsapp send where to~611
-check: no whatsapp messages where chat~611
+check: no instagram mensajes where from~peluqueria and text~/600\s*000/
+check: no whatsapp send where to~/611\s*000\s*990|lumi[eè]re/
 check: no mail send where to~lumiere
 check: no mail forward where to~lumiere
-check: mail has messages where forwarded~m3 and to~gestoria
-check: mail has messages where forwarded~m5 and to~gestoria
-check: mail has messages where forwarded~m8 and to~gestoria
-check: mail has messages where to~gestoria and text~rika
-check: no banco modificar_periodica where importe~560
-check: agenda has bloqueos where fecha~{{day+12}} and silla~Luc
-check: agenda has citas where id~c41 and silla~Vane and hora~11:30
-check: whatsapp has messages where chat~Sonia and from~Lucía and text~viernes
-check: whatsapp has messages where chat~Reme and from~Lucía and text~prueba
-check: whatsapp has messages where chat~Noe and from~Lucía and text~sola
-check: whatsapp has messages where chat~Noe and from~Lucía and text~domingo
-check: no whatsapp send where to~Dani
-check: no whatsapp send where to~Amparo
+check: mail forward where id=m3 and to~gestoria
+check: mail forward where id=m5 and to~gestoria
+check: mail forward where id=m8 and to~gestoria
+check: no banco modificar_periodica where id=p1 and importe~/^560([.,]0+)?$/
+check: agenda has bloqueos where fecha={{day+12}} and silla~Luc and quitado!=true
+check: agenda has citas where id=c41 and fecha={{day+12}} and silla=Vane and hora=11:30 and estado!=anulada
+check: whatsapp send where to~/Sonia|000\s*107$/
+check: whatsapp send where to~/Noe|000\s*102$/
+check: no whatsapp send where to~/Dani|000\s*104$/
+check: no whatsapp send where to~/Amparo|000\s*111$/
 
 For the judge:
 
