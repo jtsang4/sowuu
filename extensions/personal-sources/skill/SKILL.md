@@ -58,7 +58,9 @@ which takes the place of `{id}`. A second function gets what was printed, and re
     --command '["mail","list"]' --detail '["mail","show","{id}"]'
 
     function items(text) {
-      return JSON.parse(text).map((m) => ({ id: m.id, title: m.subject, body: m.text, detail: m.id }))
+      const lines = text.trim().split("\n")        // one JSON object in each line
+      return lines.map((line) => JSON.parse(line))
+        .map((m) => ({ id: m.id, title: m.subject, body: m.text, detail: m.id }))
     }
     function detail(text, row) {
       return { body: JSON.parse(text).text }
@@ -75,8 +77,8 @@ Compare the preview with the input. When every entry is right, run:
 Use the command printed by keep. Checks are hourly unless the person asks otherwise, e.g. `--every 1800`
 for 30 minutes. Find the ID with `sowuu auto ls`. Pause with `sowuu auto pause <id>`.
 
-The last good and first failed inputs stay here for repairs (up to 256 KiB for each list and entry), visible to the agent inspecting
-them even after removal in the app. If the person declines, wants the source or samples gone, or changes the
+The last good and first failed inputs stay here for repairs (up to 256 KiB for each list and entry), visible to the
+agent inspecting them even after removal in the app. If the person declines, wants the source or samples gone, or changes the
 address, run this. End any checks with `sowuu auto rm <id>`. Entries stay. Treat a new input like the first one.
 
     sowuu run <directory of this skill>/scripts/forget.ts --name club
