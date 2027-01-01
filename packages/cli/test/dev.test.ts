@@ -21,23 +21,43 @@ const env = {
 const trials: string[] = [];
 
 interface Result {
+  cmd: string;
   code: number;
   out: string;
   log: string;
 }
-function run(cwd: string, args: string[], input = "", data = home): Promise<Result> {
+function run(
+  cwd: string,
+  args: string[],
+  input = "",
+  data = home,
+  extraEnv?: Record<string, string>,
+): Promise<Result> {
   return new Promise((resolve) => {
     const child = execFile(
       process.execPath,
       [CLI, ...args],
-      { cwd, env: { ...env, SOWUU_HOME: data } },
+      { cwd, env: { ...env, SOWUU_HOME: data, ...extraEnv } },
       (error, out, log) =>
-        resolve({ code: error ? Number(error.code) : 0, out: out.trim(), log: log.trim() }),
+        resolve({
+          cmd: `sowuu ${args.join(" ")}`,
+          code: error ? Number(error.code) : 0,
+          out: out.trim(),
+          log: log.trim(),
+        }),
     );
     child.stdin!.end(input);
   });
 }
 const dev = (cwd: string, ...args: string[]) => run(cwd, ["dev", ...args]);
+
+function expectCode(result: Result, code: number): Result {
+  expect(
+    result.code,
+    `${result.cmd} exited with ${result.code}\nstdout:\n${result.out || "(empty)"}\nstderr:\n${result.log || "(empty)"}`,
+  ).toBe(code);
+  return result;
+}
 
 /** Packages that `npm install` would bring. */
 function link(extension: string, from: string, ...names: string[]): void {
@@ -50,8 +70,7 @@ function link(extension: string, from: string, ...names: string[]): void {
 }
 
 async function create(name: string): Promise<string> {
-  const { code } = await run(dir, ["ext", "new", name]);
-  expect(code).toBe(0);
+  expectCode(await run(dir, ["ext", "new", name]), 0);
   const extension = join(dir, name);
   trials.push(extension);
   link(extension, ".", "typescript", "@types/node");
@@ -75,7 +94,7 @@ test("a new extension works at once and leaves the user's own context alone", as
   const check = await dev(extension, "check");
   expect(check.out).toContain("The types are correct");
   expect(check.out).toContain("The skill fits its scripts");
-  expect(check.code).toBe(0);
+  expectCode(check, 0);
   expect(check.out).toMatch(/Source star-list\/list works. star-list has 1 resource$/m);
   expect((await dev(extension, "daemon", "stop")).out).toBe("It was not running");
   expect(fs.existsSync(join(extension, "types.ts"))).toBe(false);
@@ -114,7 +133,7 @@ test("the printed starter installs from its own directory with consent", async (
     const { out } = await local(["auto", "add", "my-list/list"]);
     const id = out.match(/Added: (\S+)/)![1]!;
     expect(skill).toContain("sowuu auto run <id>");
-    expect((await local(["sub", "run", id])).code).toBe(0);
+    expectCode(await local(["sub", "run", id]), 0);
     expect(skill).toContain("sowuu ls my-list");
     expect((await local(["ls", "my-list"])).out).toContain("First observation");
     expect((await local(["sub", "run", id])).out).toContain("Nothing new");
@@ -129,10 +148,10 @@ test("the list keeps the same address across edits and refuses a broken response
   const original = fs.readFileSync(file, "utf8");
   const check = () => dev(extension, "check");
   const list = async () => JSON.parse((await dev(extension, "--json", "ls", "sightings")).out);
-  expect((await check()).code).toBe(0);
+  expectCode(await check(), 0);
   const [{ uri }] = await list();
   fs.writeFileSync(file, original.replaceAll("First observation", "Second observation"));
-  expect((await check()).code).toBe(0);
+  expectCode(await check(), 0);
   expect(await list()).toMatchObject([{ uri, title: "Second observation" }]);
 
   const row = '{ key: "a", title: "A", body: "Text", date: "2027-01-01" }';
@@ -150,8 +169,8 @@ test("the list keeps the same address across edits and refuses a broken response
 test("a trial can be paused independently, even with a stopped daemon or broken extension", async () => {
   const extension = await create("quiet");
   expect((await dev(extension, "auto", "pause")).out).toContain("sowuu dev auto resume");
-  expect((await dev(extension, "auto", "add", "quiet/list")).code).toBe(0);
-  expect((await dev(extension, "auto", "run")).code).toBe(0);
+  expectCode(await dev(extension, "auto", "add", "quiet/list"), 0);
+  expectCode(await dev(extension, "auto", "run"), 0);
   await dev(extension, "daemon", "stop");
   fs.writeFileSync(join(extension, "collector.ts"), "export default (");
   expect((await dev(extension, "status")).out).toContain("Automatic runs paused");
@@ -188,9 +207,8 @@ export default defineCollector((ctx) => {
 });`,
   );
 
-  expect((await dev(extension, "auto", "pause")).code).toBe(0);
-  const paused = await dev(extension, "check");
-  expect(paused.code).toBe(2);
+  expectCode(await dev(extension, "auto", "pause"), 0);
+  const paused = expectCode(await dev(extension, "check"), 2);
   expect((await dev(extension, "daemon", "stop")).out).toBe("It was not running");
   expect(paused.log).toContain("Automatic runs are paused, so sources and processors will not run");
   expect(paused.out).toContain("It compiles and starts");
@@ -201,9 +219,8 @@ export default defineCollector((ctx) => {
   expect(fs.existsSync(sourceMark)).toBe(false);
   expect(fs.existsSync(procMark)).toBe(false);
 
-  expect((await dev(extension, "auto", "resume")).code).toBe(0);
-  const live = await dev(extension, "check");
-  expect(live.code).toBe(0);
+  expectCode(await dev(extension, "auto", "resume"), 0);
+  const live = expectCode(await dev(extension, "check"), 0);
   expect(live.log).toContain("Running sources and processors for real");
   expect(live.log).toContain("sowuu dev auto pause");
   expect(fs.existsSync(sourceMark)).toBe(true);
@@ -212,10 +229,9 @@ export default defineCollector((ctx) => {
   const subId = (await dev(extension, "sub", "ls")).out.match(
     /^ +(\w+) {2}".*" {2}careful\/list/m,
   )![1]!;
-  expect((await dev(extension, "sub", "set", subId, "--pause")).code).toBe(0);
+  expectCode(await dev(extension, "sub", "set", subId, "--pause"), 0);
   fs.rmSync(sourceMark);
-  const subPaused = await dev(extension, "check");
-  expect(subPaused.code).toBe(2);
+  const subPaused = expectCode(await dev(extension, "check"), 2);
   expect(subPaused.out).toContain("Source careful/list is paused, so it did not run");
   expect(subPaused.out).toContain(`untried  sowuu dev auto resume ${subId}`);
   expect(fs.existsSync(sourceMark)).toBe(false);
@@ -252,8 +268,7 @@ export default defineCollector(ctx => {
       )
       .replace('"Some text"', '""'),
   );
-  const warned = await dev(extension, "check");
-  expect(warned.code).toBe(0);
+  const warned = expectCode(await dev(extension, "check"), 0);
   expect(warned.out).toContain("had another version a moment later");
   expect(warned.out).toContain("have no text");
   expect(warned.out).toContain('the secret "key", which is missing');
@@ -265,8 +280,7 @@ export default defineCollector(ctx => {
     ),
   );
   fs.appendFileSync(index, '\nfunction explode() {\n  throw new Error("Out of order");\n}\n');
-  const failed = await dev(extension, "sub", "run");
-  expect(failed.code).toBe(1);
+  const failed = expectCode(await dev(extension, "sub", "run"), 1);
   expect(failed.out).toContain("Out of order");
   expect(failed.log).toContain("[mistakes] looking");
   const line =
@@ -279,8 +293,7 @@ export default defineCollector(ctx => {
   expect((await dev(extension, "ls")).log).not.toContain("looking");
 
   edit(index, (text) => text.replace("explode();", 'return { items: [{ id: "a", version: 1 }] };'));
-  const wrong = await dev(extension, "check");
-  expect(wrong.code).toBe(1);
+  const wrong = expectCode(await dev(extension, "check"), 1);
   expect((await dev(extension, "daemon", "stop")).out).toBe("It was not running");
   expect(wrong.out).toContain("`items.0.version`: Invalid input: expected string");
   expect(wrong.out).toContain("Type 'number' is not assignable to type 'string'");
@@ -295,8 +308,7 @@ export default defineCollector(ctx => {
   expect(rest).not.toContain("mistakes/example");
 
   fs.appendFileSync(index, "const = 1;\n");
-  const broken = await dev(extension, "ls");
-  expect(broken.code).toBe(1);
+  const broken = expectCode(await dev(extension, "ls"), 1);
   expect(broken.log).toMatch(/does not compile.*collector\.ts:\d+/);
   expect((await dev(extension, "check")).out).toContain("mistakes has errors");
 });
@@ -368,8 +380,8 @@ export default defineScript({
   );
   fs.mkdirSync(join(extension, "skill/references"));
   fs.writeFileSync(join(extension, "skill/references/two words.md"), "Here\n");
-  const { out, code } = await dev(extension, "check");
-  expect(code).toBe(1);
+  const checked = expectCode(await dev(extension, "check"), 1);
+  const { out } = checked;
   expect(out.match(/^error .*$/gm)).toEqual([
     "error    SKILL.md links to references/none.md, which is not in the skill",
     "error    SKILL.md mentions the script scripts/gone.ts, which does not exist",
@@ -407,8 +419,7 @@ export default defineScript({
   const run = (how: string) => dev(extension, "run", "skill/scripts/recent.ts", "--how", how);
   expect(await run("throw")).toMatchObject({ code: 1, log: "Out of order" });
   expect(await run("code")).toMatchObject({ code: 3, log: "" });
-  const crash = await run("crash");
-  expect(crash.code).toBe(1);
+  const crash = expectCode(await run("crash"), 1);
   expect(crash.log).toContain("recent.ts:10:");
   expect((await run("fly")).log).toContain('"how" must be one of throw, crash, code');
   // What it did may be impossible to undo, so an unusual answer must not make anyone do it again.
@@ -444,10 +455,9 @@ export async function rows(ctx: CollectorContext, signal: AbortSignal) {
   return [{key:"a", title, body:title, date:"2027-01-01"}];
 }`,
   );
-  const saved = await dev(extension, "run", file);
-  expect(saved.code).toBe(0);
+  const saved = expectCode(await dev(extension, "run", file), 0);
   expect(saved.out.startsWith(join(home, "dev"))).toBe(true);
-  expect((await dev(extension, "check")).code).toBe(0);
+  expectCode(await dev(extension, "check"), 0);
   expect((await dev(extension, "ls", "local-files")).out).toContain("Present");
   const local = (args: string[]) => run(extension, args, "", join(dir, "other"));
   try {
@@ -538,7 +548,7 @@ test("credentials survive a reset, and the content does not", async () => {
   // The message says what to do. A stack trace would look like a mistake.
   expect(check.log).not.toContain("Log in first");
   expect(check.out).toContain("auto run ");
-  expect(check.code).toBe(2);
+  expectCode(check, 2);
 });
 
 test("settings can be tried from the command line, and have to be when they are required", async () => {
@@ -604,7 +614,7 @@ test("the types for pages fit the examples of the guide, and actions have to be 
   const first = await dev(extension, "check");
   expect(first.out).toContain("The types are correct");
   expect(first.out).toContain("sowuu dev press bookmark create --url …");
-  expect(first.code).toBe(2);
+  expectCode(first, 2);
   expect(first.out).toContain("Processor reading-list was not tried");
 
   const press = (...args: string[]) => dev(extension, "press", ...args);
@@ -631,8 +641,7 @@ test("the types for pages fit the examples of the guide, and actions have to be 
   expect(out).toMatch(/sowuu dev shot <page or path> page\.png.*desktop app/i);
 
   edit(join(extension, "ReadingList.svelte"), (text) => text.replace("host.act(", "host.akt("));
-  const check = await dev(extension, "check");
-  expect(check.code).toBe(1);
+  const check = expectCode(await dev(extension, "check"), 1);
   expect(check.out).toContain("Property 'akt' does not exist");
 }, 180_000);
 
@@ -697,8 +706,7 @@ initFail();
 export default defineCollector(() => {});
 `,
   );
-  const loaded = await dev(extension, "check");
-  expect(loaded.code).toBe(1);
+  const loaded = expectCode(await dev(extension, "check"), 1);
   expect(loaded.out).toContain("Load boom");
   expect(loaded.out).toContain("collector.ts:3");
   expect(await readLog()).toMatch(/Load boom[\s\S]*collector\.ts:3/);
@@ -722,8 +730,7 @@ export default defineCollector((ctx) => {
 });
 `,
   );
-  const crashed = await dev(extension, "check");
-  expect(crashed.code).toBe(1);
+  const crashed = expectCode(await dev(extension, "check"), 1);
   expect(crashed.out).toContain("Timer crash");
   expect(crashed.out).toContain("collector.ts:8");
   expect(await readLog()).toMatch(/Timer crash[\s\S]*collector\.ts:8/);
@@ -743,8 +750,7 @@ export default defineCollector((ctx) => {
 });
 `,
   );
-  const exited = await dev(extension, "check");
-  expect(exited.code).toBe(1);
+  const exited = expectCode(await dev(extension, "check"), 1);
   expect(exited.out).toMatch(/process\.exit\(0\)/);
   expect(exited.out).toContain("collector.ts:6");
   expect(await readLog()).toMatch(/process\.exit\(0\)[\s\S]*collector\.ts:6/);
@@ -755,14 +761,13 @@ test("ext rm removes the extension's automatic runs and says its content stays",
   const local = (args: string[], input = "") => run(extension, args, input, join(dir, "rm-home"));
   await local(["init", "--root", join(dir, "rm-context"), "--name", "Bench"]);
   try {
-    expect((await local(["ext", "add", ".", "--yes"])).code).toBe(0);
-    const added = await local(["auto", "add", "removable/list"]);
+    expectCode(await local(["ext", "add", ".", "--yes"]), 0);
+    const added = expectCode(await local(["auto", "add", "removable/list"]), 0);
     const subId = added.out.match(/Added: (\S+)/)![1]!;
-    expect((await local(["auto", "run", subId])).code).toBe(0);
+    expectCode(await local(["auto", "run", subId]), 0);
     expect((await local(["ls", "removable"])).out).toContain("First observation");
 
-    const removed = await local(["ext", "rm", "removable"]);
-    expect(removed.code).toBe(0);
+    const removed = expectCode(await local(["ext", "rm", "removable"]), 0);
     expect(removed.out).toBe("Removed removable and its 1 automatic run. Its content stays.");
 
     const autoList = JSON.parse((await local(["--json", "auto", "ls"])).out) as unknown[];
@@ -776,8 +781,7 @@ test("ext rm removes the extension's automatic runs and says its content stays",
 
 test("ext new does not require npm install, dev shot notes the desktop app beforehand, and ext update names ext reload", async () => {
   // 1. ext new does not send users without Node.js to npm install
-  const created = await run(dir, ["ext", "new", "no-node"]);
-  expect(created.code).toBe(0);
+  const created = expectCode(await run(dir, ["ext", "new", "no-node"]), 0);
   expect(created.out).not.toMatch(/^\s+npm install/m);
   expect(created.out).toMatch(/No Node\.js|without Node/i);
   const extDir = join(dir, "no-node");
@@ -795,30 +799,12 @@ export default defineUi((ctx) => ctx.page({ id: "p", title: "P", mount(t) { t.te
   edit(join(extDir, "package.json"), (text) =>
     JSON.stringify({ ...JSON.parse(text), sowuu: { ...JSON.parse(text).sowuu, ui: "ui.ts" } }),
   );
-  const noApp = await new Promise<Result>((resolve) => {
-    const child = execFile(
-      process.execPath,
-      [CLI, "dev", "check"],
-      { cwd: extDir, env: { ...env, SOWUU_APP: "" } },
-      (error, out, log) =>
-        resolve({ code: error ? Number(error.code) : 0, out: out.trim(), log: log.trim() }),
-    );
-    child.stdin!.end();
-  });
+  const noApp = await run(extDir, ["dev", "check"], "", home, { SOWUU_APP: "" });
   expect(noApp.out).toMatch(/desktop app/i);
   // With a fake app binary present, dev check still notes that dev shot needs the desktop app.
   const fakeApp = join(dir, "fake-sowuu-app");
   fs.writeFileSync(fakeApp, "");
-  const withApp = await new Promise<Result>((resolve) => {
-    const child = execFile(
-      process.execPath,
-      [CLI, "dev", "check"],
-      { cwd: extDir, env: { ...env, SOWUU_APP: fakeApp } },
-      (error, out, log) =>
-        resolve({ code: error ? Number(error.code) : 0, out: out.trim(), log: log.trim() }),
-    );
-    child.stdin!.end();
-  });
+  const withApp = await run(extDir, ["dev", "check"], "", home, { SOWUU_APP: fakeApp });
   expect(withApp.out).toContain("untried  sowuu dev shot <page or path> page.png");
   expect(withApp.out).toMatch(/shot.*desktop app/i);
 
@@ -826,9 +812,8 @@ export default defineUi((ctx) => ctx.page({ id: "p", title: "P", mount(t) { t.te
   const local = (args: string[]) => run(extDir, args, "", join(dir, "upd-home"));
   await local(["init", "--root", join(dir, "upd-context"), "--name", "Bench"]);
   try {
-    expect((await local(["ext", "add", ".", "--yes"])).code).toBe(0);
-    const upd = await local(["ext", "update", "no-node"]);
-    expect(upd.code).toBe(1);
+    expectCode(await local(["ext", "add", ".", "--yes"]), 0);
+    const upd = expectCode(await local(["ext", "update", "no-node"]), 1);
     expect(upd.log).toContain("sowuu ext reload no-node");
   } finally {
     await local(["daemon", "stop"]);
