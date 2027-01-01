@@ -492,7 +492,8 @@ export function mergeText(
   const out: string[] = [];
   for (const region of regions) {
     if (!region.ok) return additions ? mergeAdditions(base, ours, theirs, additions) : null;
-    out.push(...region.ok);
+    // As arguments of one call, the lines of a long file exceed the stack.
+    for (const line of region.ok) out.push(line);
   }
   return out.join("\n");
 }

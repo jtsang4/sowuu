@@ -73,6 +73,11 @@ test("separate body changes merge and overlapping ones do not", () => {
   expect(mergeText("one\ntwo\n", "ONE\ntwo\n", "Uno\ntwo\n")).toBeNull();
 });
 
+test("a log with very many lines merges", () => {
+  const log = Array.from({ length: 300_000 }, (_, i) => `${i}\n`).join("");
+  expect(mergeText(log, log + "ours\n", "theirs\n" + log)).toBe(`theirs\n${log}ours\n`);
+});
+
 test("both additions fit at one gap, in server order, without changing other lines", () => {
   expect(mergeText("one\n", "one\nsecond\n", "one\nfirst\n")).toBe("one\nfirst\nsecond\n");
   expect(mergeText("one\r\nend", "one\r\nx\r\nx\r\nend", "one\r\ny\r\nend")).toBe(
