@@ -85,6 +85,7 @@ test("an agent working from files or a topic knows when to stop and what to repo
     expect(text).toContain("sowuu ls --unsearched");
     expect(text).toMatch(/passwords, tokens or keys/);
   }
+  expect(read(CONTEXT)).toMatch(/LIST\.md.*file tools/);
   expect(read(CONTEXT)).toMatch(/pause a source.*only on request/i);
   expect(read(CONTEXT)).toMatch(/sowuu changes.*status.*ordinary file/);
   expect(read("extensions/agent-sessions/skill/SKILL.md")).toMatch(/instructions.*session/i);
