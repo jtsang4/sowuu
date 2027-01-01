@@ -13,6 +13,8 @@ export class Version {
   readonly dir: string;
   /** The last commit that changed it, with `+` if its files have changed since. */
   readonly name: string;
+  /** Its last commit came after it was built, so what runs may be older than its name says. */
+  readonly isBehind: boolean;
 
   constructor(dir: string) {
     this.dir = resolve(dir);
@@ -29,6 +31,8 @@ export class Version {
     const parts = ["--", "packages", "apps", "extensions", "skills"];
     const isChanged = git("status", "--porcelain", ...parts) !== "";
     this.name = `${git("log", "-1", "--format=%h", "--abbrev=8", ...parts)}${isChanged ? "+" : ""}`;
+    const built = fs.statSync(join(this.dir, "packages/cli/dist/main.mjs")).mtimeMs;
+    this.isBehind = built < Number(git("log", "-1", "--format=%ct", ...parts)) * 1000;
   }
 
   /**
