@@ -582,19 +582,25 @@ export class Store {
       ...inFields.map(() => "r.meta LIKE ?"),
     ];
     const rows = this.db.all<ResourceRow>(
-      `SELECT r.* ${found.sql} AND (${conditions.join(" OR ")}) ORDER BY r.updated DESC, r.path`,
+      `SELECT r.* ${found.sql} AND (${conditions.join(" OR ")}) ORDER BY ${RESOURCE_TIME} DESC, r.path`,
       ...found.values,
       ...(inText ? [inText] : []),
       JSON.stringify(addresses),
       JSON.stringify(addresses),
       ...inFields,
     );
-    return rows.map((row) => ({
-      path: row.path,
-      kind: row.kind,
-      summary: this.#summary(row),
-      text: () => this.#searched(row.path, row.head),
-    }));
+    const date = this.#dateFor(filter.prefix ?? "");
+    return rows.map((row) => {
+      const summary = this.#summary(row);
+      return {
+        path: row.path,
+        kind: row.kind,
+        summary,
+        /** What a period looks at, as in `matching`. Null without the date that the type names. */
+        time: date ? (parseDate(summary.meta[date.field])?.start ?? null) : summary.updated,
+        text: () => this.#searched(row.path, row.head),
+      };
+    });
   }
 
   /** The text that a search looks at, with the files it comes from. */

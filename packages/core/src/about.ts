@@ -86,7 +86,7 @@ function* valuesIn(value: unknown): Generator<string> {
 export function about(
   store: Store,
   things: Thing[],
-  { query = "", between = [0, Infinity], ...filter }: Filter,
+  { query = "", between, ...filter }: Filter,
   { size = WORDS_IN_ANSWER, limit = 10 }: { size?: number; limit?: number },
 ): About {
   const all = things.map((thing) => {
@@ -100,7 +100,8 @@ export function about(
   });
   const own = new Set(all.flatMap(({ same }) => [...same.addresses]));
   const words = query.toLowerCase().split(/\s+/).filter(Boolean);
-  const isDuring = (time: number) => time >= between[0] && time < between[1];
+  const isDuring = (time: number | null) =>
+    !between || (time !== null && time >= between[0] && time < between[1]);
 
   const wrote: Wrote[] = [];
   const others: (() => Naming)[] = [];
@@ -108,7 +109,7 @@ export function about(
     ({ same }) =>
       new Map(store.containing(wanted(same), { ...filter, query }).map((r) => [r.path, r])),
   );
-  for (const [path, { kind, summary, text }] of first ?? []) {
+  for (const [path, { kind, summary, time, text }] of first ?? []) {
     if (own.has(path) || !rest.every((found) => found.has(path))) continue;
     const named = all.filter(({ isIn }) => !isIn(summary.meta));
     const fields = [...valuesIn(summary.meta)].join("\n");
@@ -127,7 +128,7 @@ export function about(
       wrote.push(...byWriter(summary, then).map(withNaming(named.map(({ find }) => find))));
       continue;
     }
-    if (!isDuring(summary.updated)) continue;
+    if (!isDuring(time)) continue;
     others.push(() => {
       const place = named.length > 0 ? texts : textsOf(text());
       const where = place.find((file) => named.some(({ find }) => find(file.text) >= 0));

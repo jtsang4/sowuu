@@ -143,6 +143,18 @@ test("a period filters by the date that a type names, not when the resource was 
     "sowuu://personal/bill/paid",
   ]);
   expect(core.search({ ...june, query: "June" }).map((r) => r.title)).toEqual(["June"]);
+  // All that was written about a link follows the same date as the list and the search for words.
+  const link = "https://harbour.example/berth";
+  const files = (text: string) => ({
+    "index.md": `---\npaid: false\n${text}\n---\n# Berth\n\n${link}\n`,
+  });
+  core.write({ uri: "sowuu://personal/bill/berth", files: files("截止: 2027-06-10") });
+  core.write({ uri: "sowuu://personal/bill/mooring", files: files("note: none") });
+  const about = (filter: object) =>
+    core.about({ things: [{ link }], prefix: "bill", ...filter }).others.map(({ uri }) => uri);
+  expect(about(june)).toEqual(["sowuu://personal/bill/berth"]);
+  expect(about({})).toHaveLength(2);
+  for (const id of ["berth", "mooring"]) core.remove({ uri: `sowuu://personal/bill/${id}` });
   expect(core.filters(june).fields).toEqual([
     {
       field: "paid",
