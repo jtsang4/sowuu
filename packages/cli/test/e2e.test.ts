@@ -597,6 +597,8 @@ test("content is named by its directory, from wherever somebody is", async () =>
   expect(await laptop.cli("ls", join(laptop.root, "personal/note"))).toBe(
     await laptop.cli("ls", "note"),
   );
+  for (const part of ["note/plan#boat.md", "sowuu://personal/note/plan#boat.md"])
+    await expect(laptop.cli("rm", part)).rejects.toThrow("names a part");
   // The second time, it must not go on with the page that the same words mean elsewhere.
   laptop.write("personal/draft/other/index.md", "# Other");
   await from(join(laptop.root, "personal/draft"), "rm", "note/plan");

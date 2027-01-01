@@ -1260,7 +1260,12 @@ With - instead of a path, it reads the output of other commands:
   )
   .action(
     withClient(async (client, args: string[]) => {
-      const [uri, ...more] = await eachOf(args, content);
+      const [uri, ...more] = await eachOf(args, (text) => {
+        // Such an address means one file or one place in it, and this would delete all of it.
+        if (/^"?(sowuu:\/\/)?[a-z0-9-]+\/[^#]*#/.test(text))
+          throw new Error(`${text} names a part. Without what follows #, all of it is deleted`);
+        return content(text);
+      });
       if (!uri) return print({ uris: [] }, () => "Nothing to delete");
       if (more.length > 0) {
         const uris = [...new Set([uri, ...more])];
