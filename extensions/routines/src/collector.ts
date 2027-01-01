@@ -67,6 +67,7 @@ const keyOf = (params: Values) =>
       .sort()
       .map((name) => [name, params[name]]),
   );
+const HOUR = 60 * MINUTE;
 const version = (c: ResourceChange) => c.revision;
 const listOf = (value: Json | undefined) => (Array.isArray(value) ? (value as string[]) : []);
 
@@ -307,10 +308,13 @@ export function routine(ctx: Context, use = services): SourceDefinition {
         delete state.retry;
       }
       state.starts = device.starts;
-      if (state.unavailable && (now < state.unavailable.checkAt || running))
+      // If the clock was ahead when a time was noted, that is further away than it can be, and not waited for.
+      const waits = (until: number, longest: number) => now < until && until <= now + longest;
+      if (plan.next) state.next = Math.min(state.next, plan.next(now));
+      if (state.unavailable && (waits(state.unavailable.checkAt, HOUR) || running))
         throw new Unavailable(state.unavailable.reason);
       if (state.error) throw new Unavailable(state.error);
-      if (state.retry && now < state.retry) return nothing(state);
+      if (state.retry && waits(state.retry, MINUTE)) return nothing(state);
       if (!watch || running) return nothing(state);
 
       const wish = await ctx.resources.read(uri);
@@ -338,7 +342,7 @@ export function routine(ctx: Context, use = services): SourceDefinition {
         state.next = plan.next?.(now) ?? 0;
         return nothing(state);
       }
-      if (plan.when && !state.retry && fresh.some((c) => c.time > now - QUIET))
+      if (plan.when && !state.retry && fresh.some((c) => c.time > now - QUIET && c.time <= now))
         return nothing(state);
 
       const sub = await use.subscription(params, signal);
@@ -362,7 +366,7 @@ export function routine(ctx: Context, use = services): SourceDefinition {
       } catch (error) {
         signal.throwIfAborted();
         const reason = error instanceof Error ? error.message : String(error);
-        state.unavailable = { reason, checkAt: Date.now() + 60 * MINUTE };
+        state.unavailable = { reason, checkAt: Date.now() + HOUR };
         // The host saves the cursor only when the call succeeds. The next call shows the reason.
         return nothing(state, true);
       }

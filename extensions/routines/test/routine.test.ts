@@ -419,6 +419,37 @@ test("a single start each evening is no alarm after it went well", async () => {
   expect(reports()[0]?.body).not.toContain("limit");
 });
 
+test("a clock that was years ahead does not silence a routine for years", async () => {
+  const { device, edit, work, check } = example();
+  const here = device();
+  const timed = here(evening);
+  const watching = here(cards);
+  await timed.poll();
+  await watching.poll();
+  vi.setSystemTime(new Date(2031, 0, 1, 20, 0));
+  edit("card/a");
+  check.mockRejectedValueOnce(new Error("Log in first"));
+  await expect(timed.poll()).rejects.toThrow("Log in first");
+  vi.setSystemTime(start);
+  later(QUIET);
+  await watching.poll();
+  await watching.finish();
+  expect(work).toHaveBeenCalledTimes(1);
+  await timed.poll();
+  await timed.finish();
+  expect(work).toHaveBeenCalledTimes(2);
+  vi.setSystemTime(new Date(2031, 0, 1, 20, 0));
+  await timed.poll();
+  vi.setSystemTime(start + 2 * today);
+  edit("note/diary");
+  await timed.poll();
+  expect(work).toHaveBeenCalledTimes(2);
+  later(3 * MINUTE);
+  await timed.poll();
+  await timed.finish();
+  expect(work).toHaveBeenCalledTimes(3);
+});
+
 test("pausing aborts active work and releases the device for another routine", async () => {
   const { device, edit, work } = example();
   work.mockImplementationOnce(
