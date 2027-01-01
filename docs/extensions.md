@@ -335,7 +335,8 @@ never be read, return `null` from `fetch`. Sowuu then skips it until its version
 
 **Limits.** Each call has five minutes. Sowuu calls `fetch` for up to four items at the same time.
 Pass `signal` to `fetch` and other slow work, so that it stops when the user removes the subscription or pauses
-automatic runs. `sowuu pause` ends the processes of scheduled sources and processors. An interrupted call can run
+automatic runs. `sowuu pause` ends the processes of scheduled sources and processors. Do not leave programs
+in the background whose parent has ended, because Sowuu cannot find them. An interrupted call can run
 again after `sowuu resume`. Actions and manual checks run in a separate process.
 
 `fetch` always follows a `changes` call in the same process. A source can therefore remember what

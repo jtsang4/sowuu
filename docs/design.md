@@ -540,19 +540,24 @@ An extension comes from npm, a private registry, Git, or a local directory.
 
 ### Stopping automatic runs
 
-**Pause all** on the Overview or `sowuu pause` stops sources and processors on this device at once and on the others
-as they sync. Saving, history and sync continue. Actions, scripts and checks the user starts run separately, so they
-can finish and still work during a pause. A trial space has its own pause (`sowuu dev pause`).
+**Pause automatic runs** on the Overview or `sowuu pause` stops sources and processors on this device at once and on
+the others as they sync. The button is only there when a source is active or a processor is on, on any device. Saving,
+history and sync continue. Actions, scripts and checks the user starts run separately, so they can finish and still
+work during a pause. A trial space has its own pause (`sowuu dev pause`).
 
-- Each pause is a separate system resource. `sowuu resume` removes all the pauses the device knows about. A simultaneous
-  pause elsewhere therefore holds until someone who has seen it resumes. Dates are for display only.
+- Each pause is a separate system resource. `sowuu resume` removes all the pauses the device knows about. A
+  simultaneous pause elsewhere therefore holds until someone who has seen it resumes. Nobody edits a pause, so its end
+  always wins, even against a device that brings the old one to another server. Dates are for display only.
 - Each device cancels the calls and ends the processes for automatic runs, including their child processes, before
-  confirming the requests by ID. Even a mirror exchanges these requests and confirmations. On startup a connected
-  device tries to sync before its first automatic run.
-- An offline device can go on until it hears of the pause. An older Sowuu that does not support it goes on even
-  after syncing. The Overview and `sowuu status` name devices that have yet to confirm and those that need an update.
-- Subscriptions, device choices, cursors and processed revisions stay in place. A missed interval is due once.
-  An interrupted call can run again. A pause cannot undo what a program already did outside Sowuu.
+  confirming the requests by ID. That includes a worker that was stuck when the daemon crashed, except on Windows. It
+  cannot find a program that was put in the background and whose parent has ended, because nothing tells it apart from
+  one that is meant to stay, such as a terminal multiplexer. Even a mirror exchanges these requests and confirmations.
+  On startup a connected device tries to sync before its first automatic run.
+- An offline device can go on until it hears of the pause. An older Sowuu that does not support it goes on even after
+  syncing. The Overview and `sowuu status` name devices that have yet to confirm and those that need an update. A
+  removed device is not named, and what it paused can be resumed by the others.
+- Subscriptions, device choices, cursors and processed revisions stay in place. A missed interval is due once. An
+  interrupted call can run again. A pause cannot undo what a program already did outside Sowuu.
 
 ### Contract
 
