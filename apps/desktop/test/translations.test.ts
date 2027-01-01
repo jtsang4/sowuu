@@ -30,8 +30,17 @@ test("every text in the window has a Chinese translation", () => {
   expect([...used].filter((text) => !(text in zh))).toEqual([]);
 });
 
-test("a date that is over does not read like one that is ahead", () => {
+test("a date that is over does not read like one that is ahead, and deadlines use one word", () => {
   expect(zh["Ended {time}"]).not.toBe(zh["Until {time}"]);
+  for (const key of [
+    "Due {time}",
+    "Overdue since {time}",
+    "Until {time}",
+    "Ended {time}",
+  ] as const) {
+    expect(zh[key], key).toContain("截止");
+    expect(zh[key], key).not.toMatch(/原定|最晚/);
+  }
 });
 
 test("Chinese translations use one kind of quotation marks throughout", () => {
