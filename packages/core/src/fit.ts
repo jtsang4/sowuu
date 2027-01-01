@@ -8,6 +8,8 @@ export interface Passage {
   times?: number;
   /** How many characters are left out of its middle. */
   missing?: number;
+  /** It names what somebody asked about itself. The others are beside such a passage. */
+  isNaming?: true;
 }
 
 /** What somebody wrote in one place. */

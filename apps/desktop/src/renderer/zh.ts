@@ -147,6 +147,8 @@ export default {
   "First day": "开始日期",
   "Last day": "结束日期",
   "Show all in a list": "在列表中显示全部",
+  "You wrote": "你写道",
+  "You or a program": "你或程序",
   "Show all {n} files": "显示全部 {n} 个文件",
   "1 more was deleted with others from its source or became part of another resource.":
     "另有 1 项是随来源一起删除的，或已并入其他内容。",
@@ -239,6 +241,9 @@ export default {
   Notes: "笔记",
 
   // Reader
+  Yes: "是",
+  No: "否",
+  Partial: "不完整",
   "This no longer exists": "内容已不存在",
   "Copy address": "复制地址",
   "Address copied": "已复制地址",
@@ -248,6 +253,9 @@ export default {
   "Show files": "打开所在文件夹",
   Delete: "删除",
   "Referred to by": "被以下内容引用",
+  "What you wrote about this": "你谈到这里时写的话",
+  "Sent in your name, by you or by a program": "以你的名义发送，可能是你写的，也可能来自程序",
+  "Older ones are only in the conversations themselves.": "更早的内容请到对话原文中查看。",
   Save: "保存",
   Cancel: "取消",
   Close: "关闭",

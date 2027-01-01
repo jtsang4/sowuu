@@ -6,6 +6,7 @@ import type { ElectronApplication, Locator, Page } from "playwright";
 import { afterAll, beforeAll, expect, test, vi } from "vite-plus/test";
 import { writeBees } from "./bees.ts";
 import { Demo } from "./demo.ts";
+import { WORDS_LINK, writeWords } from "./sessions.ts";
 import { writeSign } from "./sign.ts";
 import { writeWeather } from "./weather.ts";
 
@@ -1103,6 +1104,62 @@ test("a source waits for changed words, which are approved where they are shown"
   await dialog.waitFor({ state: "detached" });
   await eventually(async () => expect(await approved()).toMatch(/Sell the hens\.$/));
   await button("Approve…").waitFor({ state: "detached" });
+});
+
+test("a page shows what the person wrote about it, and a link finds their words", async () => {
+  const uri = "sowuu://personal/note/ferry";
+  demo.write("MacBook", "personal/note/ferry/index.md", "# Ferry\n\nTimes of the ferry\n");
+  writeWords(demo.sessions("MacBook"), uri);
+  const main = page.locator("main:visible");
+  const theirs = main.locator("section").filter({ hasText: "What you wrote about this" });
+  await sidebar("Everything").click();
+  await entry("Ferry").click();
+  await main.getByText("Times of the ferry").waitFor();
+  expect(await theirs.count()).toBe(0);
+
+  const added = await demo.cli("MacBook", "--json", "sub", "add", "agent-sessions/claude-code");
+  const { id } = JSON.parse(added) as { id: string };
+  // The latest three, each by where it names the page.
+  const words = (section: Locator) => section.locator("li a > span:nth-child(2)");
+  await eventually(async () =>
+    expect(await words(theirs).allTextContents()).toEqual([
+      `Read ${uri} and list the open questions.`,
+      `Draw the flow for ${uri} as a picture.`,
+      `Shorten ${uri}. Somebody who never saw the code should understand it.`,
+    ]),
+  );
+  // What a program can have written is never among the words of the person.
+  const unknown = main.locator("section").filter({ hasText: "by you or by a program" });
+  expect(await words(unknown).allTextContents()).toEqual([
+    `Check whether ${uri} still fits the code.`,
+  ]);
+  // Nothing stands there twice.
+  expect(await main.getByText("Referred to by").count()).toBe(0);
+  await theirs.getByRole("button", { name: "Show all of it" }).click();
+  await theirs.getByText("No clocks, please.").waitFor();
+  await theirs.getByText("Leave out everything about accounts.").waitFor();
+
+  await page.keyboard.press("ControlOrMeta+k");
+  const dialog = page.getByRole("dialog");
+  await dialog.getByRole("combobox").fill(`${WORDS_LINK}/?utm_source=mail`);
+  const choice = dialog.getByRole("option");
+  await choice.getByText("You wrote").waitFor();
+  // The title is the message with the link, so the row shows what followed.
+  await choice.getByText("Leave out everything about accounts.").waitFor();
+  expect(await dialog.getByRole("option").count()).toBe(1);
+  await dialog.getByRole("combobox").fill(uri);
+  await eventually(async () => expect(await dialog.getByRole("option").count()).toBe(6));
+  expect(await dialog.getByRole("option").first().textContent()).toContain("Ferry");
+  expect(await dialog.getByRole("option").getByText("You or a program").count()).toBe(1);
+  await dialog.getByRole("combobox").fill(WORDS_LINK);
+  await eventually(async () => expect(await dialog.getByRole("option").count()).toBe(1));
+  await page.keyboard.press("Enter");
+  await main.getByText("Only what you typed is left").waitFor();
+  expect(await property("Partial")).toBe("Yes");
+  expect(await main.getByText("said.jsonl").count()).toBe(0);
+
+  await demo.cli("MacBook", "sub", "rm", id);
+  await demo.cli("MacBook", "clear", "personal/agent-session", "--yes");
 });
 
 test("says what is gone at its source, and that content can be old when its source fails", async () => {

@@ -122,7 +122,7 @@ export function about(
       has(words, said);
     if (said.length > 0 && isTheirs) {
       const then = said.filter(({ at }) => isDuring(at ? Date.parse(at) : summary.updated));
-      wrote.push(...byWriter(summary, then));
+      wrote.push(...byWriter(summary, then).map(withNaming(named.map(({ find }) => find))));
       continue;
     }
     if (!isDuring(summary.updated)) continue;
@@ -151,6 +151,15 @@ export function about(
     othersCount: others.length,
   };
 }
+
+const withNaming =
+  (finds: ((text: string) => number)[]) =>
+  (wrote: Wrote): Wrote => ({
+    ...wrote,
+    passages: wrote.passages.map((passage) =>
+      finds.some((find) => find(passage.text) >= 0) ? { ...passage, isNaming: true } : passage,
+    ),
+  });
 
 /** Whether the user used each of the words somewhere in there. */
 export function has(words: string[], said: Said[]): boolean {

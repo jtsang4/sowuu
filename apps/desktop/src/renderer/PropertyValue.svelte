@@ -27,6 +27,8 @@
     {#if i > 0}<span class="text-faint">·</span>{/if}
     <Self value={item} />
   {/each}
+{:else if typeof value === "boolean"}
+  {value ? t("Yes") : t("No")}
 {:else if gone}
   {gone.title}<span class="text-faint">· {t("Deleted")}</span>
 {:else if text.startsWith("sowuu://")}

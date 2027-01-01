@@ -19,6 +19,7 @@ const CONTENT = new Set<string>([
   "groups",
   "overview",
   "search",
+  "about",
   "changes",
   "countOf",
   "filters",

@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { linkPath } from "@sowuu/core/names";
+  import { linkPath, pathOf } from "@sowuu/core/names";
 
   import { ArrowLeft, Copy, Ellipsis, Lock } from "@lucide/svelte";
   import type { Values } from "@sowuu/sdk";
@@ -26,6 +26,7 @@
   import { checkPictures, type Pictures, markdownOf, type FullResource } from "./resource.ts";
   import SourceOffer from "./SourceOffer.svelte";
   import { toast } from "./toasts.svelte.ts";
+  import WroteAbout from "./WroteAbout.svelte";
 
   const { resource, file }: { resource: FullResource; file?: string } = $props();
   const hidden = $derived(file !== undefined);
@@ -88,6 +89,13 @@
     { label: t("Delete"), danger: true, run: () => void removal.run() },
   ]);
 
+  const about = live("about", () => ({
+    things: [{ address: pathOf(uri) }],
+    size: 30_000,
+    limit: 0,
+  }));
+  /** These say more above than that they refer to this. */
+  const isShown = $derived(new Set(about.data?.wrote.map((place) => place.uri)));
   const content = $derived(markdownOf(resource, !!type?.overview));
   let heading: HTMLElement;
   $effect(() => {
@@ -201,7 +209,8 @@
       <p class="mt-3 text-warn">{t("Some details couldn’t be shown. Actions are unavailable.")}</p>
     {/if}
     <Files {resource} addNote={note && addNote} />
-    <Backlinks links={resource.backlinks} />
+    {#if about.data}<WroteAbout {...about.data} />{/if}
+    <Backlinks links={resource.backlinks.filter((link) => !isShown.has(link.uri))} />
   </article>
 </main>
 

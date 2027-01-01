@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { fold, INDEX } from "@sowuu/core/names";
+  import { fold, INDEX, SAID } from "@sowuu/core/names";
   import type { Snippet } from "svelte";
   import { FileText, Image, Search } from "@lucide/svelte";
   import { Button, count, fileSize, isImage, t } from "@sowuu/ui";
@@ -15,8 +15,12 @@
   }
   const { resource, dir, addNote }: Props = $props();
   const inside = $derived(dir === undefined ? "" : `${dir}/`);
+  /** Who wrote which words of the page is for programs. */
+  const isForPrograms = (path: string) => resource.kind === "synced" && path === SAID;
   const files = $derived(
-    resource.files.filter((f) => f.path !== INDEX && f.path.startsWith(inside)),
+    resource.files.filter(
+      ({ path }) => path !== INDEX && path.startsWith(inside) && !isForPrograms(path),
+    ),
   );
   const FEW = 8;
   const notes = $derived.by(() => {

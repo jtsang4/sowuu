@@ -129,3 +129,91 @@ export function writeSessions(dir: string, chinese: boolean, today = Date.now())
   }
   return written;
 }
+
+/** In the order of time: how many days ago, who surely wrote it, and each message in both languages. */
+const WORDS: [
+  days: number,
+  by: "user" | "unknown",
+  ...messages: [english: string, chinese: string][],
+][] = [
+  [
+    24,
+    "user",
+    [
+      "Compare {page} with {link} and tell me what we still lack.",
+      "对比 {page} 和 {link}，告诉我还缺什么。",
+    ],
+    [
+      "Leave out everything about accounts. There will be none.",
+      "不要写任何跟账号有关的内容，以后也不会有账号。",
+    ],
+  ],
+  [
+    12,
+    "user",
+    [
+      "Shorten {page}. Somebody who never saw the code should understand it.",
+      "把 {page} 改短，没看过代码的人也要能看懂。",
+    ],
+  ],
+  [6, "unknown", ["Check whether {page} still fits the code.", "检查 {page} 是否仍然和代码一致。"]],
+  [
+    4,
+    "user",
+    ["Draw the flow for {page} as a picture.", "为 {page} 画一张流程图。"],
+    ["Fewer colours. Two are enough.", "颜色少一点，两种就够了。"],
+  ],
+  [
+    1,
+    "user",
+    ["Read {page} and list the open questions.", "读一下 {page}，列出还没解决的问题。"],
+    [
+      "No clocks, please. We decided against them, because they are wrong on half of the devices.",
+      "不要用时钟。我们已经决定不用了，因为一半设备的时间都不准。",
+    ],
+    ["Good. Put the rest into tasks.", "好，剩下的记成任务。"],
+  ],
+];
+export const WORDS_LINK = "https://papers.example/sync-without-clocks";
+
+/** Conversations about one page. The first is gone from Claude Code, which still has what was typed there. */
+export function writeWords(dir: string, page: string, chinese = false, today = Date.now()): number {
+  const history: object[] = [];
+  for (const [n, [days, by, ...messages]] of WORDS.entries()) {
+    const sessionId = randomUUID();
+    const start = today - days * DAY - 3_600_000;
+    const cwd = "/home/me/code/sowuu";
+    const lines = messages.flatMap(([english, translated], i) => {
+      const content = (chinese ? translated : english)
+        .replace("{page}", page)
+        .replace("{link}", WORDS_LINK);
+      const time = start + i * 300_000;
+      const timestamp = new Date(time).toISOString();
+      if (by === "user")
+        history.push({
+          display: content,
+          pastedContents: {},
+          timestamp: time,
+          project: cwd,
+          sessionId,
+        });
+      const origin = { kind: "human" };
+      const promptSource = by === "user" ? "typed" : "sdk";
+      const reply = { role: "assistant", content: chinese ? "好的。" : "Done." };
+      return [
+        { type: "user", timestamp, cwd, origin, promptSource, message: { role: "user", content } },
+        { type: "assistant", timestamp, cwd, message: reply },
+      ];
+    });
+    if (n === 0) continue;
+    const file = join(dir, "sowuu", `${sessionId}.jsonl`);
+    fs.mkdirSync(dirname(file), { recursive: true });
+    fs.writeFileSync(file, lines.map((line) => JSON.stringify(line)).join("\n"));
+    fs.utimesSync(file, new Date(start), new Date(start));
+  }
+  fs.writeFileSync(
+    join(dir, "../history.jsonl"),
+    history.map((line) => `${JSON.stringify(line)}\n`).join(""),
+  );
+  return WORDS.length;
+}

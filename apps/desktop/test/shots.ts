@@ -5,7 +5,7 @@ import { writeBees } from "./bees.ts";
 import { Demo } from "./demo.ts";
 import { MILL_URI, writeFolder } from "./folder.ts";
 import { writeMail } from "./mail.ts";
-import { writeSessions } from "./sessions.ts";
+import { WORDS_LINK, writeSessions, writeWords } from "./sessions.ts";
 import { writeWeather } from "./weather.ts";
 
 const [out = "shots", language = "en", dark] = process.argv.slice(2);
@@ -86,7 +86,9 @@ try {
     "personal/note/design/files/flow.svg",
     `<svg xmlns="http://www.w3.org/2000/svg" width="480" height="90"><g fill="none" stroke="#17694c" stroke-width="2"><rect x="5" y="25" width="110" height="40" rx="6"/><rect x="185" y="25" width="110" height="40" rx="6"/><rect x="365" y="25" width="110" height="40" rx="6"/><path d="M115 45h70M295 45h70"/></g></svg>`,
   );
-  const written = writeSessions(demo.sessions("MacBook"), zh);
+  const written =
+    writeSessions(demo.sessions("MacBook"), zh) +
+    writeWords(demo.sessions("MacBook"), "sowuu://personal/note/design", zh);
   const sessions = JSON.parse(
     await cli("--json", "sub", "add", "agent-sessions/claude-code", "keepOriginal=false"),
   ) as { id: string };
@@ -131,6 +133,23 @@ try {
   await page.keyboard.press("Escape");
   await page.getByLabel(zh ? "在“全部”中搜索" : "Search in Everything").fill("");
   await shot("04-reader");
+  const wrote = page.getByRole("heading", { name: zh ? /^你谈到/ : /^What you wrote/ });
+  await wrote.scrollIntoViewIfNeeded();
+  await page.locator("main:visible").evaluate((node) => node.scrollTo(0, node.scrollHeight));
+  await shot("04-wrote");
+  await page
+    .getByRole("button", { name: zh ? "显示全文" : "Show all of it" })
+    .first()
+    .click();
+  await wrote.evaluate((node) => node.scrollIntoView({ block: "center" }));
+  await shot("04-wrote-all");
+  await page.keyboard.press("ControlOrMeta+k");
+  await page.getByRole("dialog").getByRole("combobox").fill(WORDS_LINK);
+  await page.getByRole("dialog").getByRole("option").first().waitFor();
+  await shot("04-palette-link");
+  await page.keyboard.press("Enter");
+  await page.getByText(zh ? /只剩下你输入/ : /^Only what you typed/).waitFor();
+  await shot("04-only-typed");
   await page.getByRole("option", { name: zh ? /保留两份/ : /Keep both/ }).click();
   await shot("05-task");
   await page.getByRole("main").getByRole("link", { name: "Sowuu" }).click();
@@ -374,7 +393,7 @@ try {
   bees.replace();
   bees.weight(null);
   await cli("sub", "run").catch(() => {});
-  await sidebar.getByRole("button", { name: /^Visit/ }).click();
+  await sidebar.getByRole("button", { name: /^visit/i }).click();
   await page.getByRole("option", { name: bees.cancelled }).click();
   await page.getByRole("heading", { name: bees.cancelled }).waitFor();
   await shot("19-gone");
@@ -385,7 +404,7 @@ try {
     .fill(zh ? "巡检" : "inspect");
   await shot("19-gone-palette");
   await page.keyboard.press("Escape");
-  await sidebar.getByRole("button", { name: /^Hive/ }).click();
+  await sidebar.getByRole("button", { name: /^hive/i }).click();
   await page.getByRole("option").first().click();
   await shot("19-may-be-old");
   await sidebar.getByRole("button", { name: zh ? "设置" : "Settings" }).click();

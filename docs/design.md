@@ -345,7 +345,7 @@ files belong together (`extensions/agent-sessions/src/adapter.ts`), and everythi
   there was typed by a person. Each line proves only one message, because a program can send the same words again. An
   app that runs an agent leaves nothing there, so a message that is missing proves nothing.
 - This input history outlives the conversations. Of one that is gone at its source, and that Sowuu never had, it gives the
-  words of the user. They become a conversation that says in its first line that nothing else is left (`complete: false`). What Sowuu
+  words of the user. They become a conversation that says in its first line that nothing else is left (`partial: true`). What Sowuu
   has whole stays as it is. What the user deleted in Sowuu, also with `sowuu clear`, does not return this way
   (`cleared`). Lines without the ID of a conversation are left out. So are commands such as `/compact`. Kimi Code notes neither
   a time nor a conversation, and Droid and Pi have no such history.
@@ -1146,6 +1146,9 @@ An older Sowuu ignores the new entries in device reports. Answers and pauses sti
   - A copy and the link in its field `url` are one thing. Links count as the same without the scheme, `www.`, tracking fields,
     the slash at the end, and the place in the page. A folder is known by its repository, as in `ctx.folderName`, or by its path.
   - A search by words shows passages of the user in the same way where they used all of the words, with at most 2,000 characters.
+  - The app shows the person the same. A page ends with what they wrote about it: the three latest places, each by the passage that
+    names the page, and all of it on request. What a program can have written has a list of its own. What stands there is left out
+    of the list of what refers to the page. The search takes links and addresses too, and a link that leads to nothing is searched as text.
 - **Skills** tell agents what to do. People install one short skill, which leads to `sowuu skills`. The instructions come
   from there, so they fit the installed version.
 

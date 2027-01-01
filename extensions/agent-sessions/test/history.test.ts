@@ -73,7 +73,7 @@ test("Claude Code: of a conversation that is gone, the words of the user stay, a
   const left = await read(1);
   expect(left).toMatchObject({
     title: "Paint it red, as in Red wine",
-    meta: { agent: "claude-code", directory: "/work/shop", complete: false },
+    meta: { agent: "claude-code", directory: "/work/shop", partial: true },
     said: [{ text: "Paint it red, as in Red\nwine" }, { text: "Never on Sundays" }],
   });
   expect(left.said!.every((passage) => !passage.by && passage.at)).toBe(true);
@@ -93,7 +93,7 @@ test("Claude Code: of a conversation that is gone, the words of the user stay, a
   await list(cursor);
   const whole = await read(1, left);
   expect(whole.body).toBe("## User\n\nNever on Sundays\n\n## Assistant\n\nOk");
-  expect(whole.meta).not.toHaveProperty("complete");
+  expect(whole.meta).not.toHaveProperty("partial");
 });
 
 test("a conversation that Sowuu still has whole keeps its text, and is not there twice", async () => {
@@ -113,7 +113,7 @@ test("a conversation that Sowuu still has whole keeps its text, and is not there
   };
   const kept = { ...before, said: [{ text: "Count zebras" }], keepsFiles: true };
   expect(await read(1, before)).toMatchObject(kept);
-  expect((await read(1)).meta).toMatchObject({ complete: false, directory: null });
+  expect((await read(1)).meta).toMatchObject({ partial: true, directory: null });
   // This device had another name when it was stored.
   expect(await read(2)).toBeNull();
 });

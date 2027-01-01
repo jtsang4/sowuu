@@ -54,6 +54,11 @@ test("a link brings what the user wrote about it, with what does not name it aga
     ["second", "unknown", "go on"],
     ["first", "user", `What do they pay? ${LINK}?utm_source=x`, ban.text],
   ]);
+  expect(found.wrote.map(({ passages }) => passages.map((p) => p.isNaming ?? false))).toEqual([
+    [true],
+    [false],
+    [true, false],
+  ]);
   // Only an agent named it there, so its words are not about it.
   expect(ids(found.others).sort()).toEqual(["agent", "house"]);
   const house = found.others.find(({ title }) => title === "House");

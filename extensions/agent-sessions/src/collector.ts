@@ -183,7 +183,7 @@ function sourceFor(agent: AgentId, ctx: CollectorContext): SourceDefinition {
       const { id, pieces } = conversation ?? { id: "", pieces: [] };
       const before = withAgents.read(stored?.body ?? "");
       const marked = stored?.said?.length ? stored.said : null;
-      const wasWhole = stored !== null && stored.meta.complete !== false;
+      const wasWhole = stored !== null && !stored.meta.partial;
       let whole = conversation
         ? await adapter.read(id, pieces)
         : wasWhole
@@ -228,7 +228,7 @@ function sourceFor(agent: AgentId, ctx: CollectorContext): SourceDefinition {
           project: projectIn(session, stored),
           model: session.model,
           ...(count > 0 && { agents: count }),
-          ...(!conversation && !wasWhole && { complete: false }),
+          ...(!conversation && !wasWhole && { partial: true }),
         },
         said: confirmed(said, lines),
         body: withAgents.body(text, agents, earlier),

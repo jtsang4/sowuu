@@ -4,6 +4,8 @@
   import { Search } from "@lucide/svelte";
   import { dateOfType } from "@sowuu/core/dates";
   import { Glyph, t } from "@sowuu/ui";
+  import { askedIn, rowsOf } from "./about.ts";
+  import type { Found } from "./about.ts";
   import { live } from "./core.svelte.ts";
   import { shownDate } from "./dates.ts";
   import type { ShownDate } from "./dates.ts";
@@ -47,10 +49,24 @@
   const devices = deviceNames();
   const dates = live("dates");
   const deviceOf = $derived(devices.matters() ? devices.nameOf : undefined);
-  const found = live("search", () => (words ? { query: words, limit: LIMIT } : null));
+  const asked = $derived(askedIn(words));
+  const about = live("about", () => (asked.things.length > 0 ? { ...asked, limit: 100 } : null));
+  /** What belongs to a link or an address. Half a link names nothing yet, and then its text is searched. */
+  const related = $derived.by(() => {
+    const rows = asked.things.length > 0 && about.data ? rowsOf(about.data) : [];
+    return rows.length > 0 ? rows : null;
+  });
+  const searched = live("search", () =>
+    words && (asked.things.length === 0 || (about.answered && !related))
+      ? { query: words, limit: LIMIT }
+      : null,
+  );
+  const found = $derived<(Found & { matches?: FileMatch[] })[] | undefined>(
+    related ?? searched.data,
+  );
   /** Whether there can be more than the last row, which then leads to all of them. */
-  const isCut = $derived(words !== "" && found.data?.length === LIMIT);
-  const size = $derived(words ? (found.data?.length ?? 0) + (isCut ? 1 : 0) : places.length);
+  const isCut = $derived(words !== "" && !related && found?.length === LIMIT);
+  const size = $derived(words ? (found?.length ?? 0) + (isCut ? 1 : 0) : places.length);
 
   /** The event of the browser comes later. Until then, the keys that open it again would close it. */
   function close() {
@@ -59,7 +75,7 @@
   }
   function choose(index: number, event?: MouseEvent) {
     const place = places[index];
-    const resource = found.data?.[index];
+    const resource = found?.[index];
     const all = isCut && index === LIMIT;
     if (words ? !resource && !all : !place) return;
     close();
@@ -113,14 +129,15 @@
   </label>
   <div id="choices" role="listbox" class="min-h-0 overflow-y-auto border-t border-line p-2">
     {#if words}
-      {#each found.data ?? [] as item, i (item.uri)}
+      {#each found ?? [] as item, i (item.uri)}
         {@render choice(i, item.type, {
           ...item,
           date: shownDate(item, dateOfType(dates.data, item.type)),
+          source: item.by === "user" ? t("You wrote") : item.by && t("You or a program"),
           detail: item.gone ? t("Gone at its source") : detailOf(item, deviceOf),
         })}
       {:else}
-        {#if found.data}<p class="py-8 text-center text-muted">{t("Nothing here")}</p>{/if}
+        {#if found}<p class="py-8 text-center text-muted">{t("Nothing here")}</p>{/if}
       {/each}
       {#if isCut}
         {@render choice(LIMIT, "everything", { title: t("Show all in a list") })}
@@ -142,6 +159,8 @@
     snippet?: string;
     date?: ShownDate | null;
     detail?: string;
+    /** Who wrote the snippet. */
+    source?: string;
   },
 )}
   <button
@@ -164,9 +183,12 @@
       </span>
       {#if item.matches?.length}
         <Matches matches={item.matches} {words} compact />
-      {:else if item.snippet}
+      {:else if item.snippet || item.source}
         <span class="block truncate text-small text-muted">
-          <Highlight text={item.snippet} {words} />
+          {#if item.source}<span class="mr-1.5 text-faint">{item.source}</span>{/if}<Highlight
+            text={item.snippet ?? ""}
+            {words}
+          />
         </span>
       {/if}
     </span>
