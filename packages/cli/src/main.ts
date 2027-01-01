@@ -63,6 +63,7 @@ import {
   NO_PAGE,
   troublesOf,
 } from "./agents.ts";
+import { describeDeviceTools, scanDeviceTools } from "./tools.ts";
 import {
   connect as openClient,
   isDenied,
@@ -2426,6 +2427,14 @@ agents
       );
     }),
   );
+
+agents
+  .command("tools")
+  .description("List names of programs, skills and connectors agents can use here")
+  .action(() => {
+    const tools = scanDeviceTools();
+    print(tools, () => describeDeviceTools(tools));
+  });
 
 // Running
 
