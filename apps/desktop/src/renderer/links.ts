@@ -1,11 +1,9 @@
+import { fold, INDEX, isResourcePath, URI_PREFIX, uriOf } from "@sowuu/core/names";
 import type { FindLink, Place } from "@sowuu/ui";
-
-/** Names with the same result are the same file on macOS or Windows. */
-const fold = (name: string) => name.normalize("NFC").toLowerCase();
 
 /** The address of a file in a resource. Its name can have any character, so it is encoded. */
 export const addressOf = (uri: string, file: string): string =>
-  file === "" || file === "index.md" ? uri : `${uri}/${file.split("/").map(encode).join("/")}`;
+  file === "" || file === INDEX ? uri : `${uri}/${file.split("/").map(encode).join("/")}`;
 // Parentheses would end a link in Markdown that somebody pastes the address into.
 const encode = (name: string) =>
   encodeURIComponent(name).replace(/[()]/g, (c) => `%${c.charCodeAt(0).toString(16)}`);
@@ -63,25 +61,26 @@ function follow(from: string[], path: string): { up: number; to: string } {
 }
 
 /** What links in the file `at` of a resource mean, as editors of Markdown directories understand them. */
-export function linksIn(uri: string, files: Files, at = "index.md"): FindLink {
+export function linksIn(uri: string, files: Files, at = INDEX): FindLink {
   const dir = at.split("/").slice(0, -1);
   const place = (path: string): Place => ({ href: addressOf(uri, path), label: path });
   const exactly = (path: string): string | undefined => {
     const { paths, dirs } = namesOf(files);
     const folded = fold(path);
-    const endings = ["", ".md", "/index.md"];
+    const endings = ["", ".md", `/${INDEX}`];
     return endings.map((ending) => paths.get(folded + ending)).find(Boolean) ?? dirs.get(folded);
   };
 
   const byPath = (path: string): Place[] => {
     const { up, to } = follow(path.startsWith("/") ? [] : dir, path);
     if (up > 0) {
-      const around = uri.slice("sowuu://".length).split("/").slice(0, -up);
+      const around = uri.slice(URI_PREFIX.length).split("/").slice(0, -up);
       const other = [...around, ...to.split("/")].filter(Boolean);
-      const [resource, file] = [other.slice(0, 3), other.slice(3).join("/")];
+      const [resource, file] = [other.slice(0, 3).join("/"), other.slice(3).join("/")];
       // Whether something is there shows when it is opened.
-      const canBe = resource.length === 3 && resource.every((s) => /^[a-z0-9][a-z0-9-]*$/.test(s));
-      return canBe ? [{ href: addressOf(`sowuu://${resource.join("/")}`, file), label: to }] : [];
+      return isResourcePath(resource)
+        ? [{ href: addressOf(uriOf(resource), file), label: to }]
+        : [];
     }
     // Some editors write paths from the top, but never with dots.
     const fromTop = path.startsWith(".") ? undefined : exactly(follow([], path).to);

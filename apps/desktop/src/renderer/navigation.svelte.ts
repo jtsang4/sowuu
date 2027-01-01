@@ -1,3 +1,4 @@
+import { INDEX, URI_PREFIX, uriOf } from "@sowuu/core/names";
 import { t } from "@sowuu/ui";
 import { toast } from "./toasts.svelte.ts";
 import { call } from "./core.svelte.ts";
@@ -85,7 +86,7 @@ class Navigation {
       .then((found) => {
         // The user can be elsewhere by now.
         if (this.view !== view) return;
-        if (found) this.#show(found.uri.slice("sowuu://".length), found.file);
+        if (found) this.#show(found.uri.slice(URI_PREFIX.length), found.file);
         else toast(t("This no longer exists"));
       })
       .catch((error: Error) => toast(t(error.message), { kind: "error" }));
@@ -93,8 +94,8 @@ class Navigation {
 
   #show(path: string, name?: string | null): void {
     const { view } = this;
-    const uri = `sowuu://${path}`;
-    const file = name && name !== "index.md" ? name : undefined;
+    const uri = uriOf(path);
+    const file = name && name !== INDEX ? name : undefined;
     if (view.name === "browse" && (view.prefix === "" || path.startsWith(`${view.prefix}/`))) {
       this.go({ ...view, uri, file });
     } else {

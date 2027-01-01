@@ -256,12 +256,16 @@ test("search hits open the matching file, including notes in a large folder", as
   );
   for (let n = 0; n < 120; n++)
     demo.write("laptop", `${dir}/notes/tree ${n}.md`, `Oak grove ${n}\n`);
+  demo.write("laptop", `${dir}/notes/une forêt.md`, "Tree cover\n");
   demo.write("laptop", `${dir}/notes/wood.md`, "Birch bark\n");
   await demo.cli("laptop", "scan");
   await entry("Forest").click();
   await link("Map").click();
   await page.getByText("This no longer exists").waitFor();
-  await main().getByLabel("Find a file by its name").fill("wood");
+  const find = main().getByLabel("Find a file by its name");
+  await find.fill("FORÊT".normalize("NFD"));
+  await link("notes/une forêt.md").waitFor();
+  await find.fill("wood");
   await link("notes/wood.md").click();
   await title("wood").waitFor();
   await link("Forest").click();

@@ -43,7 +43,14 @@ test("a path out of the resource means another one", () => {
     "sowuu://personal/note/trip/day 1.md",
   ]);
   expect(from("index.md", "../boat/index.md#sails")).toEqual(["sowuu://personal/archive/boat"]);
-  for (const nowhere of ["../../../../etc/hosts", "../README.md", "../LICENSE.txt", "../../x"]) {
+  for (const nowhere of [
+    "../../../../etc/hosts",
+    "../README.md",
+    "../LICENSE.txt",
+    "../../x",
+    "../conflicts/a.md",
+    "../aux/index.md",
+  ]) {
     expect(from("index.md", nowhere)).toEqual([]);
   }
 });

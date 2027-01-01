@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { fold, INDEX } from "@sowuu/core/names";
   import type { Snippet } from "svelte";
   import { FileText, Image, Search } from "@lucide/svelte";
   import { Button, count, fileSize, isImage, t } from "@sowuu/ui";
@@ -15,7 +16,7 @@
   const { resource, dir, addNote }: Props = $props();
   const inside = $derived(dir === undefined ? "" : `${dir}/`);
   const files = $derived(
-    resource.files.filter((f) => f.path !== "index.md" && f.path.startsWith(inside)),
+    resource.files.filter((f) => f.path !== INDEX && f.path.startsWith(inside)),
   );
   const FEW = 8;
   const notes = $derived.by(() => {
@@ -35,10 +36,10 @@
   let wanted = $derived((void uri, ""));
   /** The shortest name first, because it has the least besides what was typed. */
   const found = $derived.by(() => {
-    const words = wanted.toLowerCase().split(/\s+/).filter(Boolean);
+    const words = fold(wanted).split(/\s+/).filter(Boolean);
     if (words.length === 0) return others;
     return others
-      .filter(({ path }) => words.every((word) => path.toLowerCase().includes(word)))
+      .filter(({ path }) => words.every((word) => fold(path).includes(word)))
       .sort((a, b) => a.path.length - b.path.length);
   });
   const shown = $derived(wanted.trim() ? Math.max(limit, FOUND) : limit);

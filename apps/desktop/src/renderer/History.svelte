@@ -6,7 +6,8 @@
   import { call, live, Task } from "./core.svelte.ts";
   import Lines from "./Lines.svelte";
   import { changedLines, wholeText } from "./lines.ts";
-  import { INDEX, type FullResource, kindOfFile, type Versions } from "./resource.ts";
+  import { INDEX } from "@sowuu/core/names";
+  import { type FullResource, kindOfFile, type Versions } from "./resource.ts";
   import { toast } from "./toasts.svelte.ts";
 
   interface Props {

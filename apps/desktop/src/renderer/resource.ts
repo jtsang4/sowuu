@@ -1,3 +1,4 @@
+import { INDEX } from "@sowuu/core/names";
 import type { FileMatch } from "@sowuu/core/search";
 import type { Client } from "@sowuu/core/ipc";
 import { t } from "@sowuu/ui";
@@ -45,7 +46,6 @@ export function kindOfFile(file: string): string {
   return ending ? t("{type} file", { type: ending.toUpperCase() }) : t("File without a known type");
 }
 
-export const INDEX = "index.md";
 export const baseName = (path: string): string => path.slice(path.lastIndexOf("/") + 1);
 
 /** A click can choose any excerpt. The keyboard opens the first. A conflict belongs beside the current file. */
