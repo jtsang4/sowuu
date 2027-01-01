@@ -159,23 +159,27 @@ Keep title, choices and otherwise free of paths, code and addresses. If a yes al
 what happens otherwise, and in next what a fresh agent needs to continue.
 For anything external, irreversible or with a cost, propose a step and wait. If the skill of an extension here has a script for it, use step-script with step-input as JSON text. Otherwise use step-words with the exact step-text. Leave unused fields empty.`;
 
-/** How many of the latest reports and settled questions go along. The agent can read the others. */
+/** How many of the latest reports, settled questions and answers go along. The agent can read the others. */
 const REPORTS = 7;
 const QUESTIONS = 20;
-/** Enough for what a report said, without the lists below it. */
+const ANSWERS = 3;
+/** Enough for what a report or open card said, without the lists below it. */
 const SHORT = 600;
+const SETTLED = 250;
+const clip = (text: string, max: number) => (text.length > max ? `${text.slice(0, max)}…` : text);
 
 /** What the person was told before, the latest first. */
 async function toldBefore(ctx: Context, wish: Resource) {
   const reports = (await ctx.resources.list("personal/report"))
     .filter(({ meta }) => meta.wish === wish.uri && typeof meta.date === "string")
-    .sort((a, b) => Date.parse(b.meta.date as string) - Date.parse(a.meta.date as string))
+    .map((r) => ({ r, time: Date.parse(r.meta.date as string) }))
+    .filter(({ time }) => Number.isFinite(time))
+    .sort((a, b) => b.time - a.time)
     .slice(0, REPORTS);
   return Promise.all(
-    reports.map(async ({ uri, title, meta }) => {
+    reports.map(async ({ r: { uri, title }, time }) => {
       const body = (await ctx.resources.read(uri))?.body ?? "";
-      const text = body.length > SHORT ? `${body.slice(0, SHORT)}…` : body;
-      return { uri, date: local(Date.parse(meta.date as string)), title, text };
+      return { uri, date: local(time), title: clip(title, SHORT), text: clip(body, SHORT) };
     }),
   );
 }
@@ -220,19 +224,26 @@ export async function work(
     .filter((q) => !waiting.includes(q))
     .sort((a, b) => b.updated - a.updated)
     .slice(0, QUESTIONS);
+  const openSet = new Set(waiting);
   const earlier = [];
   for (const q of [...waiting, ...settled]) {
     const item = await ctx.resources.read(q.uri);
     if (!item) continue;
+    const max = openSet.has(q) ? SHORT : SETTLED;
+    const answerPaths = item.files
+      .map(({ path }) => path)
+      .filter((path) => /^answers\/[^/]+\.md$/.test(path))
+      .sort()
+      .slice(-ANSWERS);
     const answers = [];
-    for (const { path } of item.files) {
-      if (/^answers\/[^/]+\.md$/.test(path))
-        answers.push(await readFile(join(item.dir, path), "utf8"));
+    for (const path of answerPaths) {
+      const content = await readFile(join(item.dir, path), "utf8").catch(() => null);
+      if (content !== null) answers.push(clip(content, max));
     }
     earlier.push({
       uri: q.uri,
-      title: q.title,
-      body: item.body,
+      title: clip(q.title, max),
+      ...(item.body !== undefined && { body: clip(item.body, max) }),
       status: statusOf(q.meta),
       answers,
     });

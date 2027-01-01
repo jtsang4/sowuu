@@ -136,6 +136,54 @@ test("it knows the day, and in short what the person was told before", async () 
   expect(task.length).toBeLessThan(12_000);
 });
 
+test("long cards, many long answers, skipped answer files and invalid report dates stay bounded and safe", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "long-answers-"));
+  onTestFinished(() => rmSync(dir, { recursive: true, force: true }));
+  mkdirSync(join(dir, "answers"));
+  for (let i = 1; i <= 5; i++)
+    writeFileSync(join(dir, `answers/0${i}.md`), `Answer ${i}: ${"detail ".repeat(500)}`);
+  const files = [
+    ...Array.from({ length: 5 }, (_, i) => ({ path: `answers/0${i + 1}.md` })),
+    { path: "answers/99-skipped.md" },
+  ];
+  const questions = Array.from({ length: 20 }, (_, i) => ({
+    uri: `sowuu://personal/question/${i + 1}`,
+    dir,
+    title: `Card ${i + 1}`,
+    meta: { from: wish.uri, status: "done" },
+    updated: i + 1,
+    body: `Context ${i + 1}: ${"long text ".repeat(400)}`,
+    files,
+  }));
+  const badReport = {
+    uri: "sowuu://personal/report/daily/bad",
+    title: "Bad date",
+    meta: { wish: wish.uri, date: "not-a-date" },
+    body: "Should be skipped.",
+    files: [],
+  };
+  const all = [...questions, badReport];
+  const ctx = {
+    resources: {
+      list: async (prefix: string) => all.filter(({ uri }) => uri.startsWith(`sowuu://${prefix}/`)),
+      read: async (uri: string) => all.find((r) => r.uri === uri),
+    },
+  } as unknown as Context;
+  const agent = vi.fn(async (_root: string, _task: string) => ({
+    title: "",
+    report: "",
+    questions: [],
+    settled: [],
+  }));
+  await work(ctx, wish, [], signal, { agent, ask: fileQuestion, withdraw });
+  const task = agent.mock.calls[0]![1];
+  expect(task).not.toContain("NaN");
+  expect(task).not.toContain("Bad date");
+  expect(task).not.toContain("Answer 1:");
+  expect(task).toContain("Answer 5:");
+  expect(task.length).toBeLessThan(20_000);
+});
+
 test("only three questions can be open for the wish, including earlier ones", async () => {
   const open = { uri: "sowuu://personal/question/one", meta: { from: wish.uri, status: "open" } };
   const followUp = {
