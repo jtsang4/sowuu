@@ -11,6 +11,24 @@ import type { ElectronApplication, Locator, Page } from "playwright";
 const APP = join(import.meta.dirname, "..");
 const CLI = join(APP, "../../packages/cli/dist/main.mjs");
 const run = promisify(execFile);
+const LOG_LINES = 40;
+const active = new Set<Demo>();
+const printed = new Set<Demo>();
+let onFailed: ((fn: () => void) => void) | undefined;
+
+if (process.env.VITEST) {
+  const vitest = await import("vite-plus/test");
+  onFailed = vitest.onTestFailed;
+  vitest.afterEach(({ task }) => {
+    if (task.result?.state === "fail") {
+      for (const demo of active) {
+        if (!printed.has(demo)) demo.printLogs();
+      }
+    }
+    printed.clear();
+    for (const demo of active) demo.clearConsole();
+  });
+}
 
 /** The line of something that waits on the Overview while another card is open. */
 export const lineOf = (page: Page, title: string): Locator =>
@@ -28,6 +46,19 @@ export async function opened(page: Page, title: string): Promise<Locator> {
 export class Demo {
   readonly dir = fs.mkdtempSync(join(tmpdir(), "sowuu-app-"));
   readonly #cleanups: (() => unknown)[] = [];
+  #console: string[] = [];
+
+  constructor() {
+    active.add(this);
+    try {
+      onFailed?.(() => {
+        printed.add(this);
+        this.printLogs();
+      });
+    } catch {
+      // Top-level Demo (outside a test): `afterEach` handles it instead.
+    }
+  }
 
   root = (device: string) => join(this.dir, device, "sowuu");
   home = (device: string) => join(this.dir, device, "home");
@@ -126,10 +157,38 @@ export class Demo {
     // end, and the background process outlives the app on purpose.
     const exited = new Promise((resolve) => app.process().once("exit", resolve));
     this.#cleanups.push(() => Promise.race([exited, app.close().catch(() => {})]));
-    return { app, page: await app.firstWindow() };
+    const page = await app.firstWindow();
+    page.on("console", (msg) => {
+      if (msg.type() !== "error" && msg.type() !== "warning") return;
+      this.#console.push(`[${device} ${msg.type()}] ${msg.text()}`);
+      if (this.#console.length > LOG_LINES) this.#console.shift();
+    });
+    return { app, page };
+  }
+
+  clearConsole(): void {
+    this.#console = [];
+  }
+
+  /** Prints the tail of each device's daemon log and recent renderer warnings on test failure. */
+  printLogs(): void {
+    if (!fs.existsSync(this.dir)) return;
+    for (const name of fs.readdirSync(this.dir)) {
+      const log = join(this.home(name), "logs", "daemon.log");
+      if (!fs.existsSync(log)) continue;
+      const lines = fs.readFileSync(log, "utf8").trimEnd().split("\n");
+      const tail = lines.slice(-LOG_LINES);
+      console.error(
+        `\n--- daemon.log (${name}, last ${tail.length} of ${lines.length} lines) ---\n${tail.join("\n")}\n`,
+      );
+    }
+    if (this.#console.length > 0) {
+      console.error(`--- renderer console ---\n${this.#console.join("\n")}\n`);
+    }
   }
 
   async close(): Promise<void> {
+    active.delete(this);
     for (const cleanup of this.#cleanups.reverse()) await cleanup();
     for (const name of fs.readdirSync(this.dir)) {
       if (fs.existsSync(join(this.home(name), "config.json"))) {
