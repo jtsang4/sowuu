@@ -638,7 +638,11 @@ test("says what has happened since they last looked, and how much was collected"
   await pretend(app, "changes", answer);
   const look = (hours: number, mark: string) =>
     page.evaluate(
-      (value) => localStorage.setItem("looked", value),
+      (value) => {
+        localStorage.setItem("looked", value);
+        // The page that is about to close notes its own visit when an answer arrives late.
+        Storage.prototype.setItem = () => undefined;
+      },
       JSON.stringify({ since: null, seen: { mark, time: Date.now() - hours * HOUR } }),
     );
   await look(30, "desk-12");
@@ -668,6 +672,7 @@ test("says what has happened since they last looked, and how much was collected"
     };
     const earlier = { ...seen, time: seen.time - 10 * hour };
     localStorage.setItem("looked", JSON.stringify({ since, seen: earlier }));
+    Storage.prototype.setItem = () => undefined;
   }, HOUR);
   await page.reload();
   await happened.getByText("4,300 new").waitFor();
