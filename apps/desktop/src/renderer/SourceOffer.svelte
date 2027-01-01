@@ -39,6 +39,10 @@
     status.data?.devices.find((d) => (offer.device ? d.slug === slug : d.here)),
   );
   const collector = $derived(subscription?.collectors.find((c) => c.id === device?.id));
+  const stopped = $derived(
+    collector?.stopped ??
+      (collector?.away ? { kind: "unseen" as const, lastSeen: collector.away } : null),
+  );
   const paused = $derived(subscription?.enabled === false);
   const name = $derived(device?.name ?? (typeof slug === "string" ? slug : ""));
   const turnOn = new Task(
@@ -73,22 +77,22 @@
               })}
         {/if}
       </p>
-    {:else if collector?.stopped && !paused}
+    {:else if stopped && !paused}
       <p class="whitespace-pre-wrap text-warn">
-        {#if collector.stopped.kind === "unseen"}
-          {collector.stopped.lastSeen
+        {#if stopped.kind === "unseen"}
+          {stopped.lastSeen
             ? t("{device} was last seen {time}. It will pick this up when it is back online.", {
                 device: name,
-                time: fullDate(collector.stopped.lastSeen),
+                time: fullDate(stopped.lastSeen),
               })
             : t("{device} is offline. It will pick this up when it is back online.", {
                 device: name,
               })}
-        {:else if onOverview && collector.stopped.kind === "error"}
+        {:else if onOverview && stopped.kind === "error"}
           <!-- The Overview already gives the reason once for the whole source. -->
           {t("Automatic work failed on {device}.", { device: name })}
         {:else}
-          {t("On {device}: {text}", { device: name, text: textOf(collector.stopped) })}
+          {t("On {device}: {text}", { device: name, text: textOf(stopped) })}
         {/if}
       </p>
     {:else if collector && !paused}

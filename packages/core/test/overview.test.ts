@@ -1,9 +1,11 @@
+import { rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { DatabaseSync } from "node:sqlite";
 import { expect, onTestFinished, test, vi } from "vite-plus/test";
 import { createConfig } from "../src/config.ts";
 import { Core } from "../src/core.ts";
 import { eventually, files, startCore, tempDir } from "./helpers.ts";
-import { install, publish } from "./mail.ts";
+import { install, met, publish, twoDevices } from "./mail.ts";
 
 /** A pottery where people ask to have something fired. Sowuu knows nothing of it. */
 const TYPES = `
@@ -286,4 +288,127 @@ test("an array overview condition matches any clause without duplicates", async 
   const { open } = await core.overview();
   expect(ids(open)).toEqual(["rush", "both"]);
   expect(open.count).toBe(2);
+});
+
+/** A courier fetches what somebody agreed to, if the computer at that place lets them. */
+const DELIVERY = {
+  ...shape,
+  types: `
+import { defineTypes } from "@sowuu/sdk";
+export default defineTypes((ctx) => {
+  ctx.type({
+    id: "firing", title: "Firing",
+    overview: { stage: ["asked", "agreed"] },
+    inProgress: {
+      when: { stage: ["firing"] },
+      source: { id: "courier", when: { stage: ["agreed"] }, device: "place" },
+    },
+  });
+  ctx.type({ id: "glaze", title: "Glaze" });
+});`,
+  collector: `
+import { existsSync } from "node:fs";
+import { join } from "node:path";
+import { defineCollector } from "@sowuu/sdk";
+export default defineCollector((ctx) => ctx.source({
+  id: "courier", title: "Courier", interval: 300, relation: "own", writes: "firing",
+  params: { round: { type: "string", default: "daily" } },
+  async changes() {
+    if (existsSync(join(DIR, "flat tyre"))) throw new Error("The courier has a flat tyre");
+    return { items: [] };
+  },
+  fetch: async () => null,
+}));`,
+};
+const COURIER = { extension: "kiln", source: "courier" };
+const waitingIn = async (core: Core) => {
+  const { open } = await core.overview();
+  return { waiting: open.waiting, order: ids(open) };
+};
+
+test("what a source here carries on does not wait, and waits again when that source does not run", async () => {
+  const dir = tempDir();
+  const core = await startCore(dir, "laptop");
+  await install(core, publish(dir, DELIVERY));
+  await eventually(() => expect(core.extensions.get("kiln")).toBeDefined());
+  put(core, "firing/vase", { stage: "agreed", place: "laptop", date: "2026-05-01" });
+  put(core, "firing/bowl", { stage: "asked", date: "2026-05-02" });
+  const everything = { waiting: 2, order: ["vase", "bowl"] };
+  const carriedOn = { waiting: 1, order: ["bowl", "vase"] };
+  expect(await waitingIn(core)).toEqual(everything);
+
+  // With other values it does something else than what the card offers.
+  const other = await core.subscribe({ ...COURIER, params: { round: "weekly" } });
+  expect(await waitingIn(core)).toEqual(everything);
+  await core.unsubscribe({ id: other.id });
+
+  const { id } = await core.subscribe(COURIER);
+  await core.runSubscription({ id });
+  expect(await waitingIn(core)).toEqual(carriedOn);
+  put(core, "firing/vase", { stage: "agreed", place: "studio", date: "2026-05-01" });
+  expect(await waitingIn(core)).toEqual(everything);
+  put(core, "firing/vase", { stage: "agreed", place: "laptop", date: "2026-05-01" });
+  expect(await waitingIn(core)).toEqual(carriedOn);
+
+  core.updateSubscription({ id, enabled: false });
+  expect(await waitingIn(core)).toEqual(everything);
+  core.updateSubscription({ id, enabled: true });
+  expect(await waitingIn(core)).toEqual(carriedOn);
+
+  await core.pause();
+  expect(await waitingIn(core)).toEqual(everything);
+  await core.resume();
+  expect(await waitingIn(core)).toEqual(carriedOn);
+
+  const tyre = join(dir, "flat tyre");
+  writeFileSync(tyre, "");
+  await expect(core.runSubscription({ id })).rejects.toThrow("flat tyre");
+  expect(await waitingIn(core)).toEqual(everything);
+  rmSync(tyre);
+  await core.runSubscription({ id });
+  expect(await waitingIn(core)).toEqual(carriedOn);
+});
+
+test("what another computer carries on waits once that computer has been away for a while", async () => {
+  const dir = tempDir();
+  const { laptop, server, join: connect } = await twoDevices(dir);
+  await install(laptop, publish(dir, DELIVERY));
+  await connect();
+  await met(laptop, server);
+  await laptop.subscribe(COURIER);
+  put(laptop, "firing/vase", { stage: "agreed", place: "laptop" });
+  await eventually(async () =>
+    expect(await waitingIn(server)).toEqual({ waiting: 0, order: ["vase"] }),
+  );
+
+  const { id } = laptop.store.device;
+  await laptop.stop();
+  const db = new DatabaseSync(join(dir, "sync", "server.db"));
+  onTestFinished(() => db.close());
+  /** It hears of contacts when it connects, and then every few minutes. */
+  const reconnect = async (minutes: number) => {
+    const lastSeen = Date.now() - minutes * 60_000;
+    db.prepare("UPDATE devices SET last_seen = ? WHERE id = ?").run(lastSeen, id);
+    const again = new Core(server.home);
+    await again.start();
+    await again.extensions.started();
+    await again.sync();
+    return { again, lastSeen };
+  };
+  await server.stop();
+  const { again: soon } = await reconnect(6);
+  await soon.devices();
+  expect(await waitingIn(soon)).toEqual({ waiting: 0, order: ["vase"] });
+  await soon.stop();
+
+  const { again: later, lastSeen } = await reconnect(20);
+  onTestFinished(() => later.stop());
+  await eventually(async () =>
+    expect(await waitingIn(later)).toEqual({ waiting: 1, order: ["vase"] }),
+  );
+  // Nothing that it brought in is old because of so short an absence.
+  expect(later.listSubscriptions()).toMatchObject([
+    { collectors: [{ id, away: lastSeen, stopped: null }] },
+  ]);
+  expect(later.status().unseen).toEqual([]);
 });

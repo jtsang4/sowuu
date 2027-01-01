@@ -707,7 +707,10 @@ by the values of their fields: `overview: { status: ["open"] }`, or a list of su
 hand does not wait by accident. To want those, list `null`: `{ answer: [null] }`. If some of those states are already being
 handled in the background, name them in `inProgress` — for example `inProgress: { when: { status: ["doing"] }, until: "workingUntil" }`.
 They stay visible on the Overview without counting as waiting; once the timestamp in `until` passes (or if it is missing), they count as
-waiting again. The app shows each with its title, its text, and
+waiting again. What a source of the extension takes up by itself, such as an answer, belongs in `source` there, in the same form as
+for a [viewer](#pages-and-viewers): `source: { id: "deliver", when: { status: ["ready"] }, device: "printer" }`. That counts as in
+progress only while this source can run on that device. If it is off, paused or failing, or the device has been away for
+15 minutes, the resource waits for the person. The app shows each with its title, its text, and
 the actions that are possible now. One click or one sentence should be enough, so:
 
 - Write the text for somebody who knows nothing of the work behind it: what it is about, and what happens without an answer.

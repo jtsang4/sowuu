@@ -16,8 +16,11 @@ export default defineTypes((ctx) => {
   const actions = { done: { title: "Done", run: () => ({ set: { stage: "done" } }) } };
   const common = {
     date: { field: "by" },
-    overview: { stage: ["asked", "working"] },
-    inProgress: { when: { stage: ["working"] }, until: "workingUntil" },
+    overview: { stage: ["asked", "agreed", "working"] },
+    inProgress: {
+      when: { stage: ["working"] }, until: "workingUntil",
+      source: { id: "plumber", when: { stage: ["agreed"] } },
+    },
     actions,
   };
   ctx.type({ id: "repair", title: "Repair", ...common });
@@ -33,6 +36,10 @@ import { appendFileSync, existsSync } from "node:fs";
 import { join } from "node:path";
 import { defineCollector } from "@sowuu/sdk";
 export default defineCollector((ctx) => {
+  ctx.source({
+    id: "plumber", title: "Plumber", interval: 3600, relation: "own", writes: "repair",
+    changes: async () => ({ items: [] }), fetch: async () => null,
+  });
   ctx.notifier({
     id: "pager", title: "Pager", params: { number: { type: "string", required: true } },
     readers: ({ number }) => "The operator of " + number,
@@ -734,5 +741,19 @@ test("something in progress does not remind until it stalls or waits again", asy
 
   // Once the in-progress timeout passes while the deadline is still ahead, it reminds again.
   later(30 * MINUTE);
+  expect(said(core)).toBe("boiler");
+});
+
+test("what a source takes up by itself does not remind, unless that source is off", async () => {
+  const core = await workshop();
+  const { id } = await core.subscribe({ extension: "workshop", source: "plumber" });
+  const by = at(Date.now() + 2 * HOUR);
+  core.write({
+    uri: "personal/repair/boiler",
+    files: { "index.md": `---\ntitle: boiler\nstage: agreed\nby: ${by}\n---\n` },
+  });
+  later(30 * MINUTE);
+  expect(core.notifyHere({ inUse: true })).toEqual({ show: null, waiting: [] });
+  core.updateSubscription({ id, enabled: false });
   expect(said(core)).toBe("boiler");
 });

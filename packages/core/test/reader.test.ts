@@ -12,6 +12,7 @@ import { OutOfReach } from "../src/messages.ts";
 import { uriOf } from "../src/names.ts";
 import { openReader, READING } from "../src/reader.ts";
 import { eventually, startCore, startServer, tempDir } from "./helpers.ts";
+import { install, publish } from "./mail.ts";
 
 test("a process that only reads refuses all that is not on its list", async () => {
   const core = await startCore(tempDir(), "laptop");
@@ -324,3 +325,33 @@ test.each([false, true])(
     ]);
   },
 );
+
+test("once the background process has ended, nobody here carries anything on", async () => {
+  const dir = tempDir();
+  const core = await startCore(dir, "laptop");
+  const types = `
+import { defineTypes } from "@sowuu/sdk";
+export default defineTypes((ctx) => ctx.type({
+  id: "mail", title: "Mail", overview: { stage: ["agreed"] },
+  inProgress: { when: [], source: { id: "post", when: { stage: ["agreed"] } } },
+}));`;
+  const collector = `
+import { defineCollector } from "@sowuu/sdk";
+export default defineCollector((ctx) => ctx.source({
+  id: "post", title: "Post", interval: 3600, relation: "own", writes: "mail",
+  changes: async () => ({ items: [] }), fetch: async () => null,
+}));`;
+  await install(core, publish(dir, { types, collector }));
+  const { id } = await core.subscribe({ extension: "mail", source: "post" });
+  await core.runSubscription({ id });
+  core.write({ uri: "personal/mail/a", files: { "index.md": "---\nstage: agreed\n---\n" } });
+  const waiting = async () => {
+    const { client, close } = await openReader(core.home);
+    const { open } = await client.overview();
+    close();
+    return [open.count, open.waiting];
+  };
+  await eventually(async () => expect(await waiting()).toEqual([1, 0]));
+  await core.stop();
+  expect(await waiting()).toEqual([1, 1]);
+});

@@ -81,9 +81,9 @@ export async function openReader(home: string): Promise<Reader> {
         "Sowuu's saved state is incomplete. Run `sowuu daemon restart` outside the sandbox.",
       );
     }
-    const core = new Core(home, { reader: { db, known } });
-    await core.extensions.started();
     const endedAt = isLocked(home) ? null : lastWrite(home);
+    const core = new Core(home, { reader: { db, known, isEnded: endedAt !== null } });
+    await core.extensions.started();
     return {
       client: clientFor(core, known),
       endedAt,

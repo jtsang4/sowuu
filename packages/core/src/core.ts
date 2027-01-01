@@ -3,7 +3,14 @@ import { EventEmitter } from "node:events";
 import * as fs from "node:fs";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
-import type { ActionResult, ChangesRequest, Resource, ResourceContent, Values } from "@sowuu/sdk";
+import type {
+  ActionResult,
+  ChangesRequest,
+  Resource,
+  ResourceContent,
+  SourceOfWork,
+  Values,
+} from "@sowuu/sdk";
 import type { Outcome } from "@sowuu/sdk/script";
 import type { Db } from "./db.ts";
 import type { Config } from "./config.ts";
@@ -16,7 +23,7 @@ import {
   type OverviewChanges,
 } from "./changes.ts";
 import type { DateValue } from "@sowuu/ui/dates";
-import { dateAt, inProgressUntil, standingOf } from "./dates.ts";
+import { dateAt, inProgressUntil, matchesAmong, standingOf } from "./dates.ts";
 import type { TypeDates } from "./dates.ts";
 import { AgentNote } from "./agent-note.ts";
 import type { AgentReport } from "./agent-note.ts";
@@ -134,6 +141,11 @@ export interface Collector extends KnownDevice {
   trouble: Trouble | null;
   /** Why it brings in nothing new at present. That includes `trouble`, and what may pass by itself. */
   stopped: Trouble | null;
+  /**
+   * The last contact of another device that is not running or has no connection now. A short absence makes no content
+   * old, so it is not in `stopped`, but what only that device can do has to wait.
+   */
+  away: number | null;
 }
 
 /** A source from which nothing new arrives on any device, so that what it brought in can be old. */
@@ -336,7 +348,7 @@ export interface CoreOptions {
   /** Where the extensions that come with Sowuu are. */
   builtinDir?: string;
   /** Another process has the store. This one answers from it, without changing anything. */
-  reader?: { db: Db; known: Known };
+  reader?: { db: Db; known: Known; isEnded: boolean };
   /** Environment for npm and Git, if not that of this process. */
   env?: () => NodeJS.ProcessEnv;
 }
@@ -354,6 +366,8 @@ const LONGEST_COMPARISON = 2000;
 const SPACE_SECRET = "space:";
 const SIGNING_SECRET = "signing";
 const LONGEST_GOODBYE = 5000;
+/** A device that runs asks the server every five minutes, so three of its visits are missing. */
+const AWAY = 15 * 60_000;
 
 export class NotSetUpError extends Error {
   constructor() {
@@ -407,6 +421,8 @@ export class Core {
   readonly events = new EventEmitter<CoreEvents>();
   readonly #lock: DatabaseSync | undefined;
   readonly #known: Known | undefined;
+  /** The background process that this one answers for does not run any more. */
+  readonly #isEnded: boolean;
   #recording: NodeJS.Timeout | undefined;
   #lastKnown?: string;
   readonly #watcher: Watcher;
@@ -433,6 +449,7 @@ export class Core {
     this.#config = config;
     const known = options.reader?.known;
     this.#known = known;
+    this.#isEnded = options.reader?.isEnded ?? false;
     if (!known) this.#lock = lockHome(home);
     this.secrets = new Secrets(home);
     this.store = new Store({
@@ -922,12 +939,23 @@ export class Core {
   }
 
   #onOverview(now: number) {
+    let subscriptions: ListedSubscription[] | undefined;
     // The conflict already asks the person to compare both versions.
     return this.actions
       .onOverview()
       .filter(({ item }) => !item.conflicted)
       .map(({ item, type }) => {
-        const busyUntil = inProgressUntil(item.meta, type.inProgress, now);
+        const source = type.inProgress?.source;
+        const isCarriedOn =
+          source !== undefined &&
+          matchesAmong(item.meta, source.when) &&
+          this.#isCarriedOn(
+            item.meta,
+            type.extension,
+            source,
+            (subscriptions ??= this.listSubscriptions()),
+          );
+        const busyUntil = isCarriedOn ? Infinity : inProgressUntil(item.meta, type.inProgress, now);
         return {
           ...item,
           date: overviewDate(type, item.meta, now),
@@ -935,6 +963,35 @@ export class Core {
           inProgress: busyUntil !== null,
         };
       });
+  }
+
+  /** Whether a source of this extension is able to run by itself on the device where the resource needs it. */
+  #isCarriedOn(
+    meta: Values,
+    extension: string,
+    { id, device }: SourceOfWork,
+    subscriptions: ListedSubscription[],
+  ): boolean {
+    if (this.#pauseStatus()) return false;
+    const fields = this.subscriptions.fieldsOf({ extension, source: id });
+    return subscriptions.some(
+      ({ enabled, params, collectors, ...subscription }) =>
+        enabled &&
+        subscription.extension === extension &&
+        subscription.source === id &&
+        // The app offers the source with its defaults. With other values, it can be for something else.
+        Object.entries(fields).every(
+          ([name, field]) => field.perDevice || sameJson(params[name], field.default),
+        ) &&
+        collectors.some(
+          ({ slug, here, leaving, stopped, away }) =>
+            (device ? slug === meta[device] : here) &&
+            !leaving &&
+            !stopped &&
+            !away &&
+            !(here && this.#isEnded),
+        ),
+    );
   }
 
   #endings(): Ending[] {
@@ -2100,9 +2157,9 @@ export class Core {
       const theirs = isApproved ? undefined : told;
       // It has not heard yet that somebody resumed the source.
       const isBehind = quiet?.kind === "paused" && subscription.enabled;
-      const lastSeen = this.#spaces
-        .get("personal")
-        ?.space.unseenSince(device, Math.max(86_400_000, 2 * subscription.interval * 1000));
+      const space = this.#spaces.get("personal")?.space;
+      const long = Math.max(86_400_000, 2 * subscription.interval * 1000);
+      const lastSeen = space?.unseenSince(device, long);
       // An older Sowuu there would not use them.
       const params = here || report?.slug ? this.subscriptions.ownParams(id, device) : {};
       return [
@@ -2120,6 +2177,7 @@ export class Core {
             : (theirs ??
               (isBehind ? undefined : quiet) ??
               (lastSeen ? { kind: "unseen", lastSeen } : null)),
+          away: (!here && space?.unseenSince(device, AWAY)) || null,
         },
       ];
     });
@@ -2520,9 +2578,7 @@ export class Core {
     const devices = await space.devices().catch(() => null);
     if (!devices || this.#state !== "running" || this.#spaces.get("personal")?.space !== space)
       return;
-    this.#away = new Set(
-      devices.filter((d) => space.unseenSince(d.id, 86_400_000)).map((d) => d.id),
-    );
+    this.#away = new Set(devices.filter((d) => space.unseenSince(d.id, AWAY)).map((d) => d.id));
     this.events.emit("status");
   }
 

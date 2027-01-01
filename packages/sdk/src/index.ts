@@ -395,6 +395,15 @@ export type OverviewCondition =
   | Record<string, readonly Json[]>
   | readonly Record<string, readonly Json[]>[];
 
+/** A source of the same extension that carries on with some resources of a type by itself. */
+export interface SourceOfWork {
+  id: string;
+  /** As in `overview`, an unset field does not match unless `null` is listed. */
+  when: OverviewCondition;
+  /** Field with the slug of the device where the source has to run. Defaults to this device. */
+  device?: string;
+}
+
 export interface TypeDefinition {
   /** Resource path prefix, for example `todo`. Resources live at `<prefix>/<random id>`. */
   id: string;
@@ -430,10 +439,15 @@ export interface TypeDefinition {
    * as `{ when: { status: ["doing"] }, until: "workingUntil" }`. They stay visible on the Overview
    * without counting as waiting. As in `overview`, an unset field does not match unless `null` is
    * listed. When `until` names a frontmatter timestamp, they wait again once that moment passes.
+   *
+   * `source` is for what one of this extension's sources takes up by itself, such as an answer. That
+   * counts as in progress only while this source, with its defaults, is able to run on the device
+   * concerned. If it is off, paused, failing, or its device is away, the resource waits for the person.
    */
   inProgress?: {
     when: OverviewCondition;
     until?: string;
+    source?: SourceOfWork;
   };
   /** Omit when users cannot create this type directly. */
   create?: Creation;
