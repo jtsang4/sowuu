@@ -945,7 +945,7 @@ program
         });
       if (coverage?.indexing) console.error("Still indexing files. Results may be incomplete.");
       const missed = coverage?.count;
-      if (!missed) return;
+      if (total > 3 || !missed) return;
       const list = [
         "sowuu ls --unsearched",
         ...(filter.prefix ? [shown(filter.prefix)] : []),
