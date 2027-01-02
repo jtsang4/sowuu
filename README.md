@@ -231,8 +231,8 @@ sowuu auto set <id> --on "Home server"      # takes over once it has succeeded t
 
 What an extension lets you set is under **Settings** in its row, or in `sowuu ext set <id>`.
 
-While you use a computer with Sowuu running, you usually get a reminder four hours before a deadline on the Overview,
-unless you’ve seen the item on any device. **Mute** on a reminded card or `sowuu auto mute repair` turns off reminders
+While you use a computer with Sowuu running, you usually get a reminder four hours before an open deadline,
+unless you’ve seen it in time on any device. **Mute** on a reminded card or `sowuu auto mute repair` turns off reminders
 for a type. Use `sowuu auto unmute repair` to turn them back on.
 
 If you still haven’t seen the item, Sowuu can remind you on your phone about ten minutes later. In

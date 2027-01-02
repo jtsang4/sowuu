@@ -571,9 +571,10 @@ after a failed check.
 - **Deduplication and ordering.** Waiting items, missed deadlines, and conflicts are omitted from the changes section
   below; conflicts open for comparison before answering; missed deadlines stay in a quiet 7-day section at the bottom
   and never enter the headline. Waiting items order by soonest `date`, then oldest resource (`overdue` types stay
-  waiting and marked after their date; other types move to missed; closed items ignore `date`). Non-card overdue items
-  never enter the headline count (up to 4 most recent shown). Turning an extension off warns how many waiting or overdue
-  items it would show with a one-click re-enable across devices.
+  waiting and marked after their date; other types move to missed; closed items ignore `date`). Non-card items with
+  `overdue` dates show in a quiet section when due today, tomorrow, or overdue (soonest first, then overdue, up to 4
+  shown) and never enter the headline count. Turning an extension off warns how many waiting or overdue items it would
+  show with a one-click re-enable across devices.
 - **Consent, folding, and follow-through.** Nobody agrees to unseen content: truncated cards require expanding first,
   actions stay disabled while viewers or images are loading or failed, every action sends the on-screen revision
   (checked against current head — and server head for exclusive actions), and buttons ignore clicks for 1 second after
@@ -593,13 +594,15 @@ after a failed check.
 
 Sowuu interrupts as rarely as it can:
 
-- **Triggers.** Deadline reminders fire 4 hours before `date` (or 1 minute after arrival if less time remains). Agents
+- **Triggers.** Deadline reminders fire 4 hours before `date` for open `overview` and `overdue`-typed items (or 1 minute
+  after arrival if less time remains). Agents
   cannot invent urgency; explicit "Tell me right away" rules store per-path settings in `personal/system/notify/<path>`,
   changeable only in the app or foreground `sowuu auto notify` (never by files, extensions, or background/limited runs).
   Items before `since`, older than 1 day, edited in the app, or already seen/answered do not ring; a single-resource
   rule rings on each new revision for undated resources while dated Overview items stay deduplicated by deadline.
 - **Suppression and backoff.** Interacting with the loaded Overview or an open page marks visible titles seen across
-  devices (conflicted items wait for comparison), recorded per deadline in each device report and preserved on device
+  devices (conflicted items wait for comparison; non-card items count as seen only once in their today/tomorrow Overview
+  window), recorded per deadline in each device report and preserved on device
   removal. Due reminders coalesce into one message with exponential backoff starting at 1 hour per day. Mute
   (`sowuu auto mute` / `notify --off`) applies most-specific-first. Desktop notifications fire only while the app runs
   and the computer is active, never open the app, and carry no action buttons. Global pause silences all reminders and
