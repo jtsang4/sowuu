@@ -1,5 +1,41 @@
 # Types, actions, and Overview
 
+## Types only (no collector, no build step)
+
+When the user asks Sowuu to track or show upcoming and late dates on pages they already write, do not edit or move their pages or enable built-in tasks. Write only `package.json` and `types.ts` in a folder outside `~/sowuu` (no collector, no `ext new` template needed) and install it right away — their request is the go-ahead, since `types.ts` has no collector and no Node.js modules. Match the user's own words for `title` and `plural`. For pages that only have a deadline, declare `date` with `overdue` and omit `overview` (otherwise undated pages of that type also wait on Overview). Unset fields like `status` still match `overdue`, so existing pages need no `status` field:
+
+```json order-dates/package.json
+{
+  "name": "order-dates",
+  "version": "1.0.0",
+  "type": "module",
+  "sowuu": {
+    "title": "Order dates",
+    "description": "Tracks due dates on order pages.",
+    "api": 1,
+    "types": "types.ts",
+    "owns": ["order"]
+  }
+}
+```
+
+```ts order-dates/types.ts
+import { defineTypes } from "@sowuu/sdk";
+
+export default defineTypes((ctx) => {
+  ctx.type({
+    id: "order",
+    title: "Order",
+    plural: "Orders",
+    date: { field: "due", overdue: { status: ["open"] } },
+  });
+});
+```
+
+Install it directly with `sowuu ext add ./order-dates --yes` (keep the folder in place), then check `sowuu status` and `sowuu ls <type>` to confirm overdue and upcoming dates appear.
+
+## Forms, actions, and shared logic
+
 Types define forms (`create`), buttons (`actions`), sorting/filtering, and Overview rules for synced or authored content. Because `types.ts` runs on every device (even offline), it cannot import Node.js modules (`fetch` and `crypto.randomUUID()` work). Share pure action logic between `types.ts` and agent scripts:
 
 ```json bookmarks/package.json

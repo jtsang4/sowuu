@@ -231,6 +231,9 @@ sowuu auto set <id> --on "Home server"      # takes over once it has succeeded t
 
 What an extension lets you set is under **Settings** in its row, or in `sowuu ext set <id>`.
 
+For your own kind of page to show upcoming and overdue dates on the Overview and in reminders, ask your agent to add a
+small types-only extension for it.
+
 While you use a computer with Sowuu running, you usually get a reminder four hours before an open deadline,
 unless you’ve seen it in time on any device. **Mute** on a reminded card or `sowuu auto mute repair` turns off reminders
 for a type. Use `sowuu auto unmute repair` to turn them back on.

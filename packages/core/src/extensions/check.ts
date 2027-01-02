@@ -130,7 +130,7 @@ export async function checkExtension(id: string, parts: Parts): Promise<CheckRep
     if (conditions.every((condition) => missing(condition).length > 0)) {
       for (const field of new Set(conditions.flatMap(missing))) {
         report.warnings.push(
-          `\`overview\` of ${type} asks for \`${field}\`, which none of its resources has, so none of them waits`,
+          `\`overview\` of ${type} asks for \`${field}\`, which none of its resources has, so none of them waits (include \`null\` to match pages without \`${field}\`)`,
         );
       }
     }

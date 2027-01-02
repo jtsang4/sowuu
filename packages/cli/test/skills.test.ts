@@ -215,6 +215,9 @@ test("an agent working from files or a topic knows when to stop and what to repo
   expect(context).toMatch(/Start with one unusual word/);
   expect(context).toMatch(/Not in Sowuu does not mean out of reach: see `sowuu agents tools`/);
   expect(context).toContain("sowuu auto --help");
+  expect(context).toContain("extension-guide/types");
+  expect(read("packages/cli/skills/extensions.md")).toContain("extension-guide/types");
+  expect(read("docs/extensions/types.md")).toMatch(/Types only.*date: \{ field: "due", overdue:/s);
   expect(context).toMatch(
     /has a skill.*sowuu skills <skill>.*checking, refreshing or changing.*curl/i,
   );

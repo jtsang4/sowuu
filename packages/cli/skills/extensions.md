@@ -5,6 +5,8 @@ description: Write, try and install an extension
 # Write an extension
 
 For one website, file or program, check `sowuu skills` first. An installed extension may already handle it.
+For dates, overdue items or Overview on an existing user type without a source, skip `ext new` and write only
+`package.json` and `types.ts`: see `sowuu skills extension-guide/types`.
 Ask before running a source program, using a key or spending money. Even a trial runs code with the user's full rights.
 For a package, choose a short lowercase name with hyphens. Work outside the context directory.
 
