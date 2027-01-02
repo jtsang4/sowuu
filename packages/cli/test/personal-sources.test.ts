@@ -431,5 +431,5 @@ function detail(text) { return { body: fmt(JSON.parse(text)) } }`;
   expect(await run("sub", "run", id)).toContain("Nothing new");
 
   await run("sub", "rm", id);
-  await inbox("forget");
+  await expect(inbox("forget")).rejects.toThrow("There is no source or preview called inbox");
 });
