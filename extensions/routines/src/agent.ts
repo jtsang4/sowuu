@@ -46,7 +46,7 @@ const question = {
     "Leave the goal, what you tried and what remains for a fresh agent after the answer. A reply is not approval.",
   ),
   replaces: texts(
-    "Addresses of open cards that are wrong by now and that this one takes the place of",
+    "Addresses of open or missed cards that are wrong by now and that this one takes the place of",
   ),
   because: text(
     "With replaces, what has changed and where that stands, in one sentence for the person, or empty",
@@ -516,7 +516,12 @@ export async function work(
   const stalePending: Question[] = [];
   for (const q of pending) {
     if (endOf(q.until) <= now) continue;
-    if (q.about.some((uri) => changedUris.has(uri))) {
+    // The card that it replaces was answered or missed since, and the draft does not know that.
+    const isLate = q.replaces.some((uri) => {
+      const old = known.get(uri);
+      return !old || !isOpen(old);
+    });
+    if (isLate || q.about.some((uri) => changedUris.has(uri))) {
       stalePending.push(q);
       continue;
     }
@@ -532,7 +537,15 @@ export async function work(
     else if (outcome.state === "full") carried.push(q);
   }
   const brief = (list: Question[]) =>
-    JSON.stringify(list.map(({ title, text, about, until }) => ({ title, text, about, until })));
+    JSON.stringify(
+      list.map(({ title, text, about, until, replaces }) => ({
+        title,
+        text,
+        about,
+        until,
+        ...(replaces.length > 0 && { replaces }),
+      })),
+    );
   const task = [
     ...(repairLines.length > 0
       ? [
@@ -551,7 +564,10 @@ export async function work(
       ? ["Already prepared and waiting for a card slot (do not prepare again):", brief(carried)]
       : []),
     ...(stalePending.length > 0
-      ? ["Prepared last run but sources changed (update or drop):", brief(stalePending)]
+      ? [
+          "Prepared last run but sources changed, or the card it replaces was answered or missed since (update or drop):",
+          brief(stalePending),
+        ]
       : []),
     "Open cards, from any agent, the nearest to this wish first (material)",
     JSON.stringify(shownCards),
@@ -585,7 +601,7 @@ export async function work(
     // An answer that came during the run counts, and somebody goes on from it.
     const current = statusOf((await ctx.resources.read(q.uri))?.meta ?? {});
     // Otherwise a missed one stays where the person sees that nothing was done.
-    if (current !== "open" && !(current === "missed" && happened)) continue;
+    if (current !== "open" && !(current === "missed" && happened === true)) continue;
     try {
       await services.withdraw(root, q, because.trim(), signal);
     } catch {

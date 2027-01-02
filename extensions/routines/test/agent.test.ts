@@ -377,6 +377,50 @@ test("next run files waiting drafts when room opens, or after settling, and re-c
   expect(res2.waiting).toBeUndefined();
 });
 
+test("a waiting draft goes back to the agent once the card that it replaces was answered or missed", async () => {
+  const card = (name: string, meta: Record<string, string>) => ({
+    uri: `sowuu://personal/question/${name}`,
+    title: name,
+    dir: `/nowhere/${name}`,
+    updated: 1,
+    files: [],
+    meta: { from: wish.uri, ...meta },
+  });
+  const until = new Date(Date.now() - 3600_000).toISOString();
+  const cards = [
+    card("open", { status: "open" }),
+    card("missed", { status: "open", until }),
+    card("answered", { status: "answered" }),
+  ];
+  const ctx = {
+    resources: {
+      list: async () => cards,
+      read: async (uri: string) => cards.find((item) => item.uri === uri) ?? null,
+    },
+  } as unknown as Context;
+  const agent = vi.fn(async (_root: string, _task: string) => ({
+    title: "",
+    report: "",
+    questions: [],
+    settled: [],
+  }));
+  const ask = vi.fn(
+    async (_root: string, _from: string, _draft: typeof q) => "sowuu://personal/question/new",
+  );
+  const drafts = cards.map(({ title, uri }) => ({
+    ...q,
+    title: `In place of ${title}?`,
+    replaces: [uri],
+    because: "Jo needs it sooner.",
+  }));
+  await work(ctx, wish, [], signal, { agent, ask, withdraw }, [], drafts);
+  expect(ask.mock.calls.map(([, , draft]) => draft.title)).toEqual(["In place of open?"]);
+  const task = agent.mock.calls[0]![1];
+  const back = task.split("\n").find((line) => line.includes("In place of missed?"))!;
+  expect(back).toContain("In place of answered?");
+  expect(back).toContain(JSON.stringify({ replaces: [cards[1]!.uri] }).slice(1, -1));
+});
+
 test("news takes back a card that nobody has to answer any more, whoever asked, and never one with an answer or that was missed", async () => {
   const question = (name: string, from = wish.uri) => ({
     title: `Question ${name}`,

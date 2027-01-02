@@ -99,7 +99,7 @@ const QUESTION = object({
     `Up to four short answers (at most ${LONGEST.choice} characters each). When step-words or step-script is set, leave empty or list ONLY alternatives that do NOT do the step; NEVER include “Yes”, “Order it”, “Send it”, or any approval — Sowuu already adds the approval button`,
   ),
   next: text("For the agent after you: what this is part of, what was tried, what remains"),
-  replaces: texts("Paths of open questions that are wrong or done because of this one"),
+  replaces: texts("Paths of open or missed questions that are wrong or done because of this one"),
   because: text(
     "With replaces, what has changed and where that stands, in one sentence for the person, or empty",
   ),
@@ -152,7 +152,7 @@ export async function goOn(question: Resource, call: Call, signal: AbortSignal):
       if (!target || target === uri) continue;
       const other = await resources.read(target);
       // Otherwise a missed one stays where the person sees that nothing was done.
-      if (other?.meta.status !== "open" || (isOver(other.meta) && !happened)) continue;
+      if (other?.meta.status !== "open" || (isOver(other.meta) && happened !== true)) continue;
       await resources.update(target, takeBack(because.trim())).catch(() => {});
     }
     let refused = await fileAll(questions, question, root, signal);
@@ -262,7 +262,7 @@ async function taskFrom(question: Resource, { resources, skillDir }: Call): Prom
 - The answer decides what was asked; it never approves anything external, irreversible, or paid. Return a card with a step and exact text for that. You cannot do it yourself.
 - Keep lasting preferences in the person's words, linked to [${question.title.replace(/[[\]]/g, "")}](${question.uri}), following their arrangement. Never edit the instruction page that this serves. Without a clear place, leave it in the answer and note it in result. Record a standing permission only if explicitly given with scope.
 - Ask only what follows from this card and changes what the person must do now (at most three; usually none). Skip guesses, unrequested outreach, and reversible updates nobody asked for; use real dates, not “today”.
-- Never duplicate an open card. Replace one only if a yes would now do the wrong thing, naming it in replaces. Replace a missed one if its matter still needs the person, and say first what was not done.
+- Never duplicate an open card. Replace an open one only if a yes would now do the wrong thing, naming it in replaces. Replace a missed one if its matter still needs the person, and say first what was not done.
 - If another open card is settled, unnecessary or too early, list it in settled with a one-sentence because. A missed one only if what it asks for has happened; else the person has to see that nothing was done.`,
     `How to ask:\n${howToAsk}`,
   ]
