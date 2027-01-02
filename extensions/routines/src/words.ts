@@ -38,7 +38,7 @@ export const SUMMARY = [
 export const FAILURES = {
   interrupted: "The agent was interrupted",
   late: "The agent was not done after 20 minutes",
-  form: "The agent did not return a report and questions",
+  form: "The agent did not return a report",
 } as const;
 
 /** A report is in the language of the wish, whatever the app speaks. What a program said stays as it is. */

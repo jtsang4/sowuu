@@ -12,7 +12,7 @@
   },
   "sowuu": {
     "title": "Routines",
-    "description": "Have your agent look after a wish at a chosen time or after changes. It can edit your context and leave reports and questions.",
+    "description": "Have your agent look after a wish at a chosen time or after changes. It can edit your context and leave reports.",
     "api": 1,
     "collector": "src/collector.ts",
     "types": "src/types.ts",

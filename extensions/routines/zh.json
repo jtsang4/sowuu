@@ -1,6 +1,6 @@
 {
   "Routines": "例行安排",
-  "Have your agent look after a wish at a chosen time or after changes. It can edit your context and leave reports and questions.": "让 Agent 定时或在内容变化后，按你的要求做事。它可以修改你的资料、写报告、向你提问。",
+  "Have your agent look after a wish at a chosen time or after changes. It can edit your context and leave reports.": "让 Agent 定时或在内容变化后，按你的要求做事。它可以修改你的资料并写报告。",
   "Routine": "例行安排",
   "Report": "报告",
   "Reports": "报告",
@@ -34,7 +34,7 @@
   "It failed, and the last report says why. What is new waits until midnight": "运行失败，原因见最近一份报告。新内容留到零点后运行",
   "The agent was interrupted": "运行被中断",
   "The agent was not done after 20 minutes": "运行了 20 分钟还没有完成",
-  "The agent did not return a report and questions": "Agent 没有留下报告，也没有提问",
+  "The agent did not return a report": "Agent 没有留下报告",
   "Starts an agent at {at} on {days}, if something has changed under {when}": "{days} {at}，{when} 有变化时启动 Agent",
   "Starts an agent every day at {at}, if something has changed under {when}": "每天 {at}，{when} 有变化时启动 Agent",
   "Starts an agent at {at} on {days}": "{days} {at} 启动一次 Agent",
