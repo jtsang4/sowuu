@@ -299,4 +299,14 @@ test("ask documents user-sent copyable drafts and stays within skill word limits
   const asking = fs.readFileSync(join(skillDir, "asking.md"), "utf8");
   expect(asking).toMatch(/copy and send themselves[\s\S]*step-text[\s\S]*step-words/);
   expect(asking).toMatch(/same person in the same message is \*\*one card\*\*/);
+  for (const file of [
+    join(skillDir, "asking.md"),
+    join(skillDir, "scripts/ask.ts"),
+    join(import.meta.dirname, "../src/agent.ts"),
+    join(import.meta.dirname, "../../routines/src/agent.ts"),
+  ]) {
+    const text = fs.readFileSync(file, "utf8");
+    expect(text, file).not.toMatch(/page about this computer|Computer page|its page wins/i);
+    expect(text, file).toContain("sowuu agents tools");
+  }
 });

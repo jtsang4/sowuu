@@ -18,7 +18,7 @@ Cards are read on a phone with no context. Check files and past answers (`sowuu 
 External, irreversible, or paid actions need **one step** with exact recipient, amount, and outgoing text (ask missing details first):
 
 - **Skill script** (best): `step-script` + exact JSON `step-input`.
-- **Program, skill, or connection here**: `step-with` (one program per approval), short act in `step-words` (“Mail to Jo”), exact `step-text`. Computer page wins over read-only/wrong-sender tools.
+- **Program, skill, or connection here**: `step-with` (one program per approval), short `step-words` (“Mail to Jo”), exact `step-text`. Check `sowuu agents tools` if available; skip read-only/wrong-sender tools.
 - **The person** (call, chat app, signature, missing tool or contact): put any draft to copy and send themselves in `step-text` with `step-words` (number/address if known) and empty `step-with` — shown with a Copy button (never only in a note or `about`). Use `instead` for other outcomes; ask in `title` if they can do it now.
 
 Never mix agent and person steps. If a matter needs two programs, file one card per program now — never combine them or defer one to `next` — worded so either can be approved first (never claim the other happened). Name what a yes gives up in `title`. Keep messages short; never name button labels. Plain replies never approve; “Do it with this change” approves with their change. Consent holds once.

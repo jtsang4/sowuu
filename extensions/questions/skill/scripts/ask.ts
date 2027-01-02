@@ -62,7 +62,7 @@ const input = {
   "step-with": {
     type: "string",
     description:
-      "The single program, skill or connection on this computer that does this card's whole act, as the page about this computer names it. One approval runs one program only; file a second card now for another program, worded so either can be approved first. Leave it out if nothing here can",
+      "The single program, skill or connection on this computer that does this card's whole act, as `sowuu agents tools` names it. One approval runs one program only; file a second card now for another program, worded so either can be approved first. Leave it out if nothing here can",
   },
   "step-text": {
     type: "text",
@@ -328,7 +328,7 @@ async function actOf(given: Given, root: string, resources: Reading): Promise<Ac
     const means = await findMeans(name, root);
     if (means) return { step: { ...act, with: means } };
     throw new Failed(
-      `${name} was not found in the PATH of this command, and is no skill or connection of an agent here. If it is elsewhere or comes with the system, give its full path. If something else here can do it, as the page about this computer says, name that. If not, leave --step-with out and ask the person to do it themselves, also in the title`,
+      `${name} was not found in the PATH of this command, and is no skill or connection of an agent here. If it is elsewhere or comes with the system, give its full path. Check \`sowuu agents tools\` (if you have a shell) and name what can do it here. If nothing can, leave --step-with out and ask the person to do it themselves, also in the title`,
       NOT_HERE,
     );
   }
