@@ -27,7 +27,15 @@ import {
 } from "./changes.ts";
 import { runUndo, type UndoRequest, type UndoResult } from "./undo.ts";
 import type { DateValue } from "@sowuu/ui/dates";
-import { dateAt, inProgressUntil, matchesAmong, needsPerson, standingOf } from "./dates.ts";
+import {
+  dateAt,
+  endOfTomorrow,
+  inProgressUntil,
+  matchesAmong,
+  needsPerson,
+  shownFrom,
+  standingOf,
+} from "./dates.ts";
 import type { TypeDates } from "./dates.ts";
 import { AgentNote } from "./agent-note.ts";
 import type { AgentReport } from "./agent-note.ts";
@@ -1210,6 +1218,18 @@ export class Core {
       const rule = this.#notifications.immediateOf(barePath(item.uri), rules);
       const immediate = fresh(item.uri, rule) !== null ? rule!.path : undefined;
       items.set(item.uri, { ...item, date, end: date.end, ...(immediate && { immediate }) });
+    }
+    for (const { item, date } of this.actions.overdue(now).ahead) {
+      if (items.has(item.uri) || byUri.has(item.uri)) continue;
+      const rule = this.#notifications.immediateOf(barePath(item.uri), rules);
+      const immediate = fresh(item.uri, rule) !== null ? rule!.path : undefined;
+      items.set(item.uri, {
+        ...item,
+        date,
+        end: date.end,
+        ...(!immediate && { seenAfter: shownFrom(date) }),
+        ...(immediate && { immediate }),
+      });
     }
     const overviews = this.actions.types().filter((t) => t.overview);
     for (const rule of rules.filter((r) => r.on && r.now)) {

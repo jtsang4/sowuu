@@ -8,7 +8,7 @@ import type {
 } from "@sowuu/sdk";
 import type { Outcome } from "@sowuu/sdk/script";
 import type { DateValue } from "@sowuu/ui/dates";
-import { matches, matchesAmong, overviewConditions, standingOf } from "../dates.ts";
+import { matches, matchesAmong, overviewConditions, shownFrom, standingOf } from "../dates.ts";
 import { format, update } from "../document.ts";
 import { CANNOT_ACT, ONLY_MIRRORS } from "../messages.ts";
 import { INDEX, isWithin, pathOf, randomId, typeOf, uriOf } from "../names.ts";
@@ -85,6 +85,7 @@ export class Actions implements Place {
 
   #overdueOf<T extends TypeInfo>(types: T[], now: number) {
     const late: { item: ResourceSummary; type: T; date: DateValue }[] = [];
+    const ahead: { item: ResourceSummary; type: T; date: DateValue }[] = [];
     let next = Infinity;
     const isOpen = ({ date }: TypeInfo) =>
       // An unset field rules nothing out there.
@@ -94,10 +95,16 @@ export class Actions implements Place {
       if (item.conflicted) continue;
       const standing = standingOf(item.meta, type.date!, now);
       if (standing.state === "overdue") late.push({ item, type, date: standing.date });
-      if (standing.state === "ahead") next = Math.min(next, standing.date.end);
+      if (standing.state === "ahead") {
+        ahead.push({ item, type, date: standing.date });
+        const enters = shownFrom(standing.date);
+        if (enters > now) next = Math.min(next, enters);
+        next = Math.min(next, standing.date.end);
+      }
     }
     late.sort((a, b) => b.date.end - a.date.end || b.item.updated - a.item.updated);
-    return { late, next };
+    ahead.sort((a, b) => a.date.end - b.date.end || b.item.updated - a.item.updated);
+    return { late, ahead, next };
   }
 
   /** Each resource once, under the most specific of these types. */

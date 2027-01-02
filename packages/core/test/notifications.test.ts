@@ -1177,3 +1177,98 @@ test("first sync on a joining device dates movedAt to written time so old items 
   await home.stop();
   await laptop.stop();
 });
+
+test("open overdue-typed items remind 4 hours before without waiting, and only seeing within the Overview window cancels them", async () => {
+  const dir = tempDir();
+  const loans = {
+    name: "caretaker",
+    owns: ["key-loan"],
+    collector:
+      'import { defineCollector } from "@sowuu/sdk"; export default defineCollector(() => {});',
+    types: `
+import { defineTypes } from "@sowuu/sdk";
+export default defineTypes((ctx) => {
+  ctx.type({
+    id: "key-loan", title: "Key loan", plural: "Key loans",
+    date: { field: "return_by", overdue: { returned: [false] } },
+  });
+});`,
+  };
+  const core = await startCore(dir, "laptop");
+  await install(core, publish(dir, loans));
+  await eventually(() => expect(core.extensions.get("caretaker")).toBeDefined());
+
+  const save = (path: string, meta: Record<string, unknown>) => {
+    core.store.put(`personal/${path}`, { "index.md": format(meta, "") });
+    return `personal/${path}`;
+  };
+
+  // Built-in todo and custom key-loan both remind 4h before without entering open.waiting.
+  save("todo/key", {
+    title: "Bring back hall key",
+    status: "open",
+    due: at(Date.now() + 3.5 * HOUR),
+  });
+  save("key-loan/shed", {
+    title: "Shed key",
+    returned: false,
+    return_by: at(Date.now() + 4 * HOUR),
+  });
+  save("key-loan/done", {
+    title: "Already returned",
+    returned: true,
+    return_by: at(Date.now() + 4 * HOUR),
+  });
+  expect((await core.overview()).open.waiting).toBe(0);
+  later(MINUTE);
+  const first = core.notifyHere({ inUse: true });
+  expect(first.show?.title).toBe("Bring back hall key");
+  expect(first.show?.text).toContain("1 more");
+  expect(first.show?.text).not.toContain("Already returned");
+
+  // Muting or global pause suppresses reminders as for cards.
+  later(2 * HOUR);
+  core.notify({ target: "key-loan", on: false });
+  save("key-loan/muted", {
+    title: "Muted key",
+    returned: false,
+    return_by: at(Date.now() + 3 * HOUR),
+  });
+  later(MINUTE);
+  expect(core.notifyHere({ inUse: true }).show).toBeNull();
+  core.notify({ target: "key-loan", on: true });
+  await core.pause();
+  expect(core.notifyHere({ inUse: true }).show).toBeNull();
+  await core.resume();
+  expect(core.notifyHere({ inUse: true }).show?.title).toBe("Muted key");
+
+  // Seeing a task days before its Overview window does NOT cancel its reminder;
+  // seeing it once inside the today/tomorrow window DOES cancel it.
+  const farEnd = new Date(2027, 1, 15, 18, 0).getTime();
+  const earlyPath = save("todo/early-seen", {
+    title: "Seen too early",
+    status: "open",
+    due: at(farEnd),
+  });
+  const windowPath = save("todo/window-seen", {
+    title: "Seen in window",
+    status: "open",
+    due: at(farEnd),
+  });
+  const earlyRev = core.store.head(earlyPath)!.id;
+  const windowRev = core.store.head(windowPath)!.id;
+
+  // On Feb 10 (5 days ahead), opening the page must not cancel the Feb 15 reminder.
+  core.seen({ revisions: [earlyRev] });
+
+  // Advance to Feb 14 10:00 (inside the today/tomorrow window for Feb 15) and see window-seen.
+  vi.setSystemTime(new Date(2027, 1, 14, 10, 0));
+  core.seen({ revisions: [windowRev] });
+
+  // Advance to Feb 15 14:00 (4 hours before 18:00): early-seen reminds, window-seen stays quiet.
+  vi.setSystemTime(new Date(2027, 1, 15, 14, 0));
+  const due = core.notifyHere({ inUse: true });
+  expect(due.show?.title).toBe("Seen too early");
+  expect(due.show?.text).not.toContain("1 more");
+  expect(due.waiting).toEqual([earlyRev]);
+});

@@ -63,6 +63,22 @@ export function inProgressUntil(
 export const needsPerson = ({ inProgress, left }: Pick<OverviewItem, "inProgress" | "left">) =>
   !inProgress && (!left || left.isLate);
 
+/** End of tomorrow in local time (midnight starting the day after tomorrow). */
+export function endOfTomorrow(now: number): number {
+  const d = new Date(now);
+  d.setHours(0, 0, 0, 0);
+  d.setDate(d.getDate() + 2);
+  return d.getTime();
+}
+
+/** Local start of the day before `date` (when an item enters the today/tomorrow Overview window). */
+export function shownFrom(date: DateValue): number {
+  const d = new Date(date.hasTime ? date.end : date.end - 1);
+  d.setHours(0, 0, 0, 0);
+  d.setDate(d.getDate() - 1);
+  return d.getTime();
+}
+
 export function standingOf(
   meta: Values,
   { field, overdue, open }: TypeDate,
