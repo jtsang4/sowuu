@@ -178,7 +178,7 @@ test("a file in conflict shows both versions, and a deleted one comes back", asy
     .getByRole("button", { name: /^Overview/ })
     .click();
   await page.getByText(`The mill by the brook · ${folder.gate}`).waitFor();
-  await button("Compare").click();
+  await button(/^Compare/).click();
   await main().getByText(`studio changed ${folder.gate} at the same time`).waitFor();
   await page
     .getByRole("navigation")

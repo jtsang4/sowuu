@@ -42,7 +42,7 @@ const setLooked = (value: string | null) =>
   }, value);
 
 const card = (name: string) => page.getByRole("article", { name });
-const button = (name: string) => page.getByRole("button", { name, exact: true });
+const button = (name: string | RegExp) => page.getByRole("button", { name, exact: true });
 /** The local date and time so many hours from now, as people and agents write it. */
 const at = (hours: number) =>
   new Date(Date.now() + hours * HOUR).toLocaleString("sv").slice(0, 16).replace(" ", "T");
@@ -346,7 +346,7 @@ test("a cut also covers buttons inside a viewer, including for the keyboard", as
     const expand = article.getByRole("button", { name: "Show all of it" });
     await expand.waitFor();
     const book = article.getByRole("button", { name: "Book at this price" });
-    await article.getByRole("button", { name: title }).focus();
+    await article.getByRole("button", { name: title, exact: true }).focus();
     await page.keyboard.press("Tab");
     expect(await expand.evaluate((e) => document.activeElement === e)).toBe(true);
     expect(await book.count()).toBe(0);
@@ -518,14 +518,14 @@ test("never applies an answer to what was not on the screen", async () => {
   // A second click at the same place does not answer what moves up there.
   ask("next", "Close the house in May?", "They cost 40 €.", { until: at(2) });
   await headline("2 things are waiting for you").waitFor();
-  const first = card("Order the towels?").getByRole("button", { name: "No", exact: true });
+  const first = card("Order the towels?").getByRole("button", { name: /^No\b/ });
   await first.click({ trial: true });
   const { x, y, width, height } = (await first.boundingBox())!;
   await page.mouse.click(x + width / 2, y + height / 2);
   await headline("One thing is waiting for you").waitFor();
   await page.mouse.click(x + width / 2, y + height / 2);
   await eventually(() => expect(read("price")).toContain("stage: no"));
-  await card("Close the house in May?").getByRole("button", { name: "No", exact: true }).click();
+  await card("Close the house in May?").getByRole("button", { name: /^No\b/ }).click();
   await nothingWaits();
 });
 
@@ -571,7 +571,7 @@ test("says what is too late at the bottom, and does not lead with it or ask for 
   await nothingWaits();
   expect(await page.getByRole("article").count()).toBe(0);
   await page.getByText("Ended ").waitFor();
-  await button("Show").click();
+  await button("Show May the choir come?").click();
   await page.getByRole("heading", { level: 1, name: "May the choir come?" }).waitFor();
   await page
     .getByRole("navigation")
@@ -693,7 +693,7 @@ test("the focus follows an answer, ends at the headline, and is taken from nowhe
     page.evaluate(
       () => document.activeElement?.tagName + " " + document.activeElement?.textContent,
     );
-  await card("Focus 1?").getByRole("button", { name: "Focus 1?" }).focus();
+  await card("Focus 1?").getByRole("button", { name: "Focus 1?", exact: true }).focus();
   await headline("3 things are waiting for you").click({ position: { x: 5, y: 5 } });
   ask("focus1", "Focus 1?", "", { stage: "no" });
   await card("Focus 2?").waitFor();
@@ -735,7 +735,7 @@ test("what waits is gone with its extension, without a claim about the folders",
     const cliStatus = await demo.cli("desk", "status");
     expect(cliStatus).toContain("Turned off: Guesthouse (1 open, such as Keep the booking?)");
     expect(cliStatus).not.toContain("Nothing known waits for the user");
-    await button("Turn on").click();
+    await button("Turn on Guesthouse is turned off (1 open)").click();
     await card("Keep the booking?").waitFor();
   } finally {
     await demo.cli("desk", "ext", "enable", "guesthouse");
@@ -939,7 +939,7 @@ test("a change to the page about the person waits for them, or is news, and the 
     expect(headings[0]).toBe("“About me” changed");
   });
   expect(await happened.getByText("About me").count()).toBe(1);
-  await button("Dismiss").click();
+  await button(/^Dismiss\b/).click();
   await news.waitFor({ state: "detached" });
   await happened.getByText("About me").waitFor();
   await demo.cli("desk", "agents", "rm");
@@ -950,7 +950,9 @@ test("counts a source that does not work among what waits", async () => {
   await demo.cli("desk", "sub", "run").catch(() => {});
   await headline("One thing is waiting for you").waitFor();
   await page.getByText(/^Nobody is logged in.* · Last up to date: .+$/).waitFor();
-  await button("Show").first().click();
+  await button(/^Show\b/)
+    .first()
+    .click();
   await page.getByRole("tab", { name: "Automatic", selected: true }).waitFor();
   await page
     .getByRole("navigation")
@@ -1848,7 +1850,7 @@ test("short authored reports stand whole on Overview and longer ones open in pla
     await collapse.click();
     expect(await written.getByText(/03 555 0199/).count()).toBe(0);
     // Its own page has the history and what one can do with it.
-    await written.getByRole("button", { name: "Weekly summary" }).click();
+    await written.getByRole("button", { name: "Weekly summary", exact: true }).click();
     await page.getByRole("heading", { level: 1, name: "Weekly summary" }).waitFor();
     await page.getByRole("button", { name: "Overview" }).click();
     await written.waitFor();

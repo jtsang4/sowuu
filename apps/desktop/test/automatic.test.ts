@@ -134,7 +134,7 @@ test("adds and changes a phone notifier in the app with test-code confirmation",
   const host = `127.0.0.1:${(ntfy.address() as AddressInfo).port}`;
 
   const dialog = page.getByRole("dialog");
-  await button("Add…").click();
+  await button(/^Add…/).click();
   await dialog.getByLabel("Subscription name").fill("sowuu-auto-test-9182");
   await dialog.getByLabel("Server").fill(`http://${host}`);
   await dialog.getByRole("button", { name: "Send test message" }).click();
@@ -462,11 +462,10 @@ test("multi-device settings name the target computer, propose the asking device,
     // Settings -> Automatic -> Add go-on proposes remote-box (the asking device), not Laptop.
     await p.getByRole("navigation").getByRole("button", { name: "Settings" }).click();
     await p.getByRole("tab", { name: "Automatic", selected: true }).waitFor();
-    const goOnAdd = p
-      .locator("div.flex.items-center")
-      .filter({ hasText: /Let my agent go on from answers/ })
-      .getByRole("button", { name: "Add", exact: true })
-      .last();
+    const goOnAdd = p.getByRole("button", {
+      name: "Add Let my agent go on from answers",
+      exact: true,
+    });
     await goOnAdd.click();
     const dlg = p.getByRole("dialog");
     expect(await dlg.getByRole("checkbox", { name: /remote-box/ }).isChecked()).toBe(true);

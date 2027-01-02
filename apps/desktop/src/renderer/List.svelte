@@ -198,7 +198,11 @@
   ]}
 >
   <header class="drag flex shrink-0 items-center gap-2 px-5 pt-4 pb-2.5">
-    <h1 class="wide min-w-0 flex-1 truncate text-lead font-semibold">{title}</h1>
+    {#if view.uri}
+      <h2 class="wide min-w-0 flex-1 truncate text-lead font-semibold">{title}</h2>
+    {:else}
+      <h1 class="wide min-w-0 flex-1 truncate text-lead font-semibold">{title}</h1>
+    {/if}
     {#if hasCollected}
       <Menu
         label={t("Actions for {name}", { name: place })}
@@ -233,6 +237,7 @@
     <div class="mx-4 mb-2 flex shrink-0">
       {#if group === undefined}
         <Tabs
+          label={t("List view")}
           value={isGrouped ? "groups" : "all"}
           items={[
             ["all", t("All")],
@@ -297,7 +302,15 @@
       {#each periods as { name, items: group }, i (`${i} ${name}`)}
         <div role="group" aria-label={name}>
           {#if name}
-            <h2 class="sticky top-0 z-1 bg-paper px-3 pt-3 pb-1.5 text-small text-faint">{name}</h2>
+            {#if view.uri}
+              <h3 class="sticky top-0 z-1 bg-paper px-3 pt-3 pb-1.5 text-small text-faint">
+                {name}
+              </h3>
+            {:else}
+              <h2 class="sticky top-0 z-1 bg-paper px-3 pt-3 pb-1.5 text-small text-faint">
+                {name}
+              </h2>
+            {/if}
           {/if}
           {#each group as item (item.uri)}
             <Entry

@@ -2,10 +2,13 @@
 <script lang="ts" generics="T extends string">
   // Not an interface: the types for authors of extensions could not name one that depends on T.
   const {
+    label,
     value,
     items,
     onchange,
   }: {
+    /** Accessible name of the tablist, required so screen readers announce what the tabs choose. */
+    label: string;
     value: T;
     items: readonly (readonly [T, string])[];
     onchange: (value: T) => void;
@@ -27,6 +30,7 @@
 
 <div
   role="tablist"
+  aria-label={label}
   tabindex="-1"
   {onkeydown}
   class="no-drag inline-flex max-w-full flex-wrap gap-0.5 rounded-[9px] bg-sunken p-0.5"

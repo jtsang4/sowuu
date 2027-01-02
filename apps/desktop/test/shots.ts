@@ -234,7 +234,7 @@ try {
     .first()
     .click();
   await shot("12-known-change");
-  await page.getByRole("button", { name: zh ? "忽略" : "Dismiss", exact: true }).click();
+  await page.getByRole("button", { name: zh ? /^忽略/ : /^Dismiss\b/ }).click();
   await sidebar.getByRole("button", { name: zh ? "设置" : "Settings" }).click();
 
   // The other device has a login that this one lacks, and then loses it.
@@ -243,7 +243,7 @@ try {
   await page.getByRole("tab").nth(0).click();
   await page.getByText(zh ? "星标邮件" : "Starred messages").waitFor();
   await page
-    .getByRole("button", { name: zh ? "添加" : "Add", exact: true })
+    .getByRole("button", { name: zh ? /^添加/ : /^Add\b/ })
     .last()
     .click();
   await page.getByRole("dialog").getByLabel("Dev Box").check();
@@ -262,7 +262,7 @@ try {
   await demo.cli("devbox", "auto", "run").catch(() => {});
   await page.waitForTimeout(5000);
   await shot("15-sources-trouble");
-  const more = page.getByRole("button", { name: zh ? "更多操作" : "More actions", exact: true });
+  const more = page.getByRole("button", { name: zh ? /^更多操作/ : /^More actions\b/ });
   await more.last().click();
   await page.getByRole("menuitem", { name: zh ? "设置…" : "Settings…", exact: true }).click();
   await shot("15-choose-each");
@@ -289,7 +289,7 @@ try {
   await cli("ext", "add", writeWeather(demo.dir, zh).source, "--yes");
   await cli("auto", "add", "weather/reports", "city=lima");
   await page
-    .getByRole("button", { name: zh ? "设置" : "Settings", exact: true })
+    .getByRole("button", { name: zh ? /^设置/ : /^Settings\b/ })
     .last()
     .click();
   await page.getByRole("dialog").waitFor();

@@ -37,6 +37,7 @@
   <Rows>
     <Row title={t("Language")}>
       <Tabs
+        label={t("Language")}
         value={chosen.language}
         onchange={(language) => prefer.run({ language })}
         items={[
@@ -48,6 +49,7 @@
     </Row>
     <Row title={t("Appearance")}>
       <Tabs
+        label={t("Appearance")}
         value={chosen.appearance}
         onchange={(appearance) => prefer.run({ appearance })}
         items={[
@@ -59,6 +61,7 @@
     </Row>
     <Row title={t("Size")}>
       <Tabs
+        label={t("Size")}
         value={String(chosen.scale)}
         onchange={(scale) => prefer.run({ scale: Number(scale) })}
         items={[

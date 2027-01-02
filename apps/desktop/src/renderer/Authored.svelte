@@ -17,16 +17,20 @@
   const isShort = (text: string) =>
     text.replace(/\[([^\]]+)\]\([^)]*\)/g, "$1").length <= 420 &&
     text.split(/\n+/).filter(Boolean).length <= 4;
+  const baseId = $props.id();
 </script>
 
 <section class="mt-11" aria-label={t("Written for you")}>
   {#if heading !== null}<h2 class="wide mb-3.5 text-lead font-semibold">{heading}</h2>{/if}
   <Rows>
-    {#each shown as item (item.uri)}
-      <div class="flex w-full gap-3.5 px-4 py-3 text-left">
+    {#each shown as item, index (item.uri)}
+      {const titleId = $derived(`${baseId}-title-${index}`)}
+      {const toggleId = $derived(`${baseId}-toggle-${index}`)}
+      <article class="flex w-full gap-3.5 px-4 py-3 text-left" aria-labelledby={titleId}>
         <span class="mt-0.5 text-muted"><Glyph kind={item.type} /></span>
         <div class="min-w-0 flex-1">
           <button
+            id={titleId}
             type="button"
             class="block max-w-full text-left font-medium break-words hover:underline"
             onclick={() => navigation.open(item.uri)}
@@ -49,8 +53,10 @@
               <span>{[t(item.sourceTitle), shortDate(writtenAt(item))].join(" · ")}</span>
               {#if !short}
                 <button
+                  id={toggleId}
                   type="button"
                   aria-expanded={expanded}
+                  aria-labelledby="{toggleId} {titleId}"
                   class="text-accent hover:underline"
                   onclick={() => (open = { ...open, [item.uri]: !expanded })}
                 >
@@ -60,7 +66,7 @@
             </p>
           {/await}
         </div>
-      </div>
+      </article>
     {/each}
   </Rows>
   {#if items.length > shown.length}

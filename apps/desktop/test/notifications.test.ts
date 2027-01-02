@@ -155,7 +155,7 @@ test.skipIf(process.env.SOWUU_APP)(
     await demo.cli("desk", "auto", "pause");
     await page.getByRole("heading", { name: "Automatic runs paused" }).waitFor();
     await demo.cli("desk", "auto", "resume");
-    await button("Undo").click();
+    await button(/^Undo/).click();
     await page.getByText("Muted · Requests").waitFor({ state: "detached" });
   },
 );

@@ -1,5 +1,6 @@
 <script lang="ts">
   import type { Snippet } from "svelte";
+  import { provideSubject } from "./subject.ts";
 
   interface Props {
     title: string | Snippet;
@@ -10,6 +11,11 @@
     children?: Snippet;
   }
   const { title, detail, error, icon, children }: Props = $props();
+  const titleId = $props.id();
+  provideSubject({
+    id: titleId,
+    text: () => (typeof title === "string" ? title : undefined),
+  });
 </script>
 
 {#snippet text(value: string | Snippet)}
@@ -20,7 +26,7 @@
   <div class="flex min-w-[min(11rem,100%)] flex-1 items-center">
     {#if icon}<span class="mr-3.5 shrink-0 text-muted">{@render icon()}</span>{/if}
     <div class="mr-2 min-w-0 flex-1">
-      <div class="font-medium break-words">{@render text(title)}</div>
+      <div id={titleId} class="font-medium break-words">{@render text(title)}</div>
       {#if detail}<div class="text-small text-muted break-words">{@render text(detail)}</div>{/if}
       {#if error}<div class="text-small text-warn break-words select-text">{error}</div>{/if}
     </div>

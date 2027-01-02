@@ -2,6 +2,7 @@
   import type { Snippet } from "svelte";
   import { t } from "./i18n.svelte.ts";
   import IconButton from "./IconButton.svelte";
+  import { provideSubject } from "./subject.ts";
 
   interface Props {
     title: string;
@@ -15,6 +16,7 @@
   const { title, onclose, children, wide = false, required = false }: Props = $props();
   /** A click that misses the dialog must not throw away what was typed. */
   let typed = $state(false);
+  provideSubject(undefined);
 </script>
 
 <dialog

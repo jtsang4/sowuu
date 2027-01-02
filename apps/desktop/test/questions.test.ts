@@ -208,7 +208,7 @@ test("a ten-line draft and its only approval button fit together before other an
   await sidebar(/^Overview/).click();
   await pretendRunning();
   const shown = card(title);
-  const button = shown.getByRole("button", { name: "Do it", exact: true });
+  const button = shown.getByRole("button", { name: `Do it ${title}`, exact: true });
   await button.waitFor();
   await eventually(async () => {
     const bounds = await button.boundingBox();
@@ -247,7 +247,7 @@ test("a question with photos is answered without scrolling, and not if one of th
   await pretendRunning();
   const lid = card(title);
   const openPage = async () => {
-    await lid.getByRole("button", { name: title }).click();
+    await lid.getByRole("button", { name: title, exact: true }).click();
     await main().getByRole("heading", { level: 1, name: title }).waitFor();
   };
   await lid.getByText("Some details couldn’t be shown. Actions are unavailable.").waitFor();
@@ -422,7 +422,7 @@ test("what only the person can do has the text to copy and “Done”, and nothi
   expect(await app.evaluate(({ clipboard }) => clipboard.readText())).toBe(text);
   expect(await state(path)).toMatchObject({ status: "open", consent: "" });
   await shown.getByRole("button", { name: "周四当面说" }).waitFor();
-  await shown.getByRole("button", { name: "Done", exact: true }).click();
+  await shown.getByRole("button", { name: `Done ${title}`, exact: true }).click();
   await shown.waitFor({ state: "hidden" });
   expect(await state(path)).toMatchObject({ status: "done", consent: "" });
 });
@@ -455,7 +455,7 @@ test("while its program is gone, a card is for the person, and then offers the s
   await look();
   await shown.getByText(/^Your agent can’t do this now: pigeon/).waitFor();
   expect(await shown.getByRole("button", { name: "Do it" }).count()).toBe(0);
-  await shown.getByRole("button", { name: "Done", exact: true }).waitFor();
+  await shown.getByRole("button", { name: `Done ${title}`, exact: true }).waitFor();
   install();
   await look();
   await shown.getByRole("button", { name: "Do it" }).waitFor();
@@ -553,7 +553,7 @@ test("an answer with work left can resume its source, show a failure and be with
     .and(page.locator(":not(button *)"));
   await reason.waitFor();
   expect(await reason.count()).toBe(1);
-  await shown.getByRole("button", { name: title }).click();
+  await shown.getByRole("button", { name: title, exact: true }).click();
   // The page of the card is an article with this title too, so the card only seems to go for a moment.
   await main().getByRole("heading", { level: 1, name: title }).waitFor();
   await reason.waitFor();
@@ -1015,7 +1015,9 @@ test("long program names wrap cleanly, expired cards hide the source offer, and 
   // Right after a card has opened, a key does nothing.
   await eventually(async () => {
     await resume.press("Enter", { timeout: 500 });
-    await shown.getByRole("button", { name: "Do it", exact: true }).waitFor({ timeout: 1000 });
+    await shown
+      .getByRole("button", { name: `Do it ${title}`, exact: true })
+      .waitFor({ timeout: 1000 });
   });
 
   // Long program names and long choices stay inside the card without horizontal overflow.
@@ -1195,7 +1197,7 @@ test("overview cards omit Without an answer when there is text, and fold familia
     await c1.getByText("Run this script once with these exact values.").waitFor();
     expect(await c1.getByText(/Without an answer/).count()).toBe(0);
     // Still shown directly on the card's own page.
-    await c1.getByRole("button", { name: first }).click();
+    await c1.getByRole("button", { name: first, exact: true }).click();
     await main().getByText("Without an answer: Dinner is billed at $55.").waitFor();
     await sidebar(/^Overview/).click();
 
@@ -1332,7 +1334,7 @@ test("cards say when nobody goes on automatically, only where true, before and a
     });
     const cNoNext = await opened(page, noNext);
     await cNoNext.getByText(stays, { exact: true }).waitFor();
-    await cNoNext.getByRole("button", { name: "Blue", exact: true }).click();
+    await cNoNext.getByRole("button", { name: `Blue ${noNext}`, exact: true }).click();
     // Without follow-up work, answering removes the card from Overview immediately.
     await cNoNext.waitFor({ state: "hidden" });
     await sidebar(/^Questions/).click();

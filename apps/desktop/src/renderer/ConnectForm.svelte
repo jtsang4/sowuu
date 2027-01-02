@@ -38,6 +38,7 @@
   )}
 >
   <Tabs
+    label={t("Connection method")}
     value={mode}
     onchange={(value) => {
       mode = value;

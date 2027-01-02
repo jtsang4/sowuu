@@ -29,17 +29,14 @@
 
 <svelte:window {onkeydown} />
 
-<!-- Permanently mounted live region so screen readers always announce new status messages. -->
-<div role="status" aria-live="polite" aria-atomic="true" class="sr-only">
-  {#each toasts.list as { id, text } (id)}
-    <span>{text}</span>
-  {/each}
-</div>
-
-<!-- A popover, so that messages also show above an open dialog. -->
+<!-- A permanently open top-layer live region so screen readers always announce new messages and toasts sit above dialogs. -->
 <div
+  role="status"
+  aria-live="polite"
+  aria-atomic="false"
   popover="manual"
   {@attach (node) => {
+    node.showPopover();
     const enter = () => holdToasts(true);
     const leave = () => holdToasts(false);
     node.addEventListener("focusin", enter);
@@ -52,12 +49,15 @@
       node.removeEventListener("pointerenter", enter);
       node.removeEventListener("pointerleave", leave);
       holdToasts(false);
+      if (node.matches(":popover-open")) node.hidePopover();
     };
   }}
   {@attach (node) => {
     if (toasts.list.length === 0) return;
-    node.showPopover();
-    return () => node.hidePopover();
+    if (document.querySelector("dialog[open]")) {
+      if (node.matches(":popover-open")) node.hidePopover();
+      node.showPopover();
+    }
   }}
   class="pointer-events-none inset-x-0 top-auto bottom-6 m-0 w-full flex-col items-center gap-2 overflow-visible bg-transparent open:flex"
 >

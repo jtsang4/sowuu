@@ -41,7 +41,10 @@ if (process.env.VITEST) {
 
 /** The line of something that waits on the Overview while another card is open. */
 export const lineOf = (page: Page, title: string): Locator =>
-  page.getByRole("main").getByRole("button", { name: title, expanded: false });
+  page
+    .getByRole("main")
+    .getByRole("button", { name: title, expanded: false })
+    .and(page.locator("main button:not(article button)"));
 /** Its card, opened from its line if it is not the open one. */
 export async function opened(page: Page, title: string): Promise<Locator> {
   const card = page.getByRole("article", { name: title });

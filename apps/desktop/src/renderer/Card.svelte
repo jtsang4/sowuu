@@ -15,6 +15,7 @@
     Markdown,
     Menu,
     Problem,
+    provideSubject,
     t,
   } from "@sowuu/ui";
   import { tick, untrack } from "svelte";
@@ -40,6 +41,7 @@
   const { item, moving }: Props = $props();
   const heading = $props.id();
   const { uri, title } = $derived(item);
+  provideSubject({ id: heading, text: () => title });
   const types = live("types");
   const type = $derived(forType(item.type, types.data, (type) => type.id));
   const viewer = $derived(forType(item.type, extensionUi.viewers, (viewer) => viewer.type));
@@ -153,7 +155,12 @@
   };
   const refuseKey = (event: KeyboardEvent) => {
     if (!viewer || !moving) return;
-    if (event.key !== "Enter" && event.key !== " ") return;
+    const tag = (event.target as HTMLElement | null)?.tagName;
+    if (tag === "TEXTAREA" || tag === "INPUT") {
+      if (event.key !== "Enter") return;
+    } else if (event.key !== "Enter" && event.key !== " ") {
+      return;
+    }
     event.preventDefault();
     event.stopPropagation();
   };
@@ -162,6 +169,7 @@
 <article
   {@attach watch}
   tabindex="-1"
+  data-subject={heading}
   class="min-w-0 wrap-anywhere rounded-xl bg-raised px-5 pt-4 pb-4.5 shadow-raised"
   aria-labelledby="{heading}-type {heading}"
 >
@@ -246,10 +254,12 @@
       {const field = $derived(Object.values(action.input ?? {})[0])}
       <form class="flex min-w-0 flex-1 basis-60 items-start gap-2" onsubmit={say}>
         <textarea
+          id="{heading}-answer"
           rows="1"
           readonly={moving}
           class="sentence field min-w-0"
           aria-label={t(action.title)}
+          aria-labelledby="{heading}-answer {heading}"
           placeholder={t(field?.label ?? action.title)}
           value={sentence}
           oninput={(event) => keep(event.currentTarget.value)}

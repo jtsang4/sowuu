@@ -1034,4 +1034,8 @@ export default {
   "Close navigation": "关闭导航",
   "Undo: {what}": "撤销：{what}",
   "Copy address {address}": "复制地址 {address}",
+  "Setup method": "设置方式",
+  "Connection method": "连接方式",
+  "List view": "列表视图",
+  "New waiting item: {title}": "新增待处理：{title}",
 } satisfies Record<string, string>;

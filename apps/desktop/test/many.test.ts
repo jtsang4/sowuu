@@ -89,7 +89,7 @@ test(
     await button("Delete").click();
     await page.getByText("Nothing here").waitFor();
     expect(await listed("agent-session")).toBe(written - inShop);
-    await button("Undo").click();
+    await button(/^Undo/).click();
     await total(inShop);
 
     // Only a part of the list is loaded, and everything is chosen.
@@ -110,10 +110,9 @@ test(
     await total(inShop);
     await page.getByLabel("Search in Deleted").fill("race");
     await eventually(async () => {
-      for (const title of await page
-        .locator("div.min-h-14 .font-medium.truncate")
-        .allTextContents())
-        expect(title).toContain("race");
+      const titles = await page.locator("div.min-h-14 div.font-medium").allTextContents();
+      expect(titles.length).toBeGreaterThan(0);
+      for (const title of titles) expect(title).toContain("race");
     });
     const some = await page.getByRole("checkbox").count();
     expect(some).toBeGreaterThan(1);

@@ -61,7 +61,14 @@
 </Section>
 <Section title={t("Devices")}>
   {#snippet action()}
-    <Button kind="primary" disabled={invite.busy} onclick={invite.run}>{t("Add a device")}</Button>
+    <Button
+      kind="primary"
+      aria-label={t("Add a device")}
+      disabled={invite.busy}
+      onclick={invite.run}
+    >
+      {t("Add a device")}
+    </Button>
   {/snippet}
   <Rows>
     {#each (devices.data ?? []).filter((d) => !d.revoked) as device (device.id)}

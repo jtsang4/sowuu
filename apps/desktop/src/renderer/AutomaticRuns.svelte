@@ -1,3 +1,7 @@
+<script lang="ts" module>
+  let pendingFocus = $state<"banner" | "pause" | null>(null);
+</script>
+
 <script lang="ts">
   import { Pause, Play } from "@lucide/svelte";
   import type { Client } from "@sowuu/core/ipc";
@@ -10,17 +14,16 @@
   const pause = $derived(status.automaticPause);
   let banner = $state<HTMLElement>();
   let pauseButton = $state<HTMLElement>();
-  let focusTarget = $state<"banner" | "pause" | null>(null);
   const change = new Task(async () => {
-    focusTarget = pause ? "pause" : "banner";
+    pendingFocus = pause ? "pause" : "banner";
     await call(pause ? "resume" : "pause");
   });
   $effect(() => {
-    if (focusTarget === "banner" && pause) {
-      focusTarget = null;
+    if (pendingFocus === "banner" && pause) {
+      pendingFocus = null;
       void tick().then(() => banner?.focus());
-    } else if (focusTarget === "pause" && !pause) {
-      focusTarget = null;
+    } else if (pendingFocus === "pause" && !pause) {
+      pendingFocus = null;
       void tick().then(() => pauseButton?.querySelector<HTMLElement>("button")?.focus());
     }
   });

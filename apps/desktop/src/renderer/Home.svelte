@@ -227,6 +227,18 @@
     turn.items.length + troubles.length + off.length + (overview?.overdue?.count ?? 0) > 0,
   );
 
+  let seenUris: Set<string> | undefined;
+  let arrival = $state("");
+  $effect(() => {
+    if (!overview) return;
+    const current = new Set(open.map(({ uri }) => uri));
+    if (seenUris) {
+      const arrived = open.find(({ uri }) => !seenUris!.has(uri));
+      if (arrived) arrival = t("New waiting item: {title}", { title: arrived.title });
+    }
+    seenUris = current;
+  });
+
   $effect(() => {
     if (waiting.known && !groups.failed && groups.data && news.answer)
       return looked.watch(news.before === null ? news.answer.mark : undefined);
@@ -248,7 +260,8 @@
     </h1>
   {:else if overview && status && groups.data}
     <div class="mx-auto max-w-[800px] px-6 pb-16 @2xl:px-12">
-      <AutomaticRuns {status} />
+      <div role="status" aria-live="polite" aria-atomic="true" class="sr-only">{arrival}</div>
+      {#if !status.automaticPause}<AutomaticRuns {status} />{/if}
       <header class="enter">
         <p class="text-lead text-muted">{today()}</p>
         <h1
@@ -286,6 +299,9 @@
           class="text-lead"
         />
       </header>
+      {#if status.automaticPause}
+        <div class="mt-7"><AutomaticRuns {status} /></div>
+      {/if}
       {#if status.paused}
         <div class="mt-7"><Paused paused={status.paused} /></div>
       {/if}

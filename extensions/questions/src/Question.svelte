@@ -1,6 +1,6 @@
 <script lang="ts">
   import type { ViewerProps } from "@sowuu/sdk/ui";
-  import { Button, Markdown, now, Problem, t } from "@sowuu/ui";
+  import { Button, getSubject, Markdown, now, Problem, t } from "@sowuu/ui";
   import { ANSWER, inOrder, readAnswer, RESULT } from "./answer.ts";
   import { agreedIn, LONGEST, troubleIn, troubleText, workingIn } from "./changes.ts";
   import { askedIn, isOver, isScript, NEXT, partOf, storedIn } from "./question.ts";
@@ -16,6 +16,8 @@
     onOverview = false,
     sourceDevice,
   }: ViewerProps = $props();
+  const subject = getSubject();
+  const uid = $props.id();
   const { uri, meta } = $derived(resource);
   const asked = $derived(askedIn(resource));
   const agreed = $derived(agreedIn(resource));
@@ -241,7 +243,7 @@
       {#if list.length > 0}<Said {list} {uri} />{/if}
     {/await}
     {#if trouble && isOpen}
-      <div class="trouble">
+      <div class="trouble" role="alert">
         {#if trouble.kind === "unknown"}
           <p>
             {t(
@@ -322,9 +324,11 @@
         <p class="about">
           {#if onOverview}
             <button
+              id="{uid}-details"
               type="button"
               class="quiet"
               aria-expanded={detailsOpen}
+              aria-labelledby={subject ? `${uid}-details ${subject.id}` : undefined}
               onclick={() => (detailsOpen = !detailsOpen)}
             >
               {list.length > 0 ? t("Details · {n}", { n: list.length }) : t("Details")}
@@ -352,9 +356,11 @@
       {#if !isOpen || isMissed}<Problem text={error} />{/if}
       <form class="reply" onsubmit={(event) => submitReply(false, event)}>
         <textarea
+          id="{uid}-reply"
           rows="1"
           class="sentence"
           aria-label={t("Answer")}
+          aria-labelledby={subject ? `${uid}-reply ${subject.id}` : undefined}
           placeholder={t("Your answer")}
           value={reply}
           oninput={(event) => onReplyInput(event.currentTarget.value)}

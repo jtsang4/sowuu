@@ -105,10 +105,10 @@ test("a folder's first page can tell agents where to begin", async () => {
   demo.write("MacBook", "personal/book/mill/RULES.md", "Keep original names.");
   await demo.cli("MacBook", "scan");
   await button(/^Bring in a folder/).waitFor();
-  await button("Save this folder…").click();
+  await button(/^Save this folder…/).click();
   await page.getByRole("dialog").getByRole("textbox").fill("Read RULES.md first.");
   await page.getByRole("dialog").getByRole("button", { name: "Save", exact: true }).click();
-  await button("Save this folder…").waitFor({ state: "hidden" });
+  await button(/^Save this folder…/).waitFor({ state: "hidden" });
   await button(/^Bring in a folder/).waitFor({ state: "hidden" });
   expect(demo.read("MacBook", "personal/book/mill/index.md")).toBe("Read RULES.md first.\n");
   await sidebar("Everything").click();
@@ -134,7 +134,7 @@ test("shows what an agent writes, with images, and can take back a deletion", as
   await button("More").click();
   await page.getByRole("menuitem", { name: "Delete" }).click();
   await eventually(() => expect(fs.existsSync(join(demo.root("MacBook"), NOTE))).toBe(false));
-  await button("Undo").click();
+  await button(/^Undo\b/).click();
   await eventually(() => expect(demo.read("MacBook", `${NOTE}/index.md`)).toContain("One line"));
 });
 
@@ -297,7 +297,7 @@ test("the task board of an extension creates, completes and deletes tasks", asyn
   await column("Done").getByText("Ship it").waitFor({ state: "detached" });
   await page.getByRole("status").getByText("Deleted").waitFor();
   expect(await tasks()).toBe(1);
-  await button("Undo").click();
+  await button(/^Undo\b/).click();
   await column("Done").getByText("Ship it").waitFor();
   expect(await tasks()).toBe(2);
 });
@@ -429,7 +429,7 @@ test("a task gets a new project from its form, which can be edited and deleted",
   await sidebar("Tasks").click();
   await entry("Plan the trip").click();
   await eventually(async () => expect(await property("Project")).toBe("Summer holiday· Deleted"));
-  await button("Undo").click();
+  await button(/^Undo\b/).click();
   await page.getByRole("heading", { name: "Summer holiday", level: 1 }).waitFor();
   await page.getByRole("main").getByRole("link", { name: "Plan the trip" }).click();
   await page.getByRole("main").getByRole("link", { name: "Summer holiday" }).waitFor();
@@ -641,15 +641,15 @@ test("says whether there is a newer version, and where", async () => {
     version: string;
   };
   await release("");
-  await button("Check for updates").click();
+  await button(/^Check for updates/).click();
   await page.getByText("The page with the versions cannot be reached").waitFor();
   await release(`v${version}`);
-  await button("Check for updates").click();
+  await button(/^Check for updates/).click();
   await page.getByText("This is the newest version").waitFor();
   await release("v99.0.0");
-  await button("Check for updates").click();
+  await button(/^Check for updates/).click();
   await page.getByText("Version 99.0.0 is available").waitFor();
-  await button("Download").click();
+  await button(/^Download/).click();
   const opened = () => app.evaluate(() => (globalThis as { opened?: string }).opened);
   await eventually(async () => expect(await opened()).toBe("https://example.com/v99.0.0"));
 });
@@ -739,7 +739,7 @@ test("shows where a file is that had to be moved aside", async () => {
   demo.write("MacBook", "personal/note/LIST.md", "My own list\n");
   demo.write("MacBook", `${NOTE}/index.md`, "# Design\n\nOne line\n");
   await page.getByRole("button", { name: "Only on this device" }).click();
-  await button("Show").click();
+  await button(/^Show\b/).click();
   const shown = () => app.evaluate(() => (globalThis as { shown?: string }).shown);
   await eventually(async () => {
     expect(await shown()).toMatch(/saved-edits[\\/]personal[\\/]note$/);
@@ -768,7 +768,7 @@ test("lets the agents here know a page, and shows what changes in it until it wa
   await isOn(true);
   await hereSwitch.click();
   await eventually(() => expect(known()).toBe("Use tabs.\n"));
-  await button("Choose a page…").click();
+  await page.getByRole("button", { name: /^Choose a page…/ }).click();
   const dialog = page.getByRole("dialog");
   await dialog.getByText(/claude[\\/]CLAUDE.md/).waitFor();
   await dialog.getByLabel("Text").fill("# About me\n\nI keep bees.\n");
@@ -785,13 +785,13 @@ test("lets the agents here know a page, and shows what changes in it until it wa
   await page.getByText("“About me” changed").waitFor();
   await page.getByText("I keep goats.").waitFor();
   expect(known()).toContain("I keep goats.");
-  await button("Undo").click();
+  await button(/^Undo\b/).click();
   await page.getByText("“About me” changed").waitFor({ state: "detached" });
   await eventually(() => expect(known()).toContain("I keep bees."));
   const list = Array.from({ length: 300 }, (_, i) => `- 第 ${i + 1} 条：请用中文回复。`).join("\n");
   demo.write("MacBook", "personal/note/me/index.md", `# About me\n\nI keep sheep.\n${list}\n`);
   await page.getByText("第 300 条：请用中文回复。").waitFor();
-  await button("Dismiss").click();
+  await button(/^Dismiss\b/).click();
   await page.getByText("“About me” changed").waitFor({ state: "detached" });
   expect(known()).toContain("I keep sheep.");
 
@@ -824,7 +824,7 @@ test("connects to a server, adds a device and settles a conflict", async () => {
   await demo.cli("devbox", "join", invite!, "--root", demo.root("devbox"), "--name", "Dev Box");
   await page.keyboard.press("Escape");
   await page.getByText("Dev Box").waitFor();
-  await button("Remove").click();
+  await button("Remove Dev Box").click();
   await page
     .getByRole("dialog")
     .getByText(/recovery code/i)
@@ -839,7 +839,7 @@ test("connects to a server, adds a device and settles a conflict", async () => {
   await demo.cli("devbox", "sync");
   await sidebar("Overview").click();
   await page.getByRole("heading", { level: 1, name: "One thing is waiting for you" }).waitFor();
-  await button("Compare").click();
+  await button(/^Compare\b/).click();
   await page.getByText("Dev Box changed this at the same time").waitFor();
   await button("Use the version from Dev Box").click();
   await eventually(() => {
@@ -864,7 +864,7 @@ test("says where the person is, so that other devices read times as they do", as
   const zone = await page.evaluate(() => Intl.DateTimeFormat().resolvedOptions().timeZone);
   const zoneAt = async (device: string) =>
     (JSON.parse(await demo.cli(device, "--json", "status")) as { zone: string | null }).zone;
-  const heading = page.getByRole("heading").first();
+  const heading = page.getByRole("heading", { level: 2 }).first();
   await heading.click();
   await eventually(async () => expect(await zoneAt("devbox")).toBe(zone));
 
@@ -1160,7 +1160,7 @@ test("a source waits for changed words, which are approved where they are shown"
   await cli("sub", "run").catch(() => {});
   await sidebar("Overview").click();
   await main.getByText("On Attic: The sign says something else").waitFor();
-  await button("Approve…").click();
+  await button(/^Approve…/).click();
   await dialog.getByText("Words on the sign").waitFor();
   await dialog.getByText("Feed the hens.").waitFor();
   expect(await marked()).toEqual([]);
@@ -1176,7 +1176,7 @@ test("a source waits for changed words, which are approved where they are shown"
   await sidebar("Settings").click();
   await page.getByRole("tab", { name: "Automatic", exact: true }).click();
   await main.getByText(/The sign says something else/).waitFor();
-  await button("Approve…").click();
+  await button(/^Approve…/).click();
   await eventually(async () => expect(await marked()).toEqual(["Then rest.", "Sell the hens."]));
   expect(await dialog.textContent()).not.toContain("Feed the hens.");
   await dialog.getByRole("button", { name: "Show all of it" }).click();
@@ -1184,11 +1184,11 @@ test("a source waits for changed words, which are approved where they are shown"
   await dialog.getByRole("button", { name: "Cancel" }).click();
   await dialog.waitFor({ state: "detached" });
   expect(await approved()).toMatch(/Then rest\.$/);
-  await button("Approve…").click();
+  await button(/^Approve…/).click();
   await dialog.getByRole("button", { name: "Approve", exact: true }).click();
   await dialog.waitFor({ state: "detached" });
   await eventually(async () => expect(await approved()).toMatch(/Sell the hens\.$/));
-  await button("Approve…").waitFor({ state: "detached" });
+  await button(/^Approve…/).waitFor({ state: "detached" });
   await main.getByText(/Does every hour what the sign says: Feed the hens\./).waitFor();
 });
 
@@ -1312,13 +1312,17 @@ test("says what is gone at its source, and that content can be old when its sour
   await paused.waitFor();
   expect(await main.textContent()).not.toContain("May be old");
   await page.getByText("Paused Hive scale · Apiary. What it brought in stays.").waitFor();
-  await button("Undo").last().click();
+  await button(/^Undo\b/)
+    .last()
+    .click();
   await main.getByText(/Apiary · Checked /).waitFor();
   await choose("Pause this source on all devices");
   await paused.waitFor();
   // With one command, because the offer stays only for some seconds.
   await cli("sub", "set", scale, "--every", "7200");
-  await button("Undo").last().click();
+  await button(/^Undo\b/)
+    .last()
+    .click();
   await page.getByText("The source changed. Check its settings before resuming.").waitFor();
   await paused.waitFor();
   await main.getByRole("button", { name: "Resume this source" }).click();
@@ -1337,7 +1341,9 @@ test("says what is gone at its source, and that content can be old when its sour
   await page.keyboard.press("Escape");
   await choose("Pause here (syncs if you turn on sending)");
   await main.getByText(/Orchard · Paused on this device/).waitFor();
-  await button("Undo").last().click();
+  await button(/^Undo\b/)
+    .last()
+    .click();
   await main.getByText(/Orchard · Checked /).waitFor();
   await cli("config", "--mode", "full");
   await choose("Automatic");

@@ -25,3 +25,4 @@ export { imagesIn } from "./images.ts";
 export * from "./kinds.ts";
 export { type FindLink, imageSource, isImage, type Place } from "./links.ts";
 export * from "./logo.ts";
+export { getSubject, provideSubject, type Subject } from "./subject.ts";

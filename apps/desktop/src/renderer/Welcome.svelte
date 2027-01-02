@@ -82,6 +82,7 @@
           {t("Agents change. Your files stay.")}
         </h1>
         <Tabs
+          label={t("Setup method")}
           value={mode}
           onchange={(value) => (mode = value)}
           items={[
