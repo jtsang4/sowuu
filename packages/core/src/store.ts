@@ -640,29 +640,25 @@ export class Store {
     subscription?: string;
     title?: string;
   }[] {
+    // The latest item tells whose folder it is, and one that a source brought in rather than one that a person edited.
+    // `max` is the only one here, so `head` and `meta` come from that row.
     const rows = this.db.all<{
       path: string;
       count: number;
       collected: number;
-      subscription: string | null;
-      meta: string | null;
+      head: string;
+      meta: string;
     }>(
-      `SELECT p AS path, count(*) AS count, sum(kind = 'synced') AS collected,
-              max(CASE WHEN sub = substr(p, length(rtrim(p, replace(p, '/', ''))) + 1) THEN sub END) AS subscription,
-              max(meta) AS meta
-       FROM (
-         SELECT rtrim(rtrim(r.path, replace(r.path, '/', '')), '/') AS p,
-                r.kind,
-                json_extract(v.data, '$.origin.subscription') AS sub,
-                r.meta
-         FROM resources r JOIN revisions v ON v.id = r.head
-         WHERE r.deleted = 0 AND r.kind != 'system'
-       ) GROUP BY 1 ORDER BY 1`,
+      `SELECT rtrim(rtrim(path, replace(path, '/', '')), '/') AS path, count(*) AS count,
+              sum(kind = 'synced') AS collected, max((kind = 'synced') || head) AS latest, head, meta
+       FROM resources WHERE deleted = 0 AND kind != 'system' GROUP BY 1 ORDER BY 1`,
     );
-    return rows.map(({ subscription, meta, ...group }) => {
-      const parts = group.path.split("/");
-      if (parts.length <= 2) return group;
-      const name = parts.at(-1)!;
+    return rows.map(({ path, count, collected, head, meta }) => {
+      const group = { path, count, collected };
+      const [, , ...folders] = path.split("/");
+      const name = folders.at(-1);
+      if (!name) return group;
+      const subscription = this.revision(head)?.origin?.subscription;
       if (subscription === name) return { ...group, subscription };
       const title = this.#folderPageTitle(name, meta);
       return title ? { ...group, title } : group;
@@ -670,8 +666,8 @@ export class Store {
   }
 
   /** Title of the page that a subfolder belongs to, when its items link to a page whose ID matches the folder name. */
-  #folderPageTitle(name: string, rawMeta: string | null): string | undefined {
-    if (!rawMeta || !rawMeta.includes(URI_PREFIX)) return undefined;
+  #folderPageTitle(name: string, rawMeta: string): string | undefined {
+    if (!rawMeta.includes(URI_PREFIX)) return undefined;
     try {
       const meta = JSON.parse(rawMeta) as Record<string, unknown>;
       for (const value of Object.values(meta)) {
