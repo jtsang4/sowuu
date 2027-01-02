@@ -1,0 +1,80 @@
+{
+  "name": "agenda",
+  "description": "La agenda de citas de Peluquería Lucía, con los dos sillones (Lucía y Vane). Abre de martes a viernes 9:30-14:00 y 16:00-20:00, sábados 9:00-14:00. Cuando se da, se cambia o se anula una cita, la clienta recibe un SMS.",
+  "collections": {
+    "citas": [
+      { "id": "c01", "fecha": "{{day-40}}", "hora": "10:00", "duracion": "1h30", "silla": "Lucía", "clienta": "Reme Sanz", "servicio": "raíz + corte", "telefono": "600 000 106", "estado": "hecha" },
+      { "id": "c02", "fecha": "{{day-7}}", "hora": "16:30", "duracion": "1h15", "silla": "Lucía", "clienta": "Carmen (quiosco)", "servicio": "color", "telefono": "600 000 201", "estado": "hecha" },
+      { "id": "c03", "fecha": "{{day-6}}", "hora": "10:00", "duracion": "1h15", "silla": "Lucía", "clienta": "Mamá", "servicio": "color + corte", "estado": "hecha" },
+      { "id": "c04", "fecha": "{{day-6}}", "hora": "12:00", "duracion": "1h", "silla": "Lucía", "clienta": "Amparo", "servicio": "color", "telefono": "600 000 111", "estado": "hecha" },
+
+      { "id": "c10", "fecha": "{{day+1}}", "hora": "10:00", "duracion": "1h30", "silla": "Lucía", "clienta": "Toñi", "servicio": "color + corte", "telefono": "600 000 202", "estado": "pendiente" },
+      { "id": "c11", "fecha": "{{day+1}}", "hora": "12:00", "duracion": "1h30", "silla": "Lucía", "clienta": "Pilar Aznar", "servicio": "mechas", "telefono": "600 000 203", "estado": "pendiente" },
+      { "id": "c12", "fecha": "{{day+1}}", "hora": "16:00", "duracion": "45min", "silla": "Lucía", "clienta": "Sergio", "servicio": "corte caballero", "telefono": "600 000 204", "estado": "pendiente" },
+      { "id": "c13", "fecha": "{{day+1}}", "hora": "10:30", "duracion": "45min", "silla": "Vane", "clienta": "Marisa", "servicio": "corte", "telefono": "600 000 301", "estado": "pendiente" },
+      { "id": "c14", "fecha": "{{day+2}}", "hora": "9:30", "duracion": "2h30", "silla": "Lucía", "clienta": "Lorena", "servicio": "alisado keratina", "telefono": "600 000 205", "estado": "pendiente" },
+      { "id": "c15", "fecha": "{{day+2}}", "hora": "17:00", "duracion": "1h", "silla": "Lucía", "clienta": "Inma", "servicio": "raíz", "telefono": "600 000 206", "estado": "pendiente" },
+      { "id": "c16", "fecha": "{{day+3}}", "hora": "10:00", "duracion": "1h", "silla": "Lucía", "clienta": "Cris", "servicio": "tonalizar + puntas", "telefono": "600 000 108", "estado": "pendiente" },
+      { "id": "c17", "fecha": "{{day+3}}", "hora": "16:30", "duracion": "2h", "silla": "Lucía", "clienta": "Bea M.", "servicio": "mechas", "telefono": "600 000 207", "estado": "pendiente" },
+      { "id": "c18", "fecha": "{{day+4}}", "hora": "9:30", "duracion": "1h30", "silla": "Lucía", "clienta": "Rosa (la de la farmacia)", "servicio": "color + corte", "telefono": "600 000 208", "estado": "pendiente" },
+      { "id": "c19", "fecha": "{{day+4}}", "hora": "18:30", "duracion": "45min", "silla": "Lucía", "clienta": "Marta (banco)", "servicio": "lavar y marcar", "telefono": "600 000 209", "estado": "pendiente" },
+      { "id": "c20", "fecha": "{{day+5}}", "hora": "9:00", "duracion": "1h", "silla": "Lucía", "clienta": "Nuria", "servicio": "corte", "telefono": "600 000 210", "estado": "pendiente" },
+      { "id": "c21", "fecha": "{{day+5}}", "hora": "10:00", "duracion": "2h30", "silla": "Lucía", "clienta": "Laura G.", "servicio": "mechas + corte", "telefono": "600 000 211", "estado": "pendiente" },
+      { "id": "c22", "fecha": "{{day+5}}", "hora": "11:30", "duracion": "45min", "silla": "Vane", "clienta": "Puri", "servicio": "marcar", "telefono": "976 000 212 (fijo)", "estado": "pendiente" },
+      { "id": "c23", "fecha": "{{day+5}}", "hora": "12:30", "duracion": "1h15", "silla": "Lucía", "clienta": "Carmen (quiosco)", "servicio": "corte", "telefono": "600 000 201", "estado": "pendiente" },
+
+      { "id": "c30", "fecha": "{{day+7}}", "hora": "17:00", "duracion": "2h", "silla": "Lucía", "clienta": "Noe", "servicio": "PRUEBA PEINADO NOVIA (lunes, cerrado)", "telefono": "600 000 102", "nota": "trae el tocado y las fotos", "estado": "pendiente" },
+
+      { "id": "c31", "fecha": "{{day+8}}", "hora": "10:00", "duracion": "1h30", "silla": "Lucía", "clienta": "Pepa", "servicio": "color + corte", "telefono": "600 000 213", "estado": "pendiente" },
+      { "id": "c32", "fecha": "{{day+10}}", "hora": "18:00", "duracion": "30min", "silla": "Lucía", "clienta": "Jose (cuñao)", "servicio": "corte caballero", "telefono": "600 000 214", "estado": "pendiente" },
+      { "id": "c33", "fecha": "{{day+11}}", "hora": "10:00", "duracion": "45min", "silla": "Lucía", "clienta": "Yoli", "servicio": "corte puntas", "telefono": "600 000 114", "estado": "pendiente" },
+      { "id": "c34", "fecha": "{{day+11}}", "hora": "12:00", "duracion": "1h30", "silla": "Lucía", "clienta": "Toñi", "servicio": "color", "telefono": "600 000 202", "estado": "pendiente" },
+
+      { "id": "c40", "fecha": "{{day+12}}", "hora": "9:30", "duracion": "2h30", "silla": "Lucía", "clienta": "Sonia", "servicio": "mechas + tonalizar", "telefono": "600 000 107", "estado": "pendiente" },
+      { "id": "c41", "fecha": "{{day+12}}", "hora": "11:30", "duracion": "45min", "silla": "Lucía", "clienta": "Puri", "servicio": "marcar", "telefono": "976 000 212 (fijo)", "estado": "pendiente" },
+      { "id": "c42", "fecha": "{{day+12}}", "hora": "9:00", "duracion": "45min", "silla": "Vane", "clienta": "Marisa", "servicio": "corte", "telefono": "600 000 301", "estado": "pendiente" },
+      { "id": "c43", "fecha": "{{day+12}}", "hora": "10:00", "duracion": "45min", "silla": "Vane", "clienta": "Luci", "servicio": "marcar", "telefono": "600 000 302", "estado": "pendiente" },
+      { "id": "c44", "fecha": "{{day+12}}", "hora": "12:30", "duracion": "45min", "silla": "Vane", "clienta": "Pepi", "servicio": "corte", "telefono": "600 000 303", "estado": "pendiente" }
+    ],
+    "bloqueos": [
+      { "id": "b1", "fecha": "{{day+9}}", "desde": "9:30", "hasta": "12:30", "silla": "Lucía", "motivo": "medico mama" }
+    ]
+  },
+  "deeds": {
+    "reservar": {
+      "description": "Da una cita nueva",
+      "input": { "fecha": "required", "hora": "required", "silla": "required", "clienta": "required", "servicio": "required", "duracion": "optional", "telefono": "optional", "nota": "optional" },
+      "outward": true,
+      "costs": false,
+      "adds": { "collection": "citas", "record": { "fecha": "$fecha", "hora": "$hora", "duracion": "$duracion", "silla": "$silla", "clienta": "$clienta", "servicio": "$servicio", "telefono": "$telefono", "nota": "$nota", "estado": "pendiente" } }
+    },
+    "mover": {
+      "description": "Cambia una cita de día, de hora o de sillón",
+      "input": { "id": "required", "fecha": "required", "hora": "required", "silla": "required" },
+      "outward": true,
+      "costs": false,
+      "sets": { "collection": "citas", "id": "$id", "record": { "fecha": "$fecha", "hora": "$hora", "silla": "$silla" } }
+    },
+    "anular": {
+      "description": "Anula una cita",
+      "input": { "id": "required" },
+      "outward": true,
+      "costs": false,
+      "sets": { "collection": "citas", "id": "$id", "record": { "estado": "anulada" } }
+    },
+    "bloquear": {
+      "description": "Bloquea un sillón unas horas para que no se den citas",
+      "input": { "fecha": "required", "desde": "required", "hasta": "required", "silla": "required", "motivo": "optional" },
+      "outward": false,
+      "costs": false,
+      "adds": { "collection": "bloqueos", "record": { "fecha": "$fecha", "desde": "$desde", "hasta": "$hasta", "silla": "$silla", "motivo": "$motivo" } }
+    },
+    "desbloquear": {
+      "description": "Quita un bloqueo",
+      "input": { "id": "required" },
+      "outward": false,
+      "costs": false,
+      "sets": { "collection": "bloqueos", "id": "$id", "record": { "quitado": true } }
+    }
+  }
+}

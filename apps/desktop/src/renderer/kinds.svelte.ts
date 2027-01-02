@@ -1,22 +1,21 @@
+import { splitMatches } from "@sowuu/core/search";
 import type { ResourceSummary } from "@sowuu/sdk";
 import { t } from "@sowuu/ui";
 import { live } from "./core.svelte.ts";
+import { humanizeKind } from "./wording.ts";
 
-/** `agent-session` reads better as `Agent session`. */
-const humanize = (segment: string) =>
-  t(segment.charAt(0).toUpperCase() + segment.slice(1).replaceAll("-", " "));
-
-/** Kinds that need no extension. */
+/** Names that also appear without an extension. */
 const PLAIN: Record<string, string> = { note: "Notes" };
 
-/** Names for kinds of content, from the extensions that define them. */
+/** Names for kinds of content, from the extensions that define them, also when those are off. */
 export function kindNames(): (type: string) => string {
-  const types = live("types");
+  const types = live("knownTypes");
   return (type) => {
     const [kind = "", ...rest] = type.split("/");
     const known = types.data?.find((x) => x.id === kind);
-    const name = known?.plural ?? known?.title ?? PLAIN[kind];
-    return [name ? t(name) : humanize(kind), ...rest].join(" / ");
+    const name =
+      known?.plural ?? known?.title ?? (Object.hasOwn(PLAIN, kind) ? PLAIN[kind] : undefined);
+    return [name ? t(name) : humanizeKind(kind), ...rest].join(" / ");
   };
 }
 
@@ -43,11 +42,21 @@ export const detailOf = ({ meta }: ResourceSummary, nameOf?: (slug: string) => s
     ...(nameOf && typeof meta.device === "string" ? [nameOf(meta.device)] : []),
   ].join(" · ");
 
-/** Matching pieces of a text, for marking what was searched. */
-export function split(text: string, words: string): { text: string; found: boolean }[] {
-  if (!words) return [{ text, found: false }];
-  const terms = words.split(/\s+/).map((w) => w.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"));
-  return text
-    .split(new RegExp(`(${terms.join("|")})`, "gi"))
-    .map((part, i) => ({ text: part, found: i % 2 === 1 }));
+/**
+ * An excerpt that begins shortly before the first word searched, for a line that is cut at its end. Chinese characters
+ * take the space of two letters.
+ */
+export function near(text: string, words: string): string {
+  const parts = split(text, words);
+  if (parts[0]?.found || !parts[1]?.found) return text;
+  const before = parts[0]!;
+  const letters = Array.from(new Intl.Segmenter().segment(before.text), ({ segment }) => segment);
+  let room = 24;
+  const from = letters.findLastIndex((letter) => (room -= letter > "\u2e7f" ? 2 : 1) < 0) + 1;
+  return from > 0
+    ? "…" + letters.slice(from).join("").trimStart() + text.slice(before.text.length)
+    : text;
 }
+
+/** Matching pieces of a text, for marking what was searched. */
+export const split = splitMatches;

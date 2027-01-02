@@ -1,3 +1,4 @@
+import { isDiskFull, PROBLEMS } from "../messages.ts";
 import type { SpaceSync, SyncStatus } from "./space.ts";
 
 export interface SpaceStatus extends SyncStatus {
@@ -7,6 +8,8 @@ export interface SpaceStatus extends SyncStatus {
   /** Why the last attempt failed. */
   error: string | null;
   lastSync: number | null;
+  /** Another device belongs to this space. */
+  hasOthers?: boolean;
 }
 
 const POLL = 5 * 60_000;
@@ -18,7 +21,7 @@ const MAX_DELAY = 3000;
 export class SyncRunner {
   readonly space: SpaceSync;
   readonly #abort = new AbortController();
-  readonly #onStatus: () => void;
+  readonly #onStatus: (state: SpaceStatus["state"]) => void;
   #state: SpaceStatus["state"] = "idle";
   #error: string | null = null;
   #lastSync: number | null = null;
@@ -30,10 +33,13 @@ export class SyncRunner {
   #running: Promise<void> | undefined;
   #again = false;
   #failures = 0;
+  /** Ends the wait before the next attempt to listen for news. */
+  #listenNow = () => {};
 
-  constructor(space: SpaceSync, onStatus: () => void) {
+  constructor(space: SpaceSync, onStatus: (state: SpaceStatus["state"]) => void) {
     this.space = space;
     this.#onStatus = onStatus;
+    this.#lastSync = space.lastSync?.() ?? null;
   }
 
   start(): void {
@@ -44,6 +50,7 @@ export class SyncRunner {
   async stop(): Promise<void> {
     this.#abort.abort();
     clearTimeout(this.#timer);
+    this.#listenNow();
     await this.#running?.catch(() => {});
   }
 
@@ -52,6 +59,11 @@ export class SyncRunner {
   }
 
   status(): SpaceStatus {
+    return { ...this.connection(), ...this.space.status() };
+  }
+
+  /** The part that cannot be read from the store. */
+  connection() {
     const { name, server } = this.space.membership;
     return {
       name,
@@ -59,7 +71,6 @@ export class SyncRunner {
       state: this.#state,
       error: this.#error,
       lastSync: this.#lastSync,
-      ...this.space.status(),
     };
   }
 
@@ -128,14 +139,17 @@ export class SyncRunner {
         this.#again = false;
         await this.space.sync();
       } while (this.#again && !this.#abort.signal.aborted);
+      this.#listenNow();
       this.#failures = 0;
       this.#lastSync = Date.now();
+      this.space.noteSynced?.(this.#lastSync);
       this.#set("idle", null);
       this.#later(POLL);
     } catch (error) {
-      this.#set("offline", describe(error));
+      const message = describe(error);
+      this.#set("offline", message);
       this.#later(Math.min(MAX_WAIT, 2000 * 2 ** this.#failures++));
-      throw error;
+      throw new Error(message, { cause: error });
     }
   }
 
@@ -143,28 +157,58 @@ export class SyncRunner {
     if (this.#abort.signal.aborted) return;
     this.#state = state;
     this.#error = error;
-    this.#onStatus();
+    this.#onStatus(state);
   }
 
   async #listen(): Promise<void> {
     const { signal } = this.#abort;
-    for (let failures = 0; !signal.aborted;) {
-      const connected = Date.now();
+    for (let wait = 1000; !signal.aborted;) {
+      const began = performance.now();
+      let failed = false;
       try {
         await this.space.listen(() => this.kick(50), signal);
       } catch {
         // `now` reports the reason. Here it only matters that events may have been missed.
+        failed = true;
       }
       if (signal.aborted) return;
-      failures = Date.now() - connected > 60_000 ? 0 : failures + 1;
-      const wait = Math.min(MAX_WAIT, 1000 * 2 ** failures) * (0.5 + Math.random() / 2);
-      await new Promise((resolve) => setTimeout(resolve, wait).unref());
+      if (failed && this.#state === "idle") this.kick(0);
+      // A connection that lasted longer than the wait for it was a good one, which only broke.
+      wait = performance.now() - began > wait ? 2000 : Math.min(MAX_WAIT, 2 * wait);
+      await new Promise<void>((resolve) => {
+        const timer = setTimeout(
+          () => {
+            this.#listenNow = () => {};
+            resolve();
+          },
+          wait * (0.5 + Math.random() / 2),
+        );
+        timer.unref();
+        this.#listenNow = () => {
+          // A 200 stream that closes at once kicks a sync via onChange; keep backing off unless listening failed.
+          if (!signal.aborted && !failed) return;
+          clearTimeout(timer);
+          this.#listenNow = () => {};
+          wait = 1000;
+          resolve();
+        };
+      });
     }
   }
 }
 
 export function describe(error: unknown): string {
-  const { message, cause } = error as Error & { cause?: { code?: string; message?: string } };
-  // Node's fetch hides the useful part, such as ECONNREFUSED, in the cause.
-  return cause?.code ?? (cause?.message ? `${message}: ${cause.message}` : message);
+  if (isDiskFull(error)) return PROBLEMS.full;
+  const { name, message, cause } = error as Error & { cause?: { code?: string; message?: string } };
+  const code = cause?.code ?? (error as { code?: string }).code;
+  if (/TIMEOUT|ETIMEDOUT/i.test(code ?? "") || name === "TimeoutError" || name === "AbortError")
+    return "The server did not answer in time";
+  if (code === "UND_ERR_SOCKET" || code === "ECONNRESET" || code === "EPIPE")
+    return "The connection closed unexpectedly";
+  if (
+    /^(E(?:CONN|HOST|NET|PIPE|NOTFOUND|AI_)|UND_ERR_)/.test(code ?? "") ||
+    /^fetch failed\b/i.test(cause?.message ?? message)
+  )
+    return /^fetch failed\b/i.test(message) ? "Could not reach the server" : message;
+  return cause?.message ? `${message}: ${cause.message}` : message;
 }

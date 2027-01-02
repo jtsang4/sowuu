@@ -1,11 +1,20 @@
 <!-- Search over everything, from anywhere. Without words it offers places to go. -->
 <script lang="ts">
+  import type { FileMatch } from "@sowuu/core/search";
   import { Search } from "@lucide/svelte";
-  import { Glyph, shortDate, t } from "@sowuu/ui";
+  import { dateOfType } from "@sowuu/core/dates";
+  import { Glyph, t } from "@sowuu/ui";
+  import { askedIn, rowsOf } from "./about.ts";
+  import type { Found } from "./about.ts";
   import { live } from "./core.svelte.ts";
-  import { extensionUi } from "./extensions.svelte.ts";
+  import { shownDate } from "./dates.ts";
+  import type { ShownDate } from "./dates.ts";
+  import { extensionUi, isPageUseful } from "./extensions.svelte.ts";
   import { detailOf, deviceNames } from "./kinds.svelte.ts";
   import Highlight from "./Highlight.svelte";
+  import { addressOf } from "./links.ts";
+  import { isMoreMatches, matchedFile } from "./resource.ts";
+  import Matches from "./Matches.svelte";
   import { navigation } from "./navigation.svelte.ts";
   import type { View } from "./navigation.svelte.ts";
 
@@ -17,7 +26,10 @@
   /** The chosen row. Typing starts again at the first. */
   let at = $derived((void words, 0));
   let dialog: HTMLDialogElement;
+  let navigated = false;
 
+  const extensions = live("listExtensions");
+  const groups = live("groups");
   const setting = (section: (View & { name: "settings" })["section"], name: string) => ({
     icon: "other",
     title: `${t("Settings")}: ${t(name)}`,
@@ -25,39 +37,65 @@
   });
   const places = $derived<{ icon: string; title: string; view: View }[]>([
     { icon: "home", title: t("Overview"), view: { name: "home" } },
-    ...extensionUi.pages.map((page) => ({
-      icon: page.id,
-      title: t(page.title),
-      view: { name: "page", id: page.id } satisfies View,
-    })),
+    ...extensionUi.pages
+      .filter((page) => isPageUseful(page, extensions.data, groups.data))
+      .map((page) => ({
+        icon: page.id,
+        title: t(page.title),
+        view: { name: "page", id: page.id } satisfies View,
+      })),
     { icon: "everything", title: t("Everything"), view: { name: "browse", prefix: "", uri: null } },
-    setting("general", "General"),
-    setting("sources", "Sources"),
-    setting("extensions", "Extensions"),
+    setting("automatic", "Automatic"),
     setting("sync", "Sync"),
     setting("device", "This device"),
+    setting("general", "General"),
   ]);
+  /** With words, those with a word that begins like that. */
+  const shown = $derived(
+    places.filter(({ title }) => ` ${title}`.toLowerCase().includes(` ${words}`.toLowerCase())),
+  );
   const devices = deviceNames();
+  const dates = live("dates");
   const deviceOf = $derived(devices.matters() ? devices.nameOf : undefined);
-  const found = live("search", () => (words ? { query: words, limit: LIMIT } : null));
+  const asked = $derived(askedIn(words));
+  const about = live("about", () => (asked.things.length > 0 ? { ...asked, limit: 100 } : null));
+  /** What belongs to a link or an address. Half a link names nothing yet, and then its text is searched. */
+  const related = $derived.by(() => {
+    const rows = asked.things.length > 0 && about.data ? rowsOf(about.data) : [];
+    return rows.length > 0 ? rows : null;
+  });
+  const searched = live("search", () =>
+    words && (asked.things.length === 0 || (about.answered && !related))
+      ? { query: words, limit: LIMIT }
+      : null,
+  );
+  const coverage = live("unsearched", () => (words ? { limit: 1 } : null));
+  const found = $derived<(Found & { matches?: FileMatch[]; moreMatches?: number })[] | undefined>(
+    related ?? searched.data,
+  );
   /** Whether there can be more than the last row, which then leads to all of them. */
-  const isCut = $derived(words !== "" && found.data?.length === LIMIT);
-  const size = $derived(words ? (found.data?.length ?? 0) + (isCut ? 1 : 0) : places.length);
+  const isCut = $derived(words !== "" && !related && found?.length === LIMIT);
+  const size = $derived(shown.length + (words ? (found?.length ?? 0) + (isCut ? 1 : 0) : 0));
 
   /** The event of the browser comes later. Until then, the keys that open it again would close it. */
   function close() {
     dialog.close();
     onclose();
   }
-  function choose(index: number) {
-    const place = places[index];
-    const resource = found.data?.[index];
-    const all = isCut && index === LIMIT;
-    if (words ? !resource && !all : !place) return;
+  function choose(index: number, event?: MouseEvent) {
+    const place = shown[index];
+    const resource = found?.[index - shown.length];
+    const all = isCut && index === shown.length + LIMIT;
+    if (!place && !resource && !all) return;
+    navigated = true;
     close();
-    if (all) navigation.go({ name: "browse", prefix: "", uri: null, query: words });
-    else if (words) navigation.open(resource!.uri);
-    else navigation.go(place!.view);
+    if (place) navigation.go(place.view);
+    else if (all) navigation.go({ name: "browse", prefix: "", uri: null, query: words });
+    else
+      navigation.open(
+        addressOf(resource!.uri, matchedFile(resource!.matches, event) ?? ""),
+        isMoreMatches(event) ? words : undefined,
+      );
   }
   function onkeydown(event: KeyboardEvent) {
     if (event.key === "Enter" && !event.isComposing) {
@@ -74,7 +112,21 @@
 
 <dialog
   bind:this={dialog}
-  {@attach (node) => node.showModal()}
+  {@attach (node) => {
+    const opener = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    node.showModal();
+    return () => {
+      if (
+        !navigated &&
+        opener?.isConnected &&
+        (!document.activeElement ||
+          document.activeElement === document.body ||
+          node.contains(document.activeElement))
+      ) {
+        opener.focus();
+      }
+    };
+  }}
   onclose={(event) => {
     // By now, another one can be open.
     if (event.currentTarget.isConnected) onclose();
@@ -103,19 +155,32 @@
     <kbd class="data">esc</kbd>
   </label>
   <div id="choices" role="listbox" class="min-h-0 overflow-y-auto border-t border-line p-2">
+    {#if words && coverage.data?.indexing}
+      <p class="px-2.5 py-1.5 text-small text-muted">
+        {t("Still indexing files. Results may be incomplete.")}
+      </p>
+    {/if}
+    {#each shown as place, i (place.title)}
+      {@render choice(i, place.icon, place)}
+    {/each}
     {#if words}
-      {#each found.data ?? [] as item, i (item.uri)}
-        {@render choice(i, item.type, { ...item, detail: detailOf(item, deviceOf) })}
+      {#each found ?? [] as item, i (item.uri)}
+        {@render choice(shown.length + i, item.type, {
+          ...item,
+          date: shownDate(item, dateOfType(dates.data, item.type)),
+          source: item.by === "user" ? t("You wrote") : item.by && t("You or a program"),
+          detail: item.gone ? t("Gone at its source") : detailOf(item, deviceOf),
+        })}
       {:else}
-        {#if found.data}<p class="py-8 text-center text-muted">{t("Nothing here")}</p>{/if}
+        {#if found && shown.length === 0}
+          <p class="py-8 text-center text-muted">{t("Nothing here")}</p>
+        {/if}
       {/each}
       {#if isCut}
-        {@render choice(LIMIT, "everything", { title: t("Show all in a list") })}
+        {@render choice(shown.length + LIMIT, "everything", {
+          title: t("Show all in a list"),
+        })}
       {/if}
-    {:else}
-      {#each places as place, i (place.title)}
-        {@render choice(i, place.icon, place)}
-      {/each}
     {/if}
   </div>
 </dialog>
@@ -123,7 +188,16 @@
 {#snippet choice(
   i: number,
   icon: string,
-  item: { title: string; snippet?: string; updated?: number; detail?: string },
+  item: {
+    title: string;
+    matches?: FileMatch[];
+    moreMatches?: number;
+    snippet?: string;
+    date?: ShownDate | null;
+    detail?: string;
+    /** Who wrote the snippet. */
+    source?: string;
+  },
 )}
   <button
     id="choice-{i}"
@@ -132,10 +206,10 @@
     aria-selected={i === at}
     tabindex="-1"
     onpointermove={() => (at = i)}
-    onclick={() => choose(i)}
+    onclick={(event) => choose(i, event)}
     class={[
       "flex w-full items-start gap-3 rounded-lg px-2.5 py-2 text-left",
-      i === at && "bg-select",
+      i === at && "bg-select shadow-[inset_0_0_0_1.5px_var(--accent-fill)]",
     ]}
   >
     <span class="mt-[1.5px] text-muted"><Glyph kind={icon} /></span>
@@ -143,15 +217,25 @@
       <span class="block truncate">
         <Highlight text={item.title} words={i === LIMIT ? "" : words} />
       </span>
-      {#if item.snippet}
+      {#if item.matches?.length}
+        <Matches matches={item.matches} more={item.moreMatches} {words} compact />
+      {:else if item.snippet || item.source}
         <span class="block truncate text-small text-muted">
-          <Highlight text={item.snippet} {words} />
+          {#if item.source}<span class="mr-1.5 text-faint">{item.source}</span>{/if}<Highlight
+            text={item.snippet ?? ""}
+            {words}
+          />
         </span>
       {/if}
     </span>
-    {#if item.updated}
-      <span class={["mt-px max-w-40 text-right", i === at ? "text-muted" : "text-faint"]}>
-        <span class="data block">{shortDate(item.updated)}</span>
+    {#if item.date}
+      <span class={["mt-px max-w-48 text-right", i === at ? "text-muted" : "text-faint"]}>
+        <span
+          class={["data block truncate", item.date.isOverdue && "font-medium text-danger"]}
+          title={item.date.title}
+        >
+          {item.date.text}
+        </span>
         <span class="block truncate text-small">{item.detail}</span>
       </span>
     {/if}

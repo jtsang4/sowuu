@@ -4,6 +4,7 @@ import { syncBuiltinESMExports } from "node:module";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { expect, onTestFinished, test, vi } from "vite-plus/test";
+import { pathOf } from "../src/names.ts";
 import { copyName } from "../src/store.ts";
 import type { Store } from "../src/store.ts";
 import { Api, SpaceApi } from "../src/sync/api.ts";
@@ -110,10 +111,308 @@ test("offline edits of the same line keep both versions until someone merges the
     expect(copy).toMatch(/^devbox-device-/);
     expect(read(m.store, `${TODO}/conflicts/${copy}/index.md`)).toContain("plan from devbox");
     expect(read(m.store, "personal/todo/LIST.md")).toContain("CONFLICT");
+    expect(m.store.search("devbox")).toMatchObject([
+      {
+        conflicted: true,
+        matches: [
+          { path: `conflicts/${copy}/index.md`, conflict: true, snippet: "plan from devbox" },
+        ],
+      },
+    ]);
   }
+  expect(b.store.notices().map((n) => n.kind)).toEqual(["kept-both"]);
   fs.rmSync(join(a.store.dirOf(TODO), "conflicts"), { recursive: true });
   await world.settle();
   expect(fs.existsSync(join(b.store.dirOf(TODO), "conflicts"))).toBe(false);
+  expect(b.store.search("devbox")).toEqual([]);
+  expect(b.store.notices()).toEqual([]);
+
+  // Resolving via resolveConflict also dismisses the notice, only once no conflicts remain.
+  const c = await world.add("tablet");
+  await c.cycle();
+  write(a.store, `${TODO}/index.md`, "version a\n");
+  write(b.store, `${TODO}/index.md`, "version b\n");
+  write(c.store, `${TODO}/index.md`, "version c\n");
+  await a.cycle();
+  await b.cycle();
+  await c.cycle();
+  await b.cycle();
+  const copies = b.store.head(TODO)!.conflicts;
+  expect(copies).toHaveLength(2);
+  expect(b.store.notices().some((n) => n.kind === "kept-both")).toBe(true);
+  b.store.resolveConflict(TODO, copies[0]!.id, "current", "cli");
+  expect(b.store.notices().some((n) => n.kind === "kept-both")).toBe(true);
+  b.store.resolveConflict(TODO, copies[1]!.id, "current", "cli");
+  expect(b.store.notices().filter((n) => n.kind === "kept-both")).toEqual([]);
+});
+
+test("offline additions to existing and new pages reach both devices exactly once", async () => {
+  const { world, a, b } = await twoMachines("# Contents\n");
+  write(a.store, `${NOTE}/finished.md`, "finished\n");
+  await world.settle();
+  fs.unlinkSync(a.store.dirOf(`${NOTE}/finished.md`));
+  for (const [m, line] of [
+    [a, "Elm"],
+    [b, "Ash"],
+  ] as const) {
+    write(m.store, `${NOTE}/index.md`, `# Contents\n${line}\n`);
+    write(m.store, `${NOTE}/new.md`, `# Mill\n\n${line}\n`);
+    write(m.store, `${NOTE}/partial`, line);
+    write(m.store, `${NOTE}/image`, `\0${line}\n`);
+    write(m.store, `${NOTE}/header.md`, `---\ntitle: ${line}\n---\n${line}\n`);
+  }
+  await a.cycle();
+  await world.settle();
+  b.restart();
+  await world.settle();
+  for (const { store } of [a, b]) {
+    expect(read(store, `${NOTE}/index.md`)).toBe("# Contents\nElm\nAsh\n");
+    expect(read(store, `${NOTE}/new.md`)).toBe("# Mill\n\nElm\n\nAsh\n");
+    expect(store.head(NOTE)?.conflicts.flatMap((c) => c.files.map((f) => f.path))).toEqual([
+      "header.md",
+      "image",
+      "partial",
+    ]);
+  }
+});
+
+test("a comment in a script is no heading that an added line would fall under", async () => {
+  const { world, a, b } = await twoMachines();
+  const file = "personal/note/boiler/heat.sh";
+  a.store.put("personal/note/boiler", { "index.md": "# Boiler\n", "heat.sh": "on\nwait\noff\n" });
+  await world.settle();
+  write(a.store, file, "# Twice a day\non\nwait\noff\n");
+  write(b.store, file, "on\nwait\noff\nlog\n");
+  await world.settle();
+  for (const { store } of [a, b]) {
+    expect(read(store, file)).toBe("# Twice a day\non\nwait\noff\nlog\n");
+  }
+});
+
+test("two devices starting the same page after sync keep both complete entries", async () => {
+  const { world, a, b } = await twoMachines();
+  const page = "personal/note/log";
+  const opening = "---\ntitle: Log\n---\n# Field work\n";
+  write(a.store, `${page}/index.md`, opening + "Elm\n");
+  write(b.store, `${page}/index.md`, opening + "Ash\n");
+  await b.store.scan();
+  b.restart();
+  await world.settle();
+  for (const { store } of [a, b]) {
+    expect(read(store, `${page}/index.md`)).toBe(opening + "Elm\nAsh\n");
+    expect(store.head(page)?.conflicts).toEqual([]);
+    expect(store.head(page)?.minFormat).toBeUndefined();
+  }
+});
+
+test("a page that was saved several times before the first sync is still a first write", async () => {
+  const { world, a, b } = await twoMachines();
+  const page = "personal/note/log";
+  for (const m of [a, b]) {
+    for (const text of ["# Log\n", `# Log\n${m.name}\n`]) {
+      write(m.store, `${page}/index.md`, text);
+      await m.store.scan();
+    }
+  }
+  await world.settle();
+  for (const { store } of [a, b]) {
+    expect(read(store, `${page}/index.md`)).toBe("# Log\nlaptop\ndesktop\n");
+    expect(store.head(page)?.conflicts).toEqual([]);
+  }
+  expect(b.store.notices()).toMatchObject([{ kind: "both-added", path: `${page}/index.md` }]);
+});
+
+test("a file that both devices moved and edited is no first write", async () => {
+  const { world, a, b } = await twoMachines();
+  const [from, to] = [`${NOTE}/Anna.md`, `${NOTE}/Anna B.md`];
+  write(a.store, from, "# Anna\nPhone: 1\n");
+  write(a.store, `${NOTE}/Ben.md`, "Ben\n");
+  await world.settle();
+  for (const m of [a, b]) {
+    fs.renameSync(m.store.dirOf(`${NOTE}/Ben.md`), m.store.dirOf(`${NOTE}/Ben C.md`));
+  }
+  write(b.store, `${NOTE}/Ben C.md`, "Ben C\n");
+  for (const m of [a, b]) fs.renameSync(m.store.dirOf(from), m.store.dirOf(to));
+  write(a.store, to, "# Anna\nPhone: 1\nmail\n");
+  write(b.store, to, "# Anna\nPhone: 2\n");
+  await world.settle();
+  const [copy] = a.store.head(NOTE)!.conflicts;
+  expect(read(a.store, to)).toBe("# Anna\nPhone: 1\nmail\n");
+  expect(read(a.store, `${NOTE}/conflicts/${copyName(copy!)}/Anna B.md`)).toBe(
+    "# Anna\nPhone: 2\n",
+  );
+  expect(copy!.files.map((f) => f.path)).toEqual(["Anna B.md", "Ben C.md"]);
+  expect(b.store.notices().map((n) => n.kind)).toEqual(["kept-both"]);
+});
+
+test("a file moved to a name that the other device has just used is no first write either", async () => {
+  const { world, a, b } = await twoMachines();
+  write(a.store, `${NOTE}/draft`, "moved\n");
+  await world.settle();
+  fs.renameSync(a.store.dirOf(`${NOTE}/draft`), a.store.dirOf(`${NOTE}/final`));
+  write(b.store, `${NOTE}/final`, "unrelated\n");
+  await world.settle();
+  expect(read(b.store, `${NOTE}/final`)).toBe("moved\n");
+  expect(b.store.head(NOTE)!.conflicts[0]!.files.map((f) => f.path)).toEqual(["final"]);
+});
+
+test("a device hears that its deletion was undone, even when it changed or synced more since", async () => {
+  const { world, a, b } = await twoMachines();
+  for (const name of ["x", "y"]) write(a.store, `${NOTE}/${name}`, "old\n");
+  await world.settle();
+  for (const name of ["x", "y"]) {
+    fs.unlinkSync(a.store.dirOf(`${NOTE}/${name}`));
+    await (name === "x" ? a.cycle() : a.store.scan());
+    write(a.store, `${NOTE}/after-${name}`, "later\n");
+    await a.store.scan();
+    write(b.store, `${NOTE}/${name}`, "new\n");
+  }
+  await world.settle();
+  expect(
+    a.store
+      .notices()
+      .map((n) => `${n.kind} ${n.path}`)
+      .toSorted(),
+  ).toEqual([`delete-undone ${NOTE}/x`, `delete-undone ${NOTE}/y`]);
+});
+
+test("a folder with many files gives one notice", async () => {
+  const { world, a, b } = await twoMachines();
+  for (let n = 0; n < 9; n++) write(a.store, `${NOTE}/old/${n % 3}/${n}`, `${n}\n`);
+  await world.settle();
+  fs.renameSync(a.store.dirOf(`${NOTE}/old`), a.store.dirOf(`${NOTE}/new`));
+  fs.rmSync(b.store.dirOf(`${NOTE}/old`), { recursive: true });
+  await world.settle();
+  expect(b.store.notices()).toMatchObject([{ kind: "move-delete", path: `${NOTE}/new` }]);
+  expect(read(b.store, `${NOTE}/new/2/5`)).toBe("5\n");
+});
+
+test("a page begun offline joins what another device has written there meanwhile", async () => {
+  const { world, a, b } = await twoMachines();
+  const page = "personal/note/monday";
+  write(b.store, `${page}/index.md`, "# Monday\n- desktop\n");
+  await b.store.scan();
+  for (const line of ["one", "two", "three"]) {
+    const file = `${page}/index.md`;
+    write(a.store, file, `${read(a.store, file) ?? "# Monday\n"}- ${line}\n`);
+    await a.cycle();
+  }
+  await world.settle();
+  for (const { store } of [a, b]) {
+    expect(read(store, `${page}/index.md`)).toBe("# Monday\n- one\n- two\n- three\n- desktop\n");
+    expect(store.head(page)?.conflicts).toEqual([]);
+  }
+});
+
+test("a page that another device has had is no first write, even if nobody here heard of it", async () => {
+  const { world, a, b } = await twoMachines();
+  const page = "personal/note/monday";
+  const file = `${page}/index.md`;
+  write(b.store, file, "# Monday\nPhone: 1\n");
+  world.fault = (when, url) => {
+    if (when === "after" && url.endsWith("/commits")) throw new Error("cut off");
+  };
+  await expect(b.cycle()).rejects.toThrow("cut off");
+  world.fault = () => {};
+  await a.cycle();
+  write(a.store, file, "# Monday\nPhone: 2\n");
+  await a.cycle();
+  write(b.store, file, "# Monday\nPhone: 1\nmail\n");
+  await world.settle();
+  expect(read(b.store, file)).toBe("# Monday\nPhone: 2\n");
+  expect(b.store.head(page)?.conflicts).toHaveLength(1);
+});
+
+test("deleting an unsent page ends the first write even if its address is reused", async () => {
+  const { world, a, b } = await twoMachines();
+  const path = "personal/note/monday";
+  b.store.put(path, { "index.md": "# Monday\nOld log\n" });
+  b.store.delete(path);
+  b.store.put(path, { "index.md": "# Monday\nReplacement\n" });
+  a.store.put(path, { "index.md": "# Monday\nOther log\n" });
+  await world.settle();
+  expect(read(b.store, `${path}/index.md`)).toBe("# Monday\nOther log\n");
+  expect(b.store.head(path)?.conflicts).toHaveLength(1);
+});
+
+test("uploading and starting over in an older program ends a first write", async () => {
+  const { world, a, b } = await twoMachines();
+  const path = "personal/note/monday";
+  b.store.put(path, { "index.md": "# Monday\nPhone: 1\n" });
+  // Older programs update only the resource on acceptance and reset.
+  const old = vi.spyOn(b.store, "markAccepted").mockImplementation((key, id) => {
+    b.store.db.run("UPDATE resources SET server = ?, inflight = NULL WHERE path = ?", id, key);
+  });
+  await b.cycle();
+  old.mockRestore();
+  await a.cycle();
+  a.store.put(path, { "index.md": "# Monday\nPhone: 2\n" });
+  await a.cycle();
+  b.store.db.run("UPDATE resources SET server = NULL, inflight = NULL WHERE path = ?", path);
+  b.store.put(path, { "index.md": "# Monday\nPhone: 1\nmail\n" });
+  await world.settle();
+  expect(read(b.store, `${path}/index.md`)).toBe("# Monday\nPhone: 2\n");
+  expect(b.store.head(path)?.conflicts).toHaveLength(1);
+});
+
+test("a page begun after a reset in an older program needs a fresh observation", async () => {
+  const { world, a, b } = await twoMachines();
+  const path = "personal/note/monday";
+  a.store.put(path, { "index.md": "# Monday\nPhone: 2\n" });
+  await a.cycle();
+  // The old client reset its cursor and stopped before it could receive the space again.
+  b.store.db.run(
+    "UPDATE resources SET server = NULL, inflight = NULL WHERE path LIKE 'personal/%'",
+  );
+  b.store.db.setKv(`sync:${b.membership.space}:position`, undefined);
+  b.restart();
+  b.store.put(path, { "index.md": "# Monday\nPhone: 1\n" });
+  await world.settle();
+  expect(read(b.store, `${path}/index.md`)).toBe("# Monday\nPhone: 2\n");
+  expect(b.store.head(path)?.conflicts).toHaveLength(1);
+});
+
+test("a missing base alone cannot establish two first writes", async () => {
+  const world = new World();
+  const a = await world.add("oak");
+  const b = await world.add("pine");
+  for (const m of [a, b]) write(m.store, `${NOTE}/index.md`, m.name + "\n");
+  await world.settle();
+  expect(b.store.head(NOTE)?.conflicts).toHaveLength(1);
+  for (const name of ["reset", "headers", "extra"]) {
+    const path = `personal/note/${name}`;
+    for (const m of [a, b]) {
+      const header = name === "headers" ? `---\ntitle: ${m.name}\n---\n` : "";
+      write(m.store, `${path}/index.md`, header + m.name + "\n");
+      if (name === "extra") write(m.store, `${path}/appendix`, m.name);
+    }
+    await b.store.scan();
+    if (name === "reset") b.store.startOver("personal", b.membership.space);
+    await world.settle();
+    expect(b.store.head(path)?.conflicts, name).toHaveLength(1);
+  }
+});
+
+test("the notice of an undone deletion names the file whichever edit arrived first", async () => {
+  const { world, a, b } = await twoMachines();
+  for (const path of ["a.md", "b.md"]) write(a.store, `${NOTE}/${path}`, "old\n");
+  await world.settle();
+  fs.unlinkSync(a.store.dirOf(`${NOTE}/a.md`));
+  write(b.store, `${NOTE}/a.md`, "new a\n");
+  fs.unlinkSync(b.store.dirOf(`${NOTE}/b.md`));
+  write(a.store, `${NOTE}/b.md`, "new b\n");
+  await world.settle();
+  expect(a.store.notices()).toMatchObject([{ kind: "delete-undone", path: `${NOTE}/a.md` }]);
+  expect(b.store.notices()).toEqual(
+    expect.arrayContaining([
+      expect.objectContaining({ kind: "edit-restored", path: `${NOTE}/a.md` }),
+      expect.objectContaining({ kind: "delete-undone", path: `${NOTE}/b.md` }),
+    ]),
+  );
+  for (const { store } of [a, b]) {
+    expect(read(store, `${NOTE}/a.md`)).toBe("new a\n");
+    expect(read(store, `${NOTE}/b.md`)).toBe("new b\n");
+  }
 });
 
 test("a deletion stays deleted, but not over an edit made elsewhere", async () => {
@@ -379,6 +678,91 @@ test("a directory can become a file, and a file and a directory with one name ar
     expect(read(store, lost)).toBe("in a directory\n");
     expect(store.problems()).toEqual([]);
   }
+});
+
+test.each(["move", "edit"])("edits follow moved files and folders, %s first", async (first) => {
+  const { world, a, b } = await twoMachines();
+  const files = {
+    "Old/17 Mill.md": "mill",
+    "Old/west/Gate.md": "gate",
+    "Old/scan.png": "\0image",
+    "one.md": "one",
+  };
+  for (const [path, text] of Object.entries(files)) write(a.store, `${NOTE}/${path}`, text);
+  await world.settle();
+  const dir = a.store.dirOf(NOTE);
+  fs.renameSync(join(dir, "Old"), join(dir, "New"));
+  fs.renameSync(join(dir, "one.md"), join(dir, "One page.md"));
+  write(b.store, `${NOTE}/Old/17 Mill.md`, "mill repaired");
+  write(b.store, `${NOTE}/Old/west/Gate.md`, "gate open");
+  write(b.store, `${NOTE}/one.md`, "new text");
+  await (first === "move" ? a : b).cycle();
+  await world.settle();
+  for (const { store } of [a, b]) {
+    expect(read(store, `${NOTE}/New/17 Mill.md`)).toBe("mill repaired");
+    expect(read(store, `${NOTE}/New/west/Gate.md`)).toBe("gate open");
+    expect(read(store, `${NOTE}/New/scan.png`)).toBe("\0image");
+    expect(read(store, `${NOTE}/One page.md`)).toBe("new text");
+    expect(read(store, `${NOTE}/one.md`)).toBeNull();
+    expect(fs.existsSync(store.dirOf(`${NOTE}/Old`))).toBe(false);
+    expect(store.head(NOTE)?.conflicts).toEqual([]);
+    expect(store.notices()).toEqual([]);
+  }
+});
+
+test("different moves, deletion and a taken destination leave the alternatives available", async () => {
+  const { world, a, b } = await twoMachines();
+  for (const file of ["first", "second", "third"]) write(a.store, `${NOTE}/${file}`, file + "\n");
+  await world.settle();
+  const move = (m: Machine, from: string, to: string) =>
+    fs.renameSync(m.store.dirOf(`${NOTE}/${from}`), m.store.dirOf(`${NOTE}/${to}`));
+  move(a, "first", "left");
+  move(b, "first", "right");
+  move(a, "second", "away");
+  fs.unlinkSync(b.store.dirOf(`${NOTE}/second`));
+  move(b, "third", "taken");
+  write(a.store, `${NOTE}/third`, "edited\n");
+  write(a.store, `${NOTE}/taken`, "unrelated\n");
+  await world.settle();
+  for (const { store } of [a, b]) {
+    for (const name of ["left", "right"]) expect(read(store, `${NOTE}/${name}`)).toBe("first\n");
+    expect(read(store, `${NOTE}/away`)).toBe("second\n");
+    expect(read(store, `${NOTE}/third`)).toBe("edited\n");
+    expect(read(store, `${NOTE}/taken`)).toBe("unrelated\n");
+    const [copy] = store.head(NOTE)!.conflicts;
+    expect(read(store, `${NOTE}/conflicts/${copyName(copy!)}/taken`)).toBe("third\n");
+  }
+  const paths = b.store.notices().map((n) => n.path);
+  for (const file of ["left", "right", "away"]) expect(paths).toContain(`${NOTE}/${file}`);
+});
+
+test("a new file at a moved folder's old location needs a decision", async () => {
+  const { world, a, b } = await twoMachines();
+  write(a.store, `${NOTE}/old/book/one.md`, "page\n");
+  await world.settle();
+  fs.renameSync(a.store.dirOf(`${NOTE}/old`), a.store.dirOf(`${NOTE}/new`));
+  write(b.store, `${NOTE}/old/two.md`, "another page\n");
+  await world.settle();
+  for (const { store } of [a, b]) {
+    expect(read(store, `${NOTE}/old/two.md`)).toBe("another page\n");
+    expect(read(store, `${NOTE}/new/book/one.md`)).toBe("page\n");
+  }
+  expect(b.store.notices()).toMatchObject([{ kind: "move-folder", path: `${NOTE}/old/two.md` }]);
+});
+
+test("one changed copy among duplicate files stays separate when a move is uncertain", async () => {
+  const { world, a, b } = await twoMachines();
+  for (const name of ["x", "y"]) write(a.store, `${NOTE}/old/${name}`, "same\n");
+  await world.settle();
+  fs.renameSync(a.store.dirOf(`${NOTE}/old`), a.store.dirOf(`${NOTE}/new`));
+  write(b.store, `${NOTE}/old/x`, "edited\n");
+  await world.settle();
+  for (const { store } of [a, b]) {
+    expect(read(store, `${NOTE}/old/x`)).toBe("edited\n");
+    expect(read(store, `${NOTE}/new/x`)).toBe("same\n");
+    expect(read(store, `${NOTE}/new/y`)).toBe("same\n");
+  }
+  expect(b.store.notices().some((n) => n.path === `${NOTE}/old/x`)).toBe(true);
 });
 
 test("a directory that changes only its case is renamed everywhere", async () => {
@@ -1051,6 +1435,116 @@ test("changes that never pause are sent anyway, and a short series only once", a
   expect(syncs).toBe(3);
 });
 
+test("a device hears of news again soon after interruptions, however many there were", async () => {
+  vi.useFakeTimers();
+  onTestFinished(() => void vi.useRealTimers());
+  let isOnline = true;
+  let drop = () => {};
+  let isListening = false;
+  const space = {
+    membership: { name: "personal", server: "" },
+    status: () => ({}),
+    sync: async () => {
+      if (!isOnline) throw new Error("offline");
+    },
+    listen: async () => {
+      if (!isOnline) throw new Error("offline");
+      isListening = true;
+      await new Promise<void>((resolve) => (drop = resolve));
+      isListening = false;
+    },
+  } as unknown as SpaceSync;
+  const runner = new SyncRunner(space, () => {});
+  runner.start();
+  for (let i = 0; i < 6; i++) {
+    await vi.advanceTimersByTimeAsync(10_000);
+    expect(isListening).toBe(true);
+    drop();
+    await vi.advanceTimersByTimeAsync(2000);
+    expect(isListening, `after interruption ${i + 1}`).toBe(true);
+  }
+
+  isOnline = false;
+  drop();
+  await expect(runner.now()).rejects.toThrow("offline");
+  await vi.advanceTimersByTimeAsync(20 * 60_000);
+  isOnline = true;
+  await runner.now();
+  await vi.advanceTimersByTimeAsync(0);
+  expect(isListening).toBe(true);
+  // Even when no sync failed during a brief outage, a later successful sync wakes a backed-off listener.
+  isOnline = false;
+  drop();
+  await vi.advanceTimersByTimeAsync(60_000);
+  expect(isListening).toBe(false);
+  isOnline = true;
+  await runner.now();
+  await vi.advanceTimersByTimeAsync(0);
+  expect(isListening).toBe(true);
+  drop();
+  void runner.stop();
+});
+
+test("a server that closes /events at once does not trigger a tight loop", async () => {
+  vi.useFakeTimers();
+  onTestFinished(() => void vi.useRealTimers());
+  let events = 0;
+  const api = new SpaceApi(
+    new Api("https://sync.example", async (url) => {
+      if (url.endsWith("/v1"))
+        return Response.json({ service: "sowuu", protocol: 2, minProtocol: 1 });
+      if (url.includes("/events")) {
+        events++;
+        return new Response(new ReadableStream({ start: (c) => c.close() }), { status: 200 });
+      }
+      return Response.json({ changes: [], seq: 0 });
+    }),
+    { space: "s", token: "t" },
+  );
+  const space = {
+    membership: { name: "personal", server: "https://sync.example" },
+    status: () => ({}),
+    sync: async () => {},
+    listen: (onChange: () => void, signal: AbortSignal) => api.listen(onChange, signal),
+  } as unknown as SpaceSync;
+  const runner = new SyncRunner(space, () => {});
+  onTestFinished(() => runner.stop());
+  runner.start();
+  await vi.advanceTimersByTimeAsync(10_000);
+  expect(events).toBeLessThanOrEqual(6);
+});
+
+test("a broken event connection reports offline without waiting for the next poll", async () => {
+  vi.useFakeTimers();
+  onTestFinished(() => void vi.useRealTimers());
+  let isOnline = true;
+  let drop = () => {};
+  const space = {
+    membership: { name: "personal", server: "https://sync.example" },
+    status: () => ({ cursor: 0, unsent: 0, rejected: [] }),
+    sync: async () => {
+      if (!isOnline) throw new Error("No server answers at this address");
+    },
+    listen: async () => {
+      if (!isOnline) throw new Error("No server answers at this address");
+      await new Promise<void>((resolve) => (drop = resolve));
+    },
+  } as unknown as SpaceSync;
+  const runner = new SyncRunner(space, () => {});
+  onTestFinished(() => runner.stop());
+  runner.start();
+  await vi.advanceTimersByTimeAsync(100);
+  expect(runner.status().state).toBe("idle");
+
+  isOnline = false;
+  drop();
+  await vi.advanceTimersByTimeAsync(3000);
+  expect(runner.status()).toMatchObject({
+    state: "offline",
+    error: "No server answers at this address",
+  });
+});
+
 test("of two pulls of the same content the newer one stays, whichever device connects last", async () => {
   const { world, a, b } = await twoMachines();
   const path = "personal/mail/one";
@@ -1105,4 +1599,258 @@ test("a new server's access token cannot be mistaken for an option", () => {
     random.mockRestore();
     syncBuiltinESMExports();
   }
+});
+
+test("only downloaded text is searchable, including after fetching and excluding a type", async () => {
+  const { a, b, world } = await twoMachines("departure", { maxFileSize: 50 });
+  write(a.store, `${NOTE}/when.ics`, "SUMMARY:Sandwich");
+  write(a.store, `${NOTE}/mail`, "Subject: CC418\n" + "a".repeat(100));
+  await world.settle();
+  expect(b.store.search("sandwich")).toMatchObject([{ matches: [{ path: "when.ics" }] }]);
+  expect(b.store.search("CC418")).toEqual([]);
+  expect(b.store.unsearched({})).toMatchObject([{ path: "mail", reason: "missing" }]);
+  b.store.pin(NOTE);
+  await b.sync.fetchContent(b.store.head(NOTE)!);
+  b.store.refresh(NOTE);
+  expect(b.store.unsearched({})).toEqual([]);
+  expect(b.store.search("CC418")).toHaveLength(1);
+  b.store.applyPolicy({ exclude: ["note"] });
+  expect(read(b.store, `${NOTE}/mail`)).toBeNull();
+  expect(b.store.search("CC418")).toHaveLength(1);
+  write(a.store, `${NOTE}/mail`, "Subject: Changed");
+  await world.settle();
+  expect(b.store.search("CC418")).toEqual([]);
+  expect(b.store.search("departure")).toHaveLength(1);
+  expect(b.store.search("Changed")).toEqual([]);
+  b.store.applyPolicy({});
+  await world.settle();
+  expect(b.store.search("Changed")).toHaveLength(1);
+});
+
+test.each([
+  "rename mine",
+  "rename mine to theirs",
+  "delete mine",
+  "delete theirs",
+  "delete mine in the app",
+])("two folders that differ only by case: %s", async (way) => {
+  const world = new World();
+  const [a, b] = [await world.add("laptop"), await world.add("desktop")];
+  write(a.store, "personal/Family/Mum/index.md", "A");
+  write(b.store, "personal/Family/mum/index.md", "B");
+  await world.settle();
+  const [theirs, mine] = ["personal/Family/Mum", "personal/Family/mum"];
+  for (const [m, other] of [
+    [a, mine],
+    [b, theirs],
+  ] as const) {
+    expect(m.store.problems()).toEqual([
+      { path: other, message: expect.stringContaining("Rename that folder") },
+    ]);
+  }
+  const at = (path: string) => join(b.store.root, path);
+  const isSame = fs.existsSync(at(theirs));
+  if (way === "rename mine") fs.renameSync(at(mine), at("personal/Family/Mother"));
+  if (way === "rename mine to theirs") fs.renameSync(at(mine), at(theirs));
+  if (way === "delete mine") fs.rmSync(at(mine), { recursive: true });
+  if (way === "delete theirs") {
+    // The program stops when the deletion is stored, and before it looked at the disk.
+    const { db } = b.store;
+    const run = db.run.bind(db);
+    db.run = (sql, ...params) =>
+      /SET disk = .*writing = NULL/.test(sql) ? b.kill() : run(sql, ...params);
+    b.store.delete(theirs);
+    expect(db.sql.isOpen).toBe(false);
+  }
+  if (way === "delete mine in the app") b.store.delete(mine);
+  b.restart();
+  await world.settle();
+
+  const bodies = (m: Machine) =>
+    Object.fromEntries(m.store.addresses({}).map((uri) => [pathOf(uri), m.store.read(uri)?.body]));
+  const copies = (m: Machine) =>
+    (m.store.head(theirs)?.conflicts ?? []).map((c) => String(m.store.blobs.read(c.files[0]!)));
+  for (const m of [a, b]) {
+    if (way === "rename mine")
+      expect(bodies(m)).toEqual({ [theirs]: "A", "personal/Family/Mother": "B" });
+    else if (way === "delete theirs") expect(bodies(m)).toEqual({ [mine]: "B" });
+    else if (way !== "rename mine to theirs") expect(bodies(m)).toEqual({ [theirs]: "A" });
+    // Where both names lead to one directory, only its looks changed. Elsewhere the two are merged.
+    else if (isSame) expect(bodies(m)).toEqual({ [theirs]: "A", [mine]: "B" });
+    else expect([bodies(m), copies(m)]).toEqual([{ [theirs]: "A" }, ["B"]]);
+    if (way !== "rename mine to theirs" || !isSame) expect(m.store.problems()).toEqual([]);
+    for (const [path, body] of Object.entries(bodies(m))) {
+      if (way !== "rename mine to theirs") expect(read(m.store, `${path}/index.md`)).toBe(body);
+    }
+    expect(savedEdits(m.store)).toEqual({});
+  }
+});
+
+test("a proxy error page names the server, the status, and what to do instead of printing HTML", async () => {
+  const html =
+    "<!doctype html><html><head><title>502 Bad Gateway</title></head><body><h1>502 Bad Gateway</h1><p>nginx</p></body></html>";
+  for (const status of [502, 503]) {
+    const api = new Api(
+      "https://sync.example/",
+      async () => new Response(html, { status, headers: { "content-type": "text/html" } }),
+    );
+    await expect(api.check()).rejects.toThrow(
+      `https://sync.example answered ${status}. Try again shortly, or check the server.`,
+    );
+    const error = await api.check().catch((e: Error) => e.message);
+    expect(error).not.toContain("<html");
+  }
+  // A JSON error from Sowuu itself still comes through unchanged, while a later proxy page does not.
+  let calls = 0;
+  const api = new Api("https://sync.example", async () => {
+    calls++;
+    if (calls === 1) return Response.json({ service: "sowuu", protocol: 2, minProtocol: 1 });
+    if (calls === 2) return Response.json({ error: "Access denied" }, { status: 401 });
+    return new Response(html, { status: 503, headers: { "content-type": "text/html" } });
+  });
+  await expect(api.json("/v1/spaces/x/devices")).rejects.toThrow("Access denied");
+  await expect(api.json("/v1/spaces/x/devices")).rejects.toThrow(
+    "https://sync.example answered 503. Try again shortly, or check the server.",
+  );
+});
+
+test("network error codes like UND_ERR_SOCKET and ENOSPC become plain messages", async () => {
+  const { describe } = await import("../src/sync/runner.ts");
+  const { PROBLEMS } = await import("../src/messages.ts");
+  const net = (code: string) => Object.assign(new TypeError("fetch failed"), { cause: { code } });
+  expect(describe(net("UND_ERR_SOCKET"))).toBe("The connection closed unexpectedly");
+  expect(describe(net("ECONNREFUSED"))).toBe("Could not reach the server");
+  expect(describe(net("UND_ERR_CONNECT_TIMEOUT"))).toBe("The server did not answer in time");
+  expect(describe(new TypeError("fetch failed"))).toBe("Could not reach the server");
+  expect(describe(Object.assign(new Error("full"), { code: "ENOSPC" }))).toBe(PROBLEMS.full);
+});
+
+test("GET requests retry once on a reset keep-alive connection, while writes never retry", async () => {
+  const net = await import("node:net");
+  const { PROTOCOL } = await import("@sowuu/server/protocol");
+  const jsonReply = (body: unknown) => {
+    const text = JSON.stringify(body);
+    return (
+      "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nConnection: keep-alive\r\nKeep-Alive: timeout=5\r\nContent-Length: " +
+      Buffer.byteLength(text) +
+      "\r\n\r\n" +
+      text
+    );
+  };
+  const info = jsonReply({ service: "sowuu", protocol: PROTOCOL, minProtocol: 1 });
+  const spaces = jsonReply({ count: 3 });
+
+  let mode: "ok" | "reset-reused" | "reset-always" = "ok";
+  let posts = 0;
+  let gets = 0;
+  const sockets = new Set<import("node:net").Socket>();
+  const server = net.createServer((sock) => {
+    sockets.add(sock);
+    sock.on("close", () => sockets.delete(sock));
+    sock.on("error", () => {});
+    let seenOnSocket = 0;
+    sock.on("data", (chunk) => {
+      const head = chunk.toString("utf8").split("\r\n", 1)[0] ?? "";
+      const [method = "", path = ""] = head.split(" ");
+      if (method === "POST") posts++;
+      else gets++;
+      seenOnSocket++;
+      if (mode === "reset-always" || (mode === "reset-reused" && seenOnSocket > 1)) {
+        sock.resetAndDestroy();
+        return;
+      }
+      sock.write(path === "/v1" ? info : spaces);
+    });
+  });
+  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+  onTestFinished(async () => {
+    for (const sock of sockets) sock.destroy();
+    await new Promise<void>((resolve) => server.close(() => resolve()));
+  });
+
+  const { port } = server.address() as import("node:net").AddressInfo;
+  const api = new Api(`http://127.0.0.1:${port}`);
+
+  // Warm a keep-alive connection, then reset reused sockets before replying.
+  await api.check();
+  expect(gets).toBe(1);
+  mode = "reset-reused";
+  api.forgetProtocol();
+  // Both `#check` (GET /v1) and `spaceCount` (GET /v1/spaces) hit a reset pooled socket and recover once.
+  expect(await api.spaceCount("tok")).toBe(3);
+  expect(gets).toBeGreaterThanOrEqual(4);
+
+  // A write (POST) hitting a reset keep-alive socket must fail without repeating.
+  posts = 0;
+  await expect(api.openGrant({ id: "g1", auth: "a1" })).rejects.toThrow();
+  expect(posts).toBe(1);
+
+  // A GET retries at most once when even a fresh connection is reset.
+  mode = "reset-always";
+  gets = 0;
+  api.forgetProtocol();
+  await expect(api.check()).rejects.toThrow("No server answers at this address");
+  expect(gets).toBe(2);
+});
+
+test("join sync reports exact progress from server remaining counts and omits totals on older servers", async () => {
+  const world = new World(3);
+  const a = await world.add("laptop");
+  for (let i = 1; i <= 8; i++) {
+    write(a.store, `personal/note/n${i}/index.md`, `# Note ${i}\n`);
+  }
+  await a.cycle();
+
+  // Direct API check: `/changes` reports exact `remaining` after each page.
+  const b = await world.add("desktop");
+  const api = new SpaceApi(new Api("http://server", world.fetch), b.membership);
+  const p1 = await api.changes({ seq: 0 });
+  expect(p1.commits).toHaveLength(3);
+  expect(p1.more).toBe(true);
+  expect(p1.remaining).toBe(5);
+  const p2 = await api.changes({ seq: p1.commits.at(-1)!.seq });
+  expect(p2.commits).toHaveLength(3);
+  expect(p2.more).toBe(true);
+  expect(p2.remaining).toBe(2);
+  const p3 = await api.changes({ seq: p2.commits.at(-1)!.seq });
+  expect(p3.commits).toHaveLength(2);
+  expect(p3.more).toBe(false);
+  expect(p3.remaining).toBe(0);
+
+  // SpaceSync reports `{ received, total }` while pulling and clears progress when done.
+  const seen: ({ received: number; total?: number } | undefined)[] = [];
+  const inFlight: ({ received: number; total?: number } | undefined)[] = [];
+  b.sync.onProgress = (progress) => {
+    seen.push(progress ? { ...progress } : undefined);
+    inFlight.push(b.sync.status().progress);
+  };
+  await b.sync.sync();
+  expect(b.sync.status().progress).toBeUndefined();
+  const defined = seen.filter((p): p is { received: number; total?: number } => p !== undefined);
+  expect(defined.length).toBeGreaterThanOrEqual(4);
+  expect(defined[0]).toEqual({ received: 0, total: 8 });
+  expect(defined.at(-1)).toEqual({ received: 8, total: 8 });
+  expect(defined.every((p) => p.total === 8)).toBe(true);
+  expect(seen.at(-1)).toBeUndefined();
+  expect(inFlight.at(-1)).toBeUndefined();
+
+  // Against an older server that omits `remaining`, progress reports `received` without guessing `total`.
+  const c = await world.add("older-client");
+  const withoutRemaining = async (url: string, init?: RequestInit) => {
+    const response = await world.fetch(url, init);
+    if (!url.includes("/changes?")) return response;
+    const body = (await response.json()) as Record<string, unknown>;
+    delete body.remaining;
+    return Response.json(body);
+  };
+  const olderSync = new SpaceSync(c.store, c.membership, withoutRemaining);
+  const olderSeen: ({ received: number; total?: number } | undefined)[] = [];
+  olderSync.onProgress = (progress) => olderSeen.push(progress ? { ...progress } : undefined);
+  await olderSync.sync();
+  const olderDefined = olderSeen.filter(
+    (p): p is { received: number; total?: number } => p !== undefined,
+  );
+  expect(olderDefined.length).toBeGreaterThanOrEqual(2);
+  expect(olderDefined.every((p) => p.total === undefined && p.received > 0)).toBe(true);
+  expect(olderDefined.at(-1)).toEqual({ received: 8 });
 });

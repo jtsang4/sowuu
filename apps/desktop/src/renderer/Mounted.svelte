@@ -11,9 +11,16 @@
     props: P;
     /** Shown instead when the extension fails. */
     fallback?: Snippet;
+    onfailure?: () => void;
   }
-  const { mount, props, fallback }: Props = $props();
+  const { mount, props, fallback, onfailure }: Props = $props();
   let failure = $state<string | null>(null);
+
+  function fail(error: unknown): void {
+    console.error(error);
+    failure = (error as Error).message;
+    onfailure?.();
+  }
 
   const fill =
     (create: Mount<P>): Attachment<HTMLElement> =>
@@ -28,16 +35,20 @@
             return;
           }
           untrack(() => {
-            if (mounted.update) return mounted.update(next);
-            mounted.destroy();
-            target.replaceChildren();
-            mounted = create(target, next);
+            try {
+              if (mounted.update) return mounted.update(next);
+              mounted.destroy();
+              target.replaceChildren();
+              mounted = create(target, next);
+            } catch (error) {
+              // What it drew before belongs to another version.
+              fail(error);
+            }
           });
         });
         return () => mounted.destroy();
       } catch (error) {
-        console.error(error);
-        failure = (error as Error).message;
+        fail(error);
         return undefined;
       }
     };

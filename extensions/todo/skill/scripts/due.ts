@@ -12,8 +12,21 @@ function day(offset = 0): string {
   return `${date.getFullYear()}-${two(date.getMonth() + 1)}-${two(date.getDate())}`;
 }
 
+function endOf(due: string): number {
+  const trimmed = due.trim();
+  if (trimmed.length === 10) return Date.parse(`${trimmed}T23:59:59.999`);
+  return Date.parse(trimmed.replace(" ", "T"));
+}
+
+function isOverdue(due: string, today: string): boolean {
+  const trimmed = due.trim();
+  if (trimmed.length === 10) return trimmed < today;
+  const at = endOf(trimmed);
+  return !Number.isNaN(at) && at <= Date.now();
+}
+
 export default defineScript({
-  description: "Lists tasks that are due soon or late, the most urgent first.",
+  description: "Lists tasks that are due soon or overdue, the most urgent first.",
   input: {
     within: { type: "number", default: 7, description: "Days from today" },
     project: { type: "resource", of: "project", description: "Only those of this project" },
@@ -31,13 +44,21 @@ export default defineScript({
       tasks.filter((t) => DATE.test(dueOf(t))),
       tasks.filter((t) => !DATE.test(dueOf(t))),
     ];
+    const placeOf = (due: string): [number, number] => {
+      const end = endOf(due);
+      return isOverdue(due, today) ? [0, -end] : [1, end];
+    };
     const soon = dated
       .filter((task) => dueOf(task).slice(0, 10) <= last)
-      .sort((a, b) => dueOf(a).localeCompare(dueOf(b)));
+      .sort((a, b) => {
+        const [ap, at] = placeOf(dueOf(a));
+        const [bp, bt] = placeOf(dueOf(b));
+        return ap - bp || at - bt;
+      });
     for (const task of soon) {
       const { status, assignee } = task.meta;
-      const late = dueOf(task).slice(0, 10) < today ? "late" : "";
-      const about = [status, assignee, late]
+      const overdue = isOverdue(dueOf(task), today) ? "overdue" : "";
+      const about = [status, assignee, overdue]
         .filter((v): v is string => typeof v === "string" && v !== "")
         .join(", ");
       console.log(`${dueOf(task)}  ${task.title}  (${about})\n    ${task.dir}`);

@@ -1,0 +1,25 @@
+{
+  "name": "diaria",
+  "description": "Escalas avulsas. A resposta vai direto a quem chamou. Não há tarifa.",
+  "collections": {
+    "convites": [
+      { "id": "c38", "date": "{{day-3}}", "local": "Casa do Caju", "brl": 140, "horario": "17:00–23:00", "status": "encerrado" }
+    ]
+  },
+  "deeds": {
+    "aceitar": {
+      "description": "Assumir o turno inteiro",
+      "input": { "id": "required" },
+      "outward": true,
+      "costs": false,
+      "sets": { "collection": "convites", "id": "$id", "record": { "status": "aceito" } }
+    },
+    "recusar": {
+      "description": "Devolver a vaga à fila de profissionais",
+      "input": { "id": "required" },
+      "outward": true,
+      "costs": false,
+      "sets": { "collection": "convites", "id": "$id", "record": { "status": "recusado" } }
+    }
+  }
+}

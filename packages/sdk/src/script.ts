@@ -28,6 +28,8 @@ export interface Outcome {
 
 /** What a script gets. Everything else is as in any program: the present directory, files, and output. */
 export interface ScriptCall<F extends Fields = Fields> extends Omit<Context, "log" | "resources"> {
+  /** A directory shared by this extension's collector and scripts on this device. It never syncs. */
+  localDir(): Promise<string>;
   /** The options of the command line, checked against `input`. */
   input: InputOf<F>;
   /** Where the skill is, for files that come with it, such as `join(skillDir, "assets/report.html")`. */
@@ -58,6 +60,8 @@ export interface ScriptCall<F extends Fields = Fields> extends Omit<Context, "lo
 export interface ScriptDefinition<F extends Fields = Fields> {
   /** One sentence that says what it does. It is shown with `--help`. */
   description: string;
+  /** Runs unattended even when started by hand. Changes to the page for agents wait for review. */
+  background?: boolean;
   /** Options. `limit: { type: "number" }` is written as `--limit 20`. */
   input?: F;
   /**

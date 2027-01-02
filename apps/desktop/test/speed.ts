@@ -1,4 +1,4 @@
-/** Measures how the app feels with much content: `node test/speed.ts [sessions]` */
+/** Measures how the app feels with much content: `node apps/desktop/test/speed.ts [sessions]` */
 import * as fs from "node:fs";
 import { join } from "node:path";
 import { setTimeout } from "node:timers/promises";
@@ -49,7 +49,11 @@ try {
 
   started = Date.now();
   const { page } = await demo.open("laptop");
-  await page.locator("figure circle").first().waitFor();
+  await page.getByRole("heading", { level: 1 }).filter({ hasNotText: "Checking…" }).waitFor();
+  await page
+    .getByRole("region", { name: "Changes" })
+    .getByText(/\d[\d,]* new/)
+    .waitFor();
   report["start until the overview is complete, ms"] = Date.now() - started;
 
   /** From a click until the next picture that contains the result. */

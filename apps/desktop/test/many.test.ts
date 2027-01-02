@@ -1,4 +1,7 @@
-import type { Page } from "playwright";
+import * as fs from "node:fs";
+import { join } from "node:path";
+import { DatabaseSync } from "node:sqlite";
+import type { ElectronApplication, Page } from "playwright";
 import { afterAll, beforeAll, expect, test, vi } from "vite-plus/test";
 import { Demo } from "./demo.ts";
 import { writeSessions } from "./sessions.ts";
@@ -7,6 +10,7 @@ import { writeSessions } from "./sessions.ts";
 const demo = new Demo();
 const errors: string[] = [];
 
+let app: ElectronApplication;
 let page: Page;
 let written = 0;
 
@@ -15,17 +19,17 @@ const eventually = (check: () => void | Promise<void>) =>
 const button = (name: string | RegExp) => page.getByRole("button", { name, exact: true });
 const sidebar = (name: string) =>
   page.getByRole("navigation").getByRole("button", { name: new RegExp(`^${name}`) });
-const list = () => page.getByRole("listbox", { name: "Resources" });
+const list = () => page.getByRole("listbox", { name: "Items" });
 const rows = () => list().getByRole("option");
 const chosen = () => list().getByRole("option", { selected: true });
 const says = (text: string) => page.getByRole("status").getByText(text, { exact: true }).waitFor();
 const total = (n: number) => says(`${n.toLocaleString("en")} in total`);
 const tab = (name: string) => page.getByRole("tab", { name, exact: true });
-const projects = () => page.getByRole("group", { name: "Projects" }).getByRole("button");
+const projects = () => page.getByRole("group", { name: "Folders" }).getByRole("button");
 const SHOP = "/home/me/code/storefront";
 /** Opens one project from the list of all. */
 async function openProject(name: string) {
-  await tab("Projects").click();
+  await tab("Folders").click();
   await projects().filter({ hasText: name }).click();
 }
 /** Goes back to all conversations. */
@@ -40,9 +44,12 @@ const listed = async (...args: string[]) =>
 beforeAll(async () => {
   written = writeSessions(demo.sessions("laptop"), false);
   await demo.cli("laptop", "init", "--root", demo.root("laptop"), "--name", "laptop");
-  await demo.cli("laptop", "sub", "add", "agent-sessions/claude-code");
-  await eventually(async () => expect(await listed("agent-session")).toBe(written));
-  ({ page } = await demo.open("laptop"));
+  const { id } = JSON.parse(
+    await demo.cli("laptop", "--json", "sub", "add", "agent-sessions/claude-code"),
+  ) as { id: string };
+  await demo.cli("laptop", "sub", "run", id);
+  expect(await listed("agent-session")).toBe(written);
+  ({ app, page } = await demo.open("laptop"));
   page.setDefaultTimeout(process.env.CI ? 45_000 : 6000);
   page.on("pageerror", (error) => errors.push(error.message));
 }, 120_000);
@@ -52,7 +59,7 @@ afterAll(async () => {
 });
 
 test("the agents of a session are part of it, and open in place", async () => {
-  await sidebar("Agent sessions").click();
+  await sidebar("Conversations").click();
   await total(written);
   await page.getByLabel(/^Search in/).fill("reproduce race");
   await rows().first().click();
@@ -72,7 +79,7 @@ test(
   "a long list is narrowed down, and all of it is chosen, deleted and brought back",
   { timeout: 180_000 },
   async () => {
-    await sidebar("Agent sessions").click();
+    await sidebar("Conversations").click();
     await total(written);
     const inShop = await listed("agent-session", "--where", `project=${SHOP}`);
     await openProject("storefront");
@@ -82,7 +89,7 @@ test(
     await button("Delete").click();
     await page.getByText("Nothing here").waitFor();
     expect(await listed("agent-session")).toBe(written - inShop);
-    await button("Undo").click();
+    await button(/^Undo/).click();
     await total(inShop);
 
     // Only a part of the list is loaded, and everything is chosen.
@@ -103,10 +110,9 @@ test(
     await total(inShop);
     await page.getByLabel("Search in Deleted").fill("race");
     await eventually(async () => {
-      for (const title of await page
-        .locator("div.min-h-14 .font-medium.truncate")
-        .allTextContents())
-        expect(title).toContain("race");
+      const titles = await page.locator("div.min-h-14 div.font-medium").allTextContents();
+      expect(titles.length).toBeGreaterThan(0);
+      for (const title of titles) expect(title).toContain("race");
     });
     const some = await page.getByRole("checkbox").count();
     expect(some).toBeGreaterThan(1);
@@ -125,7 +131,7 @@ test(
 );
 
 test("sessions of a period are shown, searched and chosen", async () => {
-  await sidebar("Agent sessions").click();
+  await sidebar("Conversations").click();
   await tab("All").click();
   await total(written);
   const dayBefore = (days: number) => {
@@ -160,9 +166,34 @@ test("sessions of a period are shown, searched and chosen", async () => {
   await total(written);
 });
 
+test("what is due later is not in the past days", async () => {
+  const ask = join(demo.root("laptop"), "skills/questions/scripts/ask.ts");
+  const question = (title: string, days: number) => {
+    const until = new Date();
+    until.setDate(until.getDate() + days);
+    const day = new Intl.DateTimeFormat("sv").format(until);
+    const given = ["--title", title, "--otherwise", "It stays as it is.", "--until", day];
+    return demo.cli("laptop", "run", ask, ...given, "--next", "Tell the harbour.");
+  };
+  await question("Which berth is ours today?", 0);
+  await question("Which colour gets the boat?", 14);
+  await sidebar("Questions").click();
+  await total(2);
+  const period = page.getByLabel("Time", { exact: true });
+  for (const name of ["Past 7 days", "Today"]) {
+    await period.selectOption(name);
+    await total(1);
+    await rows().filter({ hasText: "berth" }).waitFor();
+    expect(await period.locator("option:checked").textContent()).toBe(name);
+    await page.getByRole("heading", { name: "Questions", exact: true }).waitFor();
+  }
+  await period.selectOption("Any time");
+  await total(2);
+});
+
 test("sessions are shown by project, also when they are searched", async () => {
-  await sidebar("Agent sessions").click();
-  await tab("Projects").click();
+  await sidebar("Conversations").click();
+  await tab("Folders").click();
   await eventually(async () => expect(await projects().count()).toBe(5));
   const inShop = await listed("agent-session", "--where", `project=${SHOP}`);
   expect(await projects().filter({ hasText: "storefront" }).textContent()).toContain(
@@ -173,7 +204,7 @@ test("sessions are shown by project, also when they are searched", async () => {
   // It stays like this in other places, and the arrow keys go through it.
   await sidebar("Everything").click();
   await rows().first().waitFor();
-  await sidebar("Agent sessions").click();
+  await sidebar("Conversations").click();
   await page.getByLabel(/^Search in/).fill("reproduce race");
   await page.getByLabel(/^Search in/).press("ArrowDown");
   await eventually(async () =>
@@ -198,12 +229,12 @@ test("the command that continues a session is copied", async () => {
   await rows().first().click();
   await button("Copy the command to continue").click();
   await page.getByText(/^Command copied/).waitFor();
-  const copied = await page.evaluate(() => navigator.clipboard.readText());
+  const copied = await app.evaluate(({ clipboard }) => clipboard.readText());
   expect(copied).toMatch(/^cd '\/home\/me\/code\/[\w-]+' && claude --resume [0-9a-f-]{36}$/);
 });
 
 test("some of a list are chosen with the mouse and with the keyboard", async () => {
-  await sidebar("Agent sessions").click();
+  await sidebar("Conversations").click();
   await total(written);
   const at = (n: number) => rows().nth(n);
   await at(1).click();
@@ -230,7 +261,7 @@ test("some of a list are chosen with the mouse and with the keyboard", async () 
   await list().press(" ");
   await says("2 selected");
   await sidebar("Everything").click();
-  await sidebar("Agent sessions").click();
+  await sidebar("Conversations").click();
   await total(written);
 });
 
@@ -250,4 +281,43 @@ test("more of the list stays loaded when something is opened, and a search can g
   await total(written);
   await rows().first().click();
   expect(await page.getByLabel("Search in Everything").inputValue()).toBe("find cause");
+});
+
+test("both palette and list search warn while files are still being indexed", async () => {
+  demo.write("laptop", "personal/note/locked/index.md", "# Locked\n\nBody.\n");
+  demo.write("laptop", "personal/note/locked/extra.md", "Extra text.\n");
+  await demo.cli("laptop", "scan");
+  await demo.cli("laptop", "daemon", "stop");
+  const home = demo.home("laptop");
+  const db = new DatabaseSync(join(home, "state.db"));
+  const rev = db
+    .prepare("SELECT data FROM revisions WHERE path = 'personal/note/locked' LIMIT 1")
+    .get() as { data: string };
+  const { files } = JSON.parse(rev.data) as {
+    files: { path: string; hash: string; chunks?: string[] }[];
+  };
+  const extra = files.find((f) => f.path === "extra.md")!;
+  const chunk = extra.chunks?.[0] ?? extra.hash;
+  const blob = join(home, "blobs", chunk.slice(0, 2), chunk);
+  db.exec("DELETE FROM unflushed; DELETE FROM search_w_rows WHERE path = 'personal/note/locked'");
+  db.close();
+  // Nobody can read a directory as a file, on any system.
+  fs.renameSync(blob, `${blob}.aside`);
+  fs.mkdirSync(blob);
+  try {
+    await demo.cli("laptop", "status");
+    await sidebar("Everything").click();
+    await page.getByLabel("Search in Everything").fill("locked");
+    await page.getByText("Still indexing files. Results may be incomplete.").waitFor();
+    await page.keyboard.press("ControlOrMeta+k");
+    await page.getByRole("dialog").getByRole("combobox").fill("locked");
+    await page
+      .getByRole("dialog")
+      .getByText("Still indexing files. Results may be incomplete.")
+      .waitFor();
+    await page.keyboard.press("Escape");
+  } finally {
+    fs.rmdirSync(blob);
+    fs.renameSync(`${blob}.aside`, blob);
+  }
 });

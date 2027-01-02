@@ -4,7 +4,7 @@ set -euo pipefail
 dir=$(mktemp -d)
 user="sowuu-test-$$"
 chmod 755 "$dir"
-sudo useradd -m -d "$dir/home" "$user"
+sudo useradd -m -s /bin/bash -d "$dir/home" "$user"
 uid=$(id -u "$user")
 cleanup() {
   sudo loginctl disable-linger "$user" || true
@@ -38,13 +38,17 @@ ready() {
   exit 1
 }
 
+printf '%s\n' 'echo started >> "$HOME/shell-starts"' | as_user tee "$dir/home/.bash_profile" >/dev/null
 sudo systemctl start "user@$uid.service"
 service install --root "$dir/home/context" | grep 'loginctl enable-linger'
 unit is-enabled
 ready
+as_user grep -q started "$dir/home/shell-starts"
 sudo loginctl enable-linger "$user"
+printf '%s\n' 'echo restarted >> "$HOME/shell-starts"' | as_user tee "$dir/home/.bash_profile" >/dev/null
 as_user kill -KILL "$pid"
 ready "$pid"
+as_user grep -q restarted "$dir/home/shell-starts"
 sudo systemctl restart "user@$uid.service"
 ready "$pid"
 service uninstall --json

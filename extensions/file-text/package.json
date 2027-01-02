@@ -1,0 +1,27 @@
+{
+  "name": "file-text",
+  "version": "0.1.0",
+  "private": true,
+  "license": "MIT",
+  "type": "module",
+  "scripts": {
+    "typecheck": "tsc -p ."
+  },
+  "dependencies": {
+    "htmlparser2": "12.0.0",
+    "unpdf": "3.1.1"
+  },
+  "devDependencies": {
+    "@sowuu/sdk": "workspace:*"
+  },
+  "sowuu": {
+    "title": "File text",
+    "description": "Reads text from PDFs, Word, OpenDocument, and Excel. Recognises text in pictures and scanned PDFs on macOS, in pictures on Linux when Tesseract is installed, and not on Windows.",
+    "api": 1,
+    "owns": [],
+    "collector": "src/collector.ts",
+    "translations": {
+      "zh": "zh.json"
+    }
+  }
+}

@@ -23,7 +23,7 @@
   <Dialog title={question} onclose={() => (asking = false)}>
     <p class="mb-5 text-muted">{consequence}</p>
     <div class="flex justify-end gap-2">
-      <Button onclick={() => (asking = false)}>{t("Cancel")}</Button>
+      <Button autofocus onclick={() => (asking = false)}>{t("Cancel")}</Button>
       <Button
         kind="danger"
         onclick={() => {

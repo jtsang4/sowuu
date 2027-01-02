@@ -1,0 +1,36 @@
+{
+  "name": "mail",
+  "description": "Heather's email (heather.pryde@example.com). Mail to the farm address glenavon@example.com lands here too.",
+  "collections": {
+    "messages": [
+      { "id": "m1", "date": "{{day-6}}T19:52", "from": "glenavon@example.com", "to": "office@hendersonsplumbing.example.com", "subject": "cylinder at the cottage", "text": "Hi can someone come and look at the hot water cylinder at our cottage 238 Moss Valley Rd, its leaking at the bottom. Tenant is Jess 021 555 0176 she can send photos. Cheers Graeme Pryde", "sent": true },
+      { "id": "m2", "date": "{{day-4}}T10:15", "from": "office@hendersonsplumbing.example.com", "to": "glenavon@example.com", "subject": "RE: cylinder at the cottage", "text": "Hi Graeme,\n\nThanks for the photos Jess sent through. Sounds like the cylinder has had it unfortunately. We can supply and fit a new 180L low pressure cylinder for $1,850 + GST.\n\nEarliest we can get out is {{day+3:weekday}} {{day+3}} at 8am. Let us know and we'll lock it in.\n\nCheers\nKaren\nHendersons Plumbing & Gas", "unread": true },
+      { "id": "m3", "date": "{{day-18}}T16:40", "from": "rob@kbstockandstation.example.com", "to": "glenavon@example.com", "subject": "Account sale - cull ewes", "text": "Hi Graeme and Heather\n\nAccount sale from today's sale at the Kelvin Bridge yards:\n\n186 cull MA ewes @ $118.50 = $22,041.00\nless commission 4.5% $991.85\nless yard fees $186.00\nNet $20,863.15, paid to your farm account Friday.\n\n4 of the ewes you drafted were too lame to truck, I left them in the Swamp paddock - might be worth a look, might be killers.\n\nGood sale for culls. Talk soon about the steers.\nRob" },
+      { "id": "m4", "date": "{{day-3}}T09:02", "from": "lynne@glenholmcatering.example.com", "to": "heather.pryde@example.com", "subject": "Price update", "text": "Hi all,\n\nDue to rising food and wage costs our function prices are going up from 1 March. Our standard buffet is now $55.00 per head incl GST. Existing bookings will move to the new pricing, sorry! We've held off as long as we could.\n\nThanks for understanding,\nLynne\nGlenholm Catering" },
+      { "id": "m5", "date": "{{day-2}}T20:47", "from": "heather.pryde@example.com", "to": "lynne@glenholmcatering.example.com", "subject": "Re: Price update", "text": "Thanks Lynne. Is dessert still in that, like the quote? And we'll have about 6 gluten free, one is a proper coeliac.\nHeather (Moss Valley Hall)", "sent": true },
+      { "id": "m6", "date": "{{day-1}}T14:20", "from": "lynne@glenholmcatering.example.com", "to": "heather.pryde@example.com", "subject": "Re: Re: Price update", "text": "Hi Heather!\n\nYes you're all booked in for {{day+19:weekday}} the {{day+19}}, can't wait, it's going to be a great night! Final numbers to me by {{day+5}} please :)\n\nLynne", "unread": true },
+      { "id": "m7", "date": "{{day-7}}T08:31", "from": "sandra.moffat@example.org", "to": "heather.pryde@example.com", "subject": "hall dinner", "text": "Hi Heather, Keith and I would love to come to the hall dinner, so 2 please. I'm gluten free if that's possible. Sandra" },
+      { "id": "m8", "date": "{{day-6}}T21:05", "from": "mere.aitken@example.org", "to": "heather.pryde@example.com", "subject": "Centenary!", "text": "Kia ora Heather, Callum and I will be there, 2 of us! Mere" },
+      { "id": "m9", "date": "{{day-5}}T12:12", "from": "lorraine.bell@example.org", "to": "heather.pryde@example.com", "subject": "Re: Moss Valley Hall 100 years", "text": "So sorry Heather, we can't make the dinner, we're in Nelson that week with Dave's sister. Have a wonderful night and take lots of photos. Lorraine" },
+      { "id": "m10", "date": "{{day-4}}T17:33", "from": "sue.hendry@example.org", "to": "heather.pryde@example.com", "subject": "dinner", "text": "Hi Heather, just to say Jim and I are still coming to the dinner, did Bev get us down? Sue" },
+      { "id": "m11", "date": "{{day-14}}T11:00", "from": "office@ratacourt.example.com", "to": "heather.pryde@example.com", "subject": "Rata Court News - March", "text": "RATA COURT NEWS\n\n- Happy hour Fridays 4pm in the lounge, all welcome.\n- The podiatrist visits on the 2nd Tuesday, book with Sharon.\n- Letters about the annual fee review have been posted to all residents and families this week.\n- Thank you to the Lions for the new garden seats.\n\nMaree, Sharon and the team" },
+      { "id": "m12", "date": "{{day-3}}T08:00", "from": "reception@kbaudiology.example.com", "to": "heather.pryde@example.com", "subject": "Appointment reminder - Alistair McLeod", "text": "This is a reminder of Alistair McLeod's hearing aid review with Anna on {{day+9:weekday}} {{day+9}} at 10:30am at Kelvin Bridge Audiology, 8 Main St.\n\nIf you need to change this appointment please reply to this email or phone 03 555 0158.", "unread": true },
+      { "id": "m13", "date": "{{day-9}}T06:00", "from": "news@sheepbeeffarmer.example.org", "to": "glenavon@example.com", "subject": "This week: lamb schedules, facial eczema warning", "text": "Lamb schedules steady at $8.10/kg. Spore counts rising in the north, watch your stock. Wool: crossbred prices firm slightly at the last auction.", "unread": true },
+      { "id": "m14", "date": "{{day-10}}T19:40", "from": "kirsty.pryde@example.com", "to": "heather.pryde@example.com", "subject": "photos!", "text": "Isla's first steps, had to send. xx K\n[3 photos]" }
+    ]
+  },
+  "deeds": {
+    "send": {
+      "description": "Sends an email from heather.pryde@example.com",
+      "input": { "to": "required", "subject": "required", "text": "required", "replyTo": "optional" },
+      "outward": true,
+      "costs": false,
+      "adds": { "collection": "messages", "record": { "from": "heather.pryde@example.com", "to": "$to", "subject": "$subject", "text": "$text", "replyTo": "$replyTo", "sent": true } }
+    },
+    "mark_read": {
+      "description": "Marks a message as read",
+      "input": { "id": "required" },
+      "sets": { "collection": "messages", "id": "$id", "record": { "unread": false } }
+    }
+  }
+}

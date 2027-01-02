@@ -1,9 +1,10 @@
+import { createHash } from "node:crypto";
 import * as fs from "node:fs";
+import { text } from "node:stream/consumers";
 import { pathToFileURL } from "node:url";
-import { parseArgs } from "node:util";
+import { isDeepStrictEqual, parseArgs } from "node:util";
 import type { Field, Fields, Json, Values } from "@sowuu/sdk";
 import type { InputOf, Outcome, ScriptCall, ScriptDefinition } from "@sowuu/sdk/script";
-import { INDEX, safeFileName, safeId } from "@sowuu/core";
 import type { ScriptApi } from "@sowuu/core/core";
 import { format } from "@sowuu/core/document";
 import { checkContent } from "@sowuu/core/extensions/answers";
@@ -12,14 +13,17 @@ import { validate } from "@sowuu/core/extensions/fields";
 import { setting } from "@sowuu/core/extensions/manifest";
 import { perform } from "@sowuu/core/extensions/perform";
 import { describeError } from "@sowuu/core/extensions/protocol";
+import { BACKGROUND } from "@sowuu/core/extensions/process";
 import type { Client } from "@sowuu/core/ipc";
-import { isWithin } from "@sowuu/core/names";
+import { INDEX, isWithin, pathOf, safeFileName, safeId, typeOf } from "@sowuu/core/names";
 import { encodeFiles } from "@sowuu/core/wire";
 import { z } from "zod";
-import { pathAt, placeOf, shown, uriAt } from "./places.ts";
+import { exposeCommand } from "./launch.ts";
+import { nearby, pathAt, placeOf, shown, uriAt } from "./places.ts";
 
 const definitionSchema = z.object({
   description: z.string().trim().min(1),
+  background: z.boolean().optional(),
   // They are written as `--name value`.
   input: z
     .record(z.string().regex(/^(?!help$|no-)[a-z][\w-]*$/i, "Not a valid name"), setting)
@@ -35,11 +39,39 @@ export interface LoadedScript {
   definition: ScriptDefinition;
 }
 
-/** Compiles a script and reads what it says about itself. This does not run it. */
-export async function loadScript(client: Client, file: string): Promise<LoadedScript> {
+/** A process that only reads gets the code in the address itself. */
+const isFile = (bundle: string) => !bundle.startsWith("data:");
+const versionOf = (bundle: string) => {
+  const code = isFile(bundle)
+    ? fs.readFileSync(bundle)
+    : Buffer.from(bundle.slice(bundle.indexOf(",") + 1), "base64");
+  return createHash("sha256").update(code).digest("hex");
+};
+
+/** Compile without importing the module. Even top-level statements must wait for the caller. */
+export async function scriptVersion(client: Client, file: string): Promise<string> {
+  const { bundle } = await client.openScript({ file: pathAt(file) });
+  try {
+    return versionOf(bundle);
+  } finally {
+    if (isFile(bundle)) fs.rmSync(bundle, { force: true });
+  }
+}
+
+/** Compiles a script and reads what it says about itself. */
+export async function loadScript(
+  client: Client,
+  file: string,
+  expected?: string,
+): Promise<LoadedScript> {
   const { id, bundle, ...place } = await client.openScript({ file });
   try {
-    const module = (await import(pathToFileURL(bundle).href)) as { default?: unknown };
+    if (expected !== undefined && expected !== versionOf(bundle)) {
+      throw new Error("The script has changed. Nothing was run");
+    }
+    const module = (await import(isFile(bundle) ? pathToFileURL(bundle).href : bundle)) as {
+      default?: unknown;
+    };
     const { error } = definitionSchema.safeParse(module.default ?? {});
     if (error) {
       const [issue] = error.issues;
@@ -50,7 +82,7 @@ export async function loadScript(client: Client, file: string): Promise<LoadedSc
     }
     return { id, ...place, definition: module.default as ScriptDefinition };
   } finally {
-    fs.rmSync(bundle, { force: true });
+    if (isFile(bundle)) fs.rmSync(bundle, { force: true });
   }
 }
 
@@ -64,7 +96,12 @@ export async function runScript(
   file: string,
   args: string[],
   actor: string,
-): Promise<{ outcome: Outcome | null } | null> {
+  {
+    ifVersion,
+    inputJson,
+    readOnly,
+  }: { ifVersion?: string; inputJson?: boolean; readOnly?: boolean } = {},
+): Promise<{ outcome: unknown; reminds: boolean } | null> {
   // In the trial space, an error shows the line in the source.
   const inTrial = process.env.SOWUU_DEV === "1";
   if (inTrial) process.setSourceMapsEnabled(true);
@@ -77,35 +114,58 @@ export async function runScript(
         "the directory of that file, so put that in front",
     );
   }
-  const { id, device, skillDir, definition } = await loadScript(client, path);
+  exposeCommand();
+  const { id, device, skillDir, definition } = await loadScript(client, path, ifVersion);
   const { description, input: fields = {} } = definition;
   const command = `sowuu run ${shown(file)}`;
-  const input = readOptions({ command, description, fields }, args, root);
+  const input = inputJson
+    ? await jsonOptions(fields, args, root)
+    : readOptions({ command, description, fields }, args, root);
   if (!input) return null;
   const services = servicesFor(client, id, actor);
   await checkExists(fields, input, root, services.resources);
   // Whoever reads the output may have had enough, such as `head`. The script still finishes its work.
   for (const stream of [process.stdout, process.stderr]) stream.on("error", () => {});
+  const inherited = inBackground();
+  // A limited agent's parent has already registered the background work with Sowuu.
+  const background = definition.background || (inherited && !readOnly);
+  if (background) await client.working({ pid: process.pid, running: true });
   try {
+    if (background && !inherited) process.env[BACKGROUND] = "1";
     const outcome = await definition.run({
       input: input as InputOf<Fields>,
       device,
       skillDir,
       ...services,
     });
-    return { outcome: outcome ?? null };
+    const saved = outcome as Partial<Outcome> | null | undefined;
+    const reminds =
+      typeof saved?.dir === "string" && typeof saved?.uri === "string"
+        ? Boolean(
+            await client
+              .answerScript({ id, method: "reminds", params: { uri: saved.uri } })
+              .catch(() => false),
+          )
+        : false;
+    return { outcome: outcome ?? null, reminds };
   } catch (error) {
     // Only what the author did not mean to throw needs a trace.
     const isMeant =
       error instanceof Error && (error.name === "Unavailable" || error.constructor === Error);
     if (inTrial && !isMeant) console.error(error);
     throw new Error(describeError(error), { cause: error });
+  } finally {
+    if (background && !inherited) delete process.env[BACKGROUND];
+    if (background) await client.working({ pid: process.pid, running: false });
   }
 }
 
 const kindOf = ({ type, options }: Field) =>
   options ? options.join("|") : type === "resource" ? "path" : type;
 const textOf = (value: Json) => (typeof value === "string" ? value : JSON.stringify(value));
+
+/** Whether an extension started this command, and not the user or an agent that they talk to. */
+export const inBackground = (): boolean => process.env[BACKGROUND] !== undefined;
 
 /** One line for each option, in columns. */
 function describeOptions(fields: Fields): string[] {
@@ -148,6 +208,23 @@ export function readOptions(
   }
 }
 
+/** Arrays stay arrays, including commas inside an entry. Only resource paths change into addresses. */
+async function jsonOptions(fields: Fields, args: string[], root: string): Promise<Values> {
+  if (args.length) throw new Error("With --input-json put all script options in the JSON object");
+  const given = z.record(z.string(), z.json()).parse(JSON.parse(await text(process.stdin)));
+  for (const [name, value] of Object.entries(given)) {
+    if (fields[name]?.type === "resource" && typeof value === "string") {
+      given[name] = uriAt(root, value) ?? value;
+    }
+  }
+  const valid = validate(fields, given);
+  for (const [name, value] of Object.entries(given)) {
+    if (!isDeepStrictEqual(valid[name], value))
+      throw new Error(`Use the declared JSON type for "${name}"`);
+  }
+  return valid;
+}
+
 /** `--name value` for each input. A list is written with commas, or as the same option several times. */
 function readInput(fields: Fields, args: string[], root: string): Values {
   const options = Object.fromEntries(
@@ -162,18 +239,23 @@ function readInput(fields: Fields, args: string[], root: string): Values {
     if (field.type === "list") return [name, (all as string[]).join(",")];
     const last = all.at(-1) as Json;
     if (field.type !== "resource" || last === "") return [name, last];
-    const uri = uriAt(root, last as string);
-    const type = uri?.split("/").slice(3).join("/") ?? "";
-    if (!uri || !isWithin(type, field.of ?? "")) throw noContent(name, field, last as string);
-    return [name, uri];
+    return [name, addressFor(`--${name}`, field, last as string, root)];
   });
   return validate(fields, Object.fromEntries(given) as Values);
 }
 
-const noContent = (name: string, { of }: Field, path: string) =>
+/** The address for a field that refers to content, which people name by its path. */
+export function addressFor(name: string, field: Field, path: string, root: string): string {
+  const uri = uriAt(root, path);
+  const type = uri ? typeOf(pathOf(uri)) : "";
+  if (!uri || !isWithin(type, field.of ?? "")) throw noContent(name, field, path);
+  return uri;
+}
+
+export const noContent = (name: string, { of }: Field, path: string, hint?: string) =>
   new Error(
-    `--${name}: There is no ${of ?? "content"} at ${path}. ` +
-      `Give the path of its directory, as \`sowuu ls${of ? ` ${of}` : ""}\` prints it`,
+    `${name}: There is no ${of ?? "content"} at ${path}. ` +
+      (hint ?? `Give the path of its directory, as \`sowuu ls${of ? ` ${of}` : ""}\` prints it`),
   );
 
 /** Whoever names content means something that exists. */
@@ -186,30 +268,37 @@ async function checkExists(
   for (const [name, field] of Object.entries(fields)) {
     const uri = input[name];
     if (field.type !== "resource" || typeof uri !== "string" || (await read(uri))) continue;
-    throw noContent(name, field, placeOf(root, uri));
+    throw noContent(`--${name}`, field, placeOf(root, uri), nearby(root, uri));
   }
 }
 
-/** The path comes first, because the next command needs it. */
-export const describeOutcome = (
-  { dir, message, tentative }: Outcome,
-  isOnlyHere: boolean,
-): string =>
-  [
+/**
+ * The path comes first, because the next command needs it. By now the work is done, so a script that returns
+ * something else must not look as if it had failed, or somebody does the work twice.
+ */
+export const describeOutcome = (outcome: unknown, isOnlyHere: boolean, reminds = false): string => {
+  const { dir, message, tentative } = Object(outcome) as Partial<Outcome>;
+  if (typeof dir !== "string") {
+    const text = message ?? outcome;
+    return typeof text === "string" ? text : JSON.stringify(text, null, 2);
+  }
+  return [
     shown(dir),
     message,
+    reminds && "A reminder comes 4 hours before, unless they have already seen it on the Overview.",
     tentative && "Offline: another device may have been first.",
     isOnlyHere && "Only on this device: it receives changes and sends none.",
   ]
     .filter(Boolean)
     .join("\n");
+};
 
 /** The same answers as the collector gets, and changes of what belongs to the extension. */
 function servicesFor(
   client: Client,
   id: string,
   actor: string,
-): Pick<ScriptCall, "safeId" | "safeFileName" | "settings" | "secrets" | "resources"> {
+): Pick<ScriptCall, "safeId" | "safeFileName" | "settings" | "secrets" | "localDir" | "resources"> {
   const ask = async <M extends keyof ScriptApi>(
     method: M,
     params: Parameters<ScriptApi[M]>[0],
@@ -218,12 +307,14 @@ function servicesFor(
   return {
     safeId,
     safeFileName,
+    localDir: () => ask("localDir", undefined),
     settings: { get: async (name) => (await ask("setting", name)) ?? undefined },
     secrets: { get: async (name) => (await ask("secret", name)) ?? undefined },
     resources: {
       list: (prefix) => ask("list", prefix),
       read: (uri) => ask("read", uri),
       search: (query, options = {}) => ask("search", { query, ...options }),
+      changes: (request = {}) => ask("changesSince", request),
       async create(type, creation, input = {}) {
         const valid = validate(creation.input ?? {}, input as Values);
         const answer = await creation.run({ input: valid, actor });

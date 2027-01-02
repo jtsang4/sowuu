@@ -1,6 +1,6 @@
 <script lang="ts">
-  import { Button, Logo, provideContent, t } from "@sowuu/ui";
-  import { app, live } from "./core.svelte.ts";
+  import { Button, locale, Logo, provideContent, t } from "@sowuu/ui";
+  import { app, live, onResourceChange, sayError } from "./core.svelte.ts";
   import { content } from "./extensions.svelte.ts";
   import { navigation } from "./navigation.svelte.ts";
   import Toasts from "./Toasts.svelte";
@@ -17,6 +17,36 @@
     },
   });
 
+  /** Times without a zone are read where the person is, also by devices that are somewhere else. */
+  let reported: string | undefined;
+  let isReporting = false;
+  const zoneHere = () => Intl.DateTimeFormat().resolvedOptions().timeZone;
+  async function here() {
+    // A window that somebody else uses in the background does not say where the person is.
+    if (app.state.phase !== "ready" || !document.hasFocus()) return;
+    if (isReporting || reported === zoneHere()) return;
+    isReporting = true;
+    try {
+      let zone: string;
+      // One at a time, so that a slow report cannot arrive after the one that follows it.
+      do {
+        zone = reported = zoneHere();
+        await window.sowuu.call("here", { zone, language: locale });
+      } while (zone !== zoneHere() && document.hasFocus());
+    } catch {
+      // A background process from before an update does not know it.
+      reported = undefined;
+    } finally {
+      isReporting = false;
+    }
+  }
+  $effect(() => {
+    reported = undefined;
+    void here();
+    // A report from another device can arrive while this window still has focus.
+    return onResourceChange(() => (reported = undefined));
+  });
+
   /** Links work the same wherever they are: in texts, in extension pages and in the app itself. */
   function followLink(event: MouseEvent) {
     const link = (event.target as Element).closest?.("a[href]");
@@ -28,6 +58,7 @@
   }
 </script>
 
+<svelte:window onfocus={here} onpointerdown={here} onkeydown={here} />
 <svelte:document onclick={followLink} />
 
 {#if app.state.phase === "ready"}
@@ -38,7 +69,7 @@
   <div class="drag flex h-full flex-col items-center justify-center gap-3 px-10 text-center">
     <Logo size={44} />
     <h1 class="wide mt-3 text-title font-semibold">{t("Sowuu could not start")}</h1>
-    <p class="no-drag max-w-lg text-muted select-text">{app.state.message}</p>
+    <p class="no-drag max-w-lg text-muted select-text">{sayError(app.state.message)}</p>
     <Button onclick={() => location.reload()}>{t("Try again")}</Button>
   </div>
 {:else}

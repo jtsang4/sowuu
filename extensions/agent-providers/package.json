@@ -12,7 +12,7 @@
   },
   "sowuu": {
     "title": "Agent providers",
-    "description": "Lets other extensions give work to Claude Code, Codex, Antigravity, or Pi, with your login on this device. The agent can read and change everything that you can.",
+    "description": "Gives work to your agent on this device. Claude Code and Codex can work with limited rights. Antigravity and Pi require full rights.",
     "api": 1,
     "skill": "skill",
     "translations": {
@@ -32,6 +32,17 @@
         ],
         "perDevice": true
       },
+      "rights": {
+        "type": "enum",
+        "label": "Default rights",
+        "description": "Limited: the agent can change only your content in Sowuu, and asks in its answer before anything else, such as sending a message. Full: it can do all that you can, without asking. Codex can read all your files in both cases.",
+        "options": [
+          "limited",
+          "full"
+        ],
+        "default": "limited",
+        "perDevice": true
+      },
       "model": {
         "type": "string",
         "label": "Model",
@@ -42,6 +53,24 @@
         "type": "string",
         "label": "Path of the program",
         "description": "Only if Sowuu does not find the chosen agent",
+        "perDevice": true
+      },
+      "claudeMcp": {
+        "type": "text",
+        "label": "MCP servers for limited Claude Code runs",
+        "description": "JSON for --mcp-config. Only trusted servers. They run with your rights. Leave out secrets.",
+        "perDevice": true
+      },
+      "claudeAllow": {
+        "type": "list",
+        "label": "MCP tools to allow in Claude Code",
+        "description": "Names for --allowedTools, such as mcp__inbox__lookup",
+        "perDevice": true
+      },
+      "codexMcp": {
+        "type": "text",
+        "label": "MCP servers for limited Codex runs",
+        "description": "One mcp_servers.name = { ... } per line for -c, with enabled_tools. Only trusted servers. They run with your rights. Leave out secrets.",
         "perDevice": true
       }
     }

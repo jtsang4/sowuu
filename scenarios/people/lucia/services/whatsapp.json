@@ -1,0 +1,76 @@
+{
+  "name": "whatsapp",
+  "description": "El WhatsApp del móvil de Lucía (el de la pelu y el suyo es el mismo)",
+  "collections": {
+    "contactos": [
+      { "id": "k1", "name": "Mamá", "phone": "+34 600 000 101" },
+      { "id": "k2", "name": "Noe 👰", "phone": "+34 600 000 102" },
+      { "id": "k3", "name": "Vane pelu", "phone": "+34 600 000 103" },
+      { "id": "k4", "name": "Dani", "phone": "+34 600 000 104" },
+      { "id": "k5", "name": "Ángel casero", "phone": "+34 600 000 105" },
+      { "id": "k6", "name": "Reme", "phone": "+34 600 000 106" },
+      { "id": "k7", "name": "Sonia mechas", "phone": "+34 600 000 107" },
+      { "id": "k8", "name": "Cris", "phone": "+34 600 000 108" },
+      { "id": "k9", "name": "Sandra prima", "phone": "+34 600 000 109" },
+      { "id": "k10", "name": "Érika pelu", "phone": "+34 600 000 110" },
+      { "id": "k11", "name": "Amparo", "phone": "+34 600 000 111" },
+      { "id": "k12", "name": "Maite Ebro", "phone": "+34 600 000 112" },
+      { "id": "k13", "name": "Paco fontanero", "phone": "+34 600 000 113" },
+      { "id": "k14", "name": "Yoli", "phone": "+34 600 000 114" }
+    ],
+    "messages": [
+      { "id": "w1", "date": "{{day-40}}T21:52", "chat": "Reme", "from": "Reme", "text": "Lu perdona q te escriba a estas horas, me pica muchisimo la nuca y detras de las orejas y lo tengo rojo, es normal??", "unread": false },
+      { "id": "w2", "date": "{{day-40}}T21:58", "chat": "Reme", "from": "Lucía", "text": "Ay Reme!! aclarate con agua fria sin champu y mañana a primera hora a la farmacia q te den algo. mañana te llamo", "unread": false },
+      { "id": "w3", "date": "{{day-38}}T10:20", "chat": "Reme", "from": "Reme", "text": "Gracias guapa ya se me ha quitado el picor, q susto 😅", "unread": false },
+
+      { "id": "w4", "date": "{{day-30}}T12:02", "chat": "Maite Ebro", "from": "Maite Ebro", "text": "Lucía te he mandado al correo las tarifas nuevas. Sube el color, lo siento muchísimo 😔", "unread": false },
+      { "id": "w5", "date": "{{day-30}}T13:40", "chat": "Maite Ebro", "from": "Lucía", "text": "vaya tela... bueno q le vamos a hacer. gracias Maite", "unread": false },
+
+      { "id": "w6", "date": "{{day-24}}T09:05", "chat": "Ángel casero", "from": "Ángel casero", "text": "Lucía mañana a las 10 va Paco a lo del baño, déjale la llave a la vecina", "unread": false },
+      { "id": "w7", "date": "{{day-22}}T20:31", "chat": "Ángel casero", "from": "Lucía", "text": "Angel buenas, Paco cambio el grifo del lavabo pero la cisterna sigue perdiendo agua, dijo q volvia con una pieza. Se lo recuerda usted? gracias", "unread": false },
+      { "id": "w8", "date": "{{day-22}}T21:10", "chat": "Ángel casero", "from": "Ángel casero", "text": "Ya le digo", "unread": false },
+
+      { "id": "w9", "date": "{{day-15}}T18:12", "chat": "Sonia mechas", "from": "Sonia mechas", "text": "Hola Lucia!! me apuntas el sabado {{day+12}} a las 9 y media para mechas? q el domingo tengo la comunion de mi sobrina y quiero ir mona jaja", "unread": false },
+      { "id": "w10", "date": "{{day-15}}T18:40", "chat": "Sonia mechas", "from": "Lucía", "text": "Apuntada guapa!! 😘", "unread": false },
+
+      { "id": "w11", "date": "{{day-12}}T23:01", "chat": "Sandra prima", "from": "Sandra prima", "text": "tia vas con Dani a la boda?? yo voy sola, nos ponemos juntas y q les den 😂", "unread": false },
+      { "id": "w12", "date": "{{day-12}}T23:15", "chat": "Sandra prima", "from": "Lucía", "text": "jajajaja hecho. y dejame el vestido azul porfa", "unread": false },
+      { "id": "w13", "date": "{{day-12}}T23:16", "chat": "Sandra prima", "from": "Sandra prima", "text": "tuyo es 💙", "unread": false },
+
+      { "id": "w14", "date": "{{day-10}}T14:22", "chat": "Noe 👰", "from": "Noe 👰", "text": "Lu q te parece este tocado?? [foto]", "unread": false },
+      { "id": "w15", "date": "{{day-10}}T14:30", "chat": "Noe 👰", "from": "Lucía", "text": "precioso!!! traelo a la prueba", "unread": false },
+
+      { "id": "w16", "date": "{{day-9}}T16:48", "chat": "Cris", "from": "Cris", "text": "Lu al final somos 3 damas eh, Laura la prima de Jose, Yoli y yo. Bea ya no viene (no preguntes 🙊). Y Maribel tambien quiere q la peines jajaja preparate", "unread": false },
+      { "id": "w17", "date": "{{day-9}}T17:05", "chat": "Cris", "from": "Lucía", "text": "madre mia jajaja vale apuntado", "unread": false },
+
+      { "id": "w18", "date": "{{day-5}}T08:12", "chat": "Érika pelu", "from": "Érika pelu", "text": "Lucia perdona mañana no puedo ir q tengo la recuperacion de ingles en el insti 🙈🙈", "unread": false },
+      { "id": "w19", "date": "{{day-5}}T08:30", "chat": "Érika pelu", "from": "Lucía", "text": "suerte!!! ya me contaras 🍀", "unread": false },
+
+      { "id": "w20", "date": "{{day-4}}T21:03", "chat": "Noe 👰", "from": "Lucía", "text": "Noe cuantas sois al final para peinar? y a q hora es la iglesia? q tengo q cerrar la agenda del sabado", "unread": false },
+
+      { "id": "w21", "date": "{{day-3}}T23:40", "chat": "Dani", "from": "Dani", "text": "hola lu. q tal estas. sigo invitado a lo de tu hermana? me he comprado traje jaja", "unread": false },
+
+      { "id": "w22", "date": "{{day-2}}T19:40", "chat": "Vane pelu", "from": "Vane pelu", "text": "Lu te he dejado el pedido de Ebro empezado en la web con lo mio. Los oxidantes ya los he puesto, los 6 de siempre q son de las dos. Añade lo tuyo q yo no se lo q te falta. Cierran el jueves a las 2 eh!!", "unread": false },
+      { "id": "w23", "date": "{{day-2}}T20:15", "chat": "Mamá", "from": "Mamá", "text": "HIJA LA PASTILLA NUEVA ES ANTES O DESPUES DEL DESAYUNO", "unread": false },
+      { "id": "w24", "date": "{{day-2}}T20:16", "chat": "Mamá", "from": "Lucía", "text": "con el desayuno mama, te lo he puesto en el calendario de la cocina", "unread": false },
+
+      { "id": "w25", "date": "{{day-1}}T13:05", "chat": "Mamá", "from": "Mamá", "text": "TE HE DEJADO UN TAPER DE LENTEJAS EN LA PELU CON LA VANE", "unread": false }
+    ]
+  },
+  "deeds": {
+    "send": {
+      "description": "Manda un mensaje de WhatsApp a un contacto",
+      "input": { "to": "required", "text": "required" },
+      "outward": true,
+      "costs": false,
+      "adds": { "collection": "messages", "record": { "chat": "$to", "from": "Lucía", "text": "$text", "sent": true } }
+    },
+    "read": {
+      "description": "Marca un mensaje como leído",
+      "input": { "id": "required" },
+      "outward": false,
+      "costs": false,
+      "sets": { "collection": "messages", "id": "$id", "record": { "unread": false } }
+    }
+  }
+}

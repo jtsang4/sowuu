@@ -5,6 +5,7 @@ import { delimiter, dirname, join } from "node:path";
 import { promisify } from "node:util";
 import { call } from "@sowuu/core/ipc";
 import { afterAll, expect, test } from "vite-plus/test";
+import { removeDir } from "../../core/test/remove-dir.ts";
 
 // What reaches people: `SOWUU_COMMAND` is the program inside a packaged app or installed with npm.
 const COMMAND = process.env.SOWUU_COMMAND ?? "";
@@ -78,7 +79,7 @@ function writeExtension(repo: string): void {
 afterAll(async () => {
   if (!COMMAND) return;
   await sowuu("daemon", "stop");
-  fs.rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
+  removeDir(dir);
 });
 
 test.runIf(COMMAND)("runs, compiles pages and installs extensions", async () => {

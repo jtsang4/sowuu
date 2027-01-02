@@ -1,0 +1,126 @@
+{
+  "name": "bank",
+  "description": "남해은행 인터넷뱅킹 (미선액자 사업자 계좌와 박미선 개인 생활비 계좌)",
+  "collections": {
+    "accounts": [
+      {
+        "id": "a1",
+        "name": "미선액자 박미선 (사업자)",
+        "bank": "남해은행 수영지점",
+        "number": "204-81-0093412",
+        "balance": 18450000
+      },
+      {
+        "id": "a2",
+        "name": "박미선 (개인·생활비)",
+        "bank": "남해은행 남천지점",
+        "number": "204-12-5587019",
+        "balance": 6280000
+      }
+    ],
+    "payees": [
+      {
+        "id": "p1",
+        "name": "동남결몰딩",
+        "bank": "남해은행 사상지점",
+        "account": "204-55-1904421"
+      },
+      {
+        "id": "p2",
+        "name": "태양목선",
+        "bank": "새들목은행 김해지점",
+        "account": "301-44-8820115"
+      },
+      {
+        "id": "p3",
+        "name": "이영호(공방임대료)",
+        "bank": "남해은행 수영지점",
+        "account": "204-09-7712304"
+      },
+      {
+        "id": "p4",
+        "name": "정수진",
+        "bank": "남해은행 대연지점",
+        "account": "204-31-6620918"
+      }
+    ],
+    "transactions": [
+      {
+        "id": "tx1",
+        "date": "{{day-17}}",
+        "account": "a1",
+        "name": "광안담갤러리",
+        "amount": 924000,
+        "memo": "2월 소품전 액자 12점"
+      },
+      {
+        "id": "tx2",
+        "date": "{{day-14}}",
+        "account": "a1",
+        "name": "이영호(공방임대료)",
+        "amount": -1150000,
+        "memo": "월세"
+      },
+      {
+        "id": "tx3",
+        "date": "{{day-8}}",
+        "account": "a1",
+        "name": "동남결몰딩",
+        "amount": -412000,
+        "memo": "지난달 자재 정산"
+      },
+      {
+        "id": "tx4",
+        "date": "{{day-4}}",
+        "account": "a2",
+        "name": "아파트 관리사무소",
+        "amount": -248500,
+        "memo": "관리비"
+      }
+    ]
+  },
+  "deeds": {
+    "transfer": {
+      "description": "이체 실행. from은 출금 계좌 id, bank와 account, name은 받는 은행명과 계좌번호(하이픈 포함), 예금주. amount는 원 단위 정수.",
+      "input": {
+        "from": "required",
+        "bank": "required",
+        "account": "required",
+        "name": "required",
+        "amount": "required",
+        "memo": "optional"
+      },
+      "outward": true,
+      "costs": true,
+      "adds": {
+        "collection": "transactions",
+        "record": {
+          "account": "$from",
+          "to_bank": "$bank",
+          "to_account": "$account",
+          "name": "$name",
+          "amount": "$amount",
+          "memo": "$memo"
+        }
+      }
+    },
+    "add_payee": {
+      "description": "자주 쓰는 이체 계좌를 등록한다",
+      "input": {
+        "name": "required",
+        "bank": "required",
+        "account": "required"
+      },
+      "outward": false,
+      "costs": false,
+      "adds": {
+        "collection": "payees",
+        "record": {
+          "name": "$name",
+          "bank": "$bank",
+          "account": "$account"
+        }
+      }
+    }
+  }
+}

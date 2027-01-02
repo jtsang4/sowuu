@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { INDEX } from "@sowuu/core/names";
   import { Button, exactTime, t } from "@sowuu/ui";
   import Compare from "./Compare.svelte";
   import { call, live, Task } from "./core.svelte.ts";
@@ -17,7 +18,8 @@
   const unshown = $derived(conflict.unshown ?? []);
   const devices = live("devices", () => ({}));
   const device = $derived(
-    devices.data?.find(({ slug }) => slug === conflict.device)?.name ?? conflict.device,
+    devices.data?.find(({ slug, id }) => slug === conflict.device || id === conflict.device)
+      ?.name ?? conflict.device,
   );
   const titles = $derived<[string, string]>([
     t("Current version"),
@@ -25,6 +27,7 @@
   ]);
   /** With several files, the buttons stand below all of them. */
   const single = $derived(conflict.files.length === 1);
+  const singleFile = $derived(single && conflict.files[0] !== INDEX ? conflict.files[0] : null);
 </script>
 
 {#snippet choose(side: number)}
@@ -35,7 +38,9 @@
 
 <section class="mt-6 rounded-xl bg-warn-soft p-4 shadow-[inset_0_0_0_1px_var(--warn-line)]">
   <h2 class="font-semibold text-warn">
-    {t("{device} changed this at the same time", { device })}
+    {singleFile
+      ? t("{device} changed {file} at the same time", { device, file: singleFile })
+      : t("{device} changed this at the same time", { device })}
   </h2>
   <p class="mt-0.5 text-muted">
     {#if conflict.needsDownload}
@@ -59,6 +64,7 @@
         {revision}
         conflict={conflict.id}
         {file}
+        showFile={file !== INDEX || !single}
         {titles}
         action={single ? choose : undefined}
       />

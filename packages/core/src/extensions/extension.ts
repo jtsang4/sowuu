@@ -1,7 +1,9 @@
 import { Unavailable } from "@sowuu/sdk";
+import type { ExtractionResult } from "@sowuu/sdk";
 import * as fs from "node:fs";
 import { join } from "node:path";
 import { isWithin, randomId } from "../names.ts";
+import { checkExtraction } from "./answers.ts";
 import { buildPart, buildUi } from "./build.ts";
 import type { Part } from "./build.ts";
 import type { Skill } from "./skills.ts";
@@ -9,9 +11,19 @@ import { platformProblem } from "./manifest.ts";
 import type { ExtensionPackage } from "./manifest.ts";
 import { ExtensionProcess } from "./process.ts";
 import type { Contributions, HostApi, Observed, PartInit, WorkerApi } from "./protocol.ts";
+import { checkSummary } from "../summary.ts";
 
 /** An author sees what their extension has done as long as they try it. */
-const IDLE = process.env.SOWUU_DEV === "1" ? null : 5 * 60_000;
+const IDLE = process.env.SOWUU_DEV === "1" ? null : 60_000;
+/** A parser can leak with every file, and the one after a hostile file gets a fresh process soon. */
+const FILES_PER_PROCESS = 10;
+
+/**
+ * Each has a process of its own. Stopping a source never interrupts an action in the same extension, and
+ * a file that somebody asks for neither waits for the queue nor dies with a broken file in it.
+ */
+type Mode = "asked" | "automatic" | "reading" | "reading-now";
+const STOPPED_BY_PAUSE: readonly Mode[] = ["automatic", "reading"];
 
 export interface ExtensionOptions {
   package: ExtensionPackage;
@@ -29,10 +41,13 @@ export interface ExtensionOptions {
 interface Running {
   process: ExtensionProcess;
   loaded: Map<Part, Promise<unknown>>;
+  calls: number;
+  done: number;
+  idle?: NodeJS.Timeout;
 }
 
 /**
- * The code of one extension on this device. Its process starts with the first call, loads only the part
+ * The code of one extension on this device. Each process starts with the first call, loads only the part
  * that the call needs, and ends when nobody has called for a while.
  */
 export class Extension {
@@ -42,15 +57,14 @@ export class Extension {
   /** What Sowuu answers to its code, wherever that runs. */
   readonly host: HostApi;
   /** What it offers, once that is known. */
-  contributions: Contributions = { sources: [], types: [], processors: [] };
+  contributions: Contributions = { sources: [], types: [], processors: [], extractors: [] };
   /** Another one after each reload, so that whoever used the old code knows. */
   readonly build = randomId(12);
   readonly #options: ExtensionOptions;
   readonly #bundles = new Map<Part, Promise<string>>();
   #page: Promise<string> | undefined;
-  #running: Running | undefined;
+  readonly #running = new Map<Mode, Running>();
   #calls = 0;
-  #idle: NodeJS.Timeout | undefined;
   #stopped = false;
   /** Until every process that it had is gone. */
   #ended: Promise<unknown> = Promise.resolve();
@@ -96,38 +110,105 @@ export class Extension {
         cause: error,
       });
     }
-    const prefixes = [...offered.sources.map((s) => s.writes), ...offered.types.map((t) => t.id)];
+    const prefixes = [
+      ...offered.sources.flatMap((s) => (s.notifies ? [] : [s.writes])),
+      ...offered.types.map((t) => t.id),
+    ];
     const foreign = prefixes.find((p) => !owns.some((o) => isWithin(p, o)));
     if (foreign) throw new Error(`It writes "${foreign}" without listing it in "owns"`);
+    const followed = offered.sources.find((s) => s.authored && s.relation === "followed");
+    if (followed) {
+      throw new Error(
+        `Source "${followed.id}" cannot set "authored" when "relation" is "followed"`,
+      );
+    }
+    for (const { id, summary, setup, params, notifies } of offered.sources) {
+      checkSummary(id, summary, params, notifies);
+      if (setup !== undefined && !/^.{1,200}$/.test(setup))
+        throw new Error(`The setup sentence of source "${id}" must be one short line`);
+    }
+    for (const { id, extensions } of offered.extractors) {
+      if (extensions.length === 0 || extensions.some((ext) => !/^\.[a-z0-9]+$/.test(ext))) {
+        throw new Error(
+          `Extractor "${id}" must list lowercase extensions with a leading dot, such as ".pdf"`,
+        );
+      }
+    }
     return (this.contributions = offered);
+  }
+
+  /** Reads one file in a process that has no network, little memory, and ends with its programs when it takes too long. */
+  async extract(
+    call: { extractor: string; path: string; name: string; size: number },
+    {
+      inBackground = false,
+      ...options
+    }: { inBackground?: boolean; timeout?: number; signal?: AbortSignal } = {},
+  ): Promise<ExtractionResult> {
+    const result = await this.#use(
+      async (running) => {
+        // That says nothing about the file.
+        await this.#load(running, "collector").catch((error: unknown) => {
+          throw new Unavailable("The extension did not start", String(error));
+        });
+        try {
+          return await running.process.call("extract", call, options);
+        } catch (error) {
+          // It can be stuck in the file, and then hears nothing.
+          if (["TimeoutError", "AbortError"].includes((error as Error).name)) this.#stop(running);
+          throw error;
+        }
+      },
+      inBackground ? "reading" : "reading-now",
+    );
+    return checkExtraction(result);
   }
 
   call<M extends keyof WorkerApi>(
     part: Part,
     method: M,
     params: Parameters<WorkerApi[M]>[0],
-    options: { timeout?: number; signal?: AbortSignal } = {},
+    options: { timeout?: number; signal?: AbortSignal; automatic?: boolean } = {},
   ): Promise<ReturnType<WorkerApi[M]>> {
-    return this.with(part, (process) => process.call(method, params, options));
+    return this.with(part, (process) => process.call(method, params, options), options.automatic);
   }
 
   /**
    * For several calls that belong together. All of them reach the same process, which remembers between
    * them what it found. If it crashes, the rest fails instead of asking a new one that knows nothing.
    */
-  with<T>(part: Part, work: (process: ExtensionProcess) => Promise<T>): Promise<T> {
-    return this.#use(async (running) => {
-      const problem = part === "collector" && platformProblem(this.package);
-      if (problem) throw new Unavailable(problem);
-      await this.#load(running, part);
-      return work(running.process);
-    });
+  with<T>(
+    part: Part,
+    work: (process: ExtensionProcess) => Promise<T>,
+    automatic = false,
+  ): Promise<T> {
+    return this.#use(
+      async (running) => {
+        const problem = part === "collector" && platformProblem(this.package);
+        if (problem) throw new Unavailable(problem);
+        await this.#load(running, part);
+        return work(running.process);
+      },
+      automatic ? "automatic" : "asked",
+    );
+  }
+
+  /** A source that watches can keep its process for weeks. Others start with the present zone. */
+  setZone(name: string): void {
+    // One that ends just now needs it no more.
+    for (const { process } of this.#running.values()) process.call("zone", name).catch(() => {});
   }
 
   /** What it has done since its process started. */
   async observed(): Promise<Observed> {
-    const nothing = { hosts: [], secrets: [], actions: [] };
-    return (await this.#running?.process.call("observed", null)) ?? nothing;
+    const empty: Observed = { hosts: [], secrets: [], actions: [] };
+    const all = await Promise.all(
+      [...this.#running.values()].map(({ process }) =>
+        process.call("observed", null).catch(() => empty),
+      ),
+    );
+    const seen = (key: keyof Observed) => [...new Set(all.flatMap((o) => o[key]))];
+    return { hosts: seen("hosts"), secrets: seen("secrets"), actions: seen("actions") };
   }
 
   /** Compiled once, however often a window asks while the device is busy. */
@@ -147,10 +228,9 @@ export class Extension {
    * Compiles a script of the skill for one run. Whoever runs it deletes the result. It is always the
    * present code, because its author sees and starts the file itself.
    */
-  async script(skill: Skill, file: string): Promise<string> {
+  script(skill: Skill, file: string, write: boolean): Promise<string> {
     const outfile = join(this.#options.buildDir, `${this.id}-${randomId(12)}-script.mjs`);
-    await buildPart(skill.dir, "script", file, outfile);
-    return outfile;
+    return buildPart(skill.dir, "script", file, outfile, write);
   }
 
   /**
@@ -176,51 +256,73 @@ export class Extension {
     return (["types", "collector"] as const).filter((part) => this.package.manifest[part]);
   }
 
-  async #use<T>(work: (running: Running) => Promise<T>): Promise<T> {
+  async #use<T>(work: (running: Running) => Promise<T>, mode: Mode = "asked"): Promise<T> {
     if (this.#stopped) throw new Error("The extension was stopped");
-    clearTimeout(this.#idle);
+    const running = this.#running.get(mode) ?? this.#start(mode);
+    clearTimeout(running.idle);
+    running.calls++;
     this.#calls++;
     try {
-      return await work((this.#running ??= this.#start()));
+      return await work(running);
     } finally {
       const { idle = IDLE } = this.#options;
-      if (--this.#calls === 0) {
-        if (this.#stopped) this.#finished.resolve();
-        else if (idle !== null) this.#idle = setTimeout(() => void this.#end(), idle).unref();
+      const isUsed = mode.startsWith("reading") && ++running.done >= FILES_PER_PROCESS;
+      // A source that watches keeps its process, but not the one for actions.
+      if (--running.calls === 0) {
+        if (isUsed) this.#stop(running);
+        else if (idle !== null) running.idle = setTimeout(() => this.#stop(running), idle).unref();
       }
+      if (--this.#calls === 0 && this.#stopped) this.#finished.resolve();
     }
   }
 
-  #start(): Running {
-    const process = new ExtensionProcess(this.host);
-    const running: Running = { process, loaded: new Map() };
-    void process.exited.then(() => {
-      if (this.#running === running) this.#running = undefined;
-    });
+  #start(mode: Mode): Running {
+    const isolation =
+      mode === "reading" ? "background" : mode === "reading-now" ? "now" : undefined;
+    // A pause also looks for leftovers by this ID, and must not take what somebody waits for.
+    const device = { asked: undefined, automatic: this.device.id, reading: this.device.id };
+    const id = mode === "reading-now" ? `${this.device.id}:now` : device[mode];
+    const process = new ExtensionProcess(this.host, id, isolation);
+    const running: Running = { process, loaded: new Map(), calls: 0, done: 0 };
+    this.#running.set(mode, running);
+    void process.exited.then(() => this.#forget(running));
     return running;
   }
 
+  /** The next call starts another one. */
+  #forget(running: Running): void {
+    clearTimeout(running.idle);
+    for (const [mode, one] of this.#running) if (one === running) this.#running.delete(mode);
+  }
+
+  #stop(running: Running): void {
+    this.#forget(running);
+    this.#ended = Promise.all([this.#ended, running.process.stop()]);
+  }
+
+  async stopAutomatic(): Promise<void> {
+    for (const [mode, running] of this.#running)
+      if (STOPPED_BY_PAUSE.includes(mode)) this.#stop(running);
+    await this.#ended;
+  }
+
   async #end(): Promise<void> {
-    clearTimeout(this.#idle);
-    const running = this.#running;
-    this.#running = undefined;
-    if (running) this.#ended = Promise.all([this.#ended, running.process.stop()]);
+    for (const running of this.#running.values()) this.#stop(running);
     await this.#ended;
   }
 
   #load(running: Running, part: Part): Promise<unknown> {
     const { process, loaded } = running;
     let loading = loaded.get(part);
+    // A busy computer hardly gets to what runs in the background.
+    const timeout = running === this.#running.get("reading") ? undefined : 30_000;
     if (!loading) {
       loading = this.#bundle(part).then((bundle) =>
-        process.call("load", { part, bundle, device: this.device }, { timeout: 30_000 }),
+        process.call("load", { part, bundle, device: this.device }, { timeout }),
       );
       loaded.set(part, loading);
       // Whatever was wrong may be gone at the next call, but Node.js loads a file only once.
-      loading.catch(() => {
-        if (this.#running === running) this.#running = undefined;
-        void process.stop();
-      });
+      loading.catch(() => this.#stop(running));
     }
     return loading;
   }
@@ -233,7 +335,7 @@ export class Extension {
     let bundle = this.#bundles.get(part);
     if (!bundle) {
       const file = join(this.#options.buildDir, `${id}-${this.build}-${part}.mjs`);
-      bundle = buildPart(this.dir, part, entry, file).then(() => file);
+      bundle = buildPart(this.dir, part, entry, file);
       this.#bundles.set(part, bundle);
     }
     return bundle;

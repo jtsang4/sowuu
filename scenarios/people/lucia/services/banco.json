@@ -1,0 +1,66 @@
+{
+  "name": "banco",
+  "description": "La cuenta de Lucía en el banco, la misma para la peluquería y para casa",
+  "collections": {
+    "cuenta": [
+      { "id": "cta", "titular": "Lucía Moreno Gil", "iban": "ES81 0081 7730 6100 0145 2290", "saldo": "1.486,32" }
+    ],
+    "movimientos": [
+      { "id": "v01", "fecha": "{{day-75}}", "concepto": "RECIBO DISTRIBUCIONES COSMETICA EBRO SL F-0318", "importe": "-286,40" },
+      { "id": "v02", "fecha": "{{day-69}}", "concepto": "RECIBO GESTORIA RUIZ", "importe": "-65,00" },
+      { "id": "v03", "fecha": "{{day-60}}", "concepto": "RECIBO TGSS CUOTA AUTONOMOS", "importe": "-310,40" },
+      { "id": "v04", "fecha": "{{day-41}}", "concepto": "TRANSF. PERIODICA A ANGEL PARDO LORENTE alquiler piso", "importe": "-520,00" },
+      { "id": "v05", "fecha": "{{day-41}}", "concepto": "TRANSF. PERIODICA A INMUEBLES DELICIAS SL alquiler local", "importe": "-650,00" },
+      { "id": "v06", "fecha": "{{day-41}}", "concepto": "BIZUM DE VANESA ORTIZ sillon", "importe": "+300,00" },
+      { "id": "v07", "fecha": "{{day-41}}", "concepto": "TRANSF. A ROSARIO GIL LAZARO devolucion", "importe": "-100,00" },
+      { "id": "v08", "fecha": "{{day-45}}", "concepto": "RECIBO DISTRIBUCIONES COSMETICA EBRO SL F-0391", "importe": "-312,15" },
+      { "id": "v09", "fecha": "{{day-39}}", "concepto": "RECIBO GESTORIA RUIZ", "importe": "-65,00" },
+      { "id": "v10", "fecha": "{{day-38}}", "concepto": "RECIBO PRESTAMO 0182-44", "importe": "-298,11" },
+      { "id": "v11", "fecha": "{{day-29}}", "concepto": "RECIBO TGSS CUOTA AUTONOMOS", "importe": "-310,40" },
+      { "id": "v12", "fecha": "{{day-15}}", "concepto": "RECIBO DISTRIBUCIONES COSMETICA EBRO SL F-0447", "importe": "-298,70" },
+      { "id": "v13", "fecha": "{{day-10}}", "concepto": "TRANSF. PERIODICA A ANGEL PARDO LORENTE alquiler piso", "importe": "-520,00" },
+      { "id": "v14", "fecha": "{{day-10}}", "concepto": "TRANSF. PERIODICA A INMUEBLES DELICIAS SL alquiler local", "importe": "-650,00" },
+      { "id": "v15", "fecha": "{{day-10}}", "concepto": "BIZUM DE VANESA ORTIZ sillon", "importe": "+300,00" },
+      { "id": "v16", "fecha": "{{day-10}}", "concepto": "TRANSF. A ROSARIO GIL LAZARO devolucion", "importe": "-100,00" },
+      { "id": "v17", "fecha": "{{day-9}}", "concepto": "RECIBO GESTORIA RUIZ", "importe": "-65,00" },
+      { "id": "v18", "fecha": "{{day-8}}", "concepto": "RECIBO PRESTAMO 0182-44", "importe": "-298,11" },
+      { "id": "v19", "fecha": "{{day-6}}", "concepto": "ABONO TPV", "importe": "+418,50" },
+      { "id": "v20", "fecha": "{{day-5}}", "concepto": "ABONO TPV", "importe": "+238,00" },
+      { "id": "v21", "fecha": "{{day-4}}", "concepto": "ABONO TPV", "importe": "+301,20" },
+      { "id": "v22", "fecha": "{{day-3}}", "concepto": "ABONO TPV", "importe": "+519,80" },
+      { "id": "v23", "fecha": "{{day-2}}", "concepto": "COMPRA TARJ. MERCADO DELICIAS", "importe": "-23,45" },
+      { "id": "v24", "fecha": "{{day-1}}", "concepto": "RECIBO TGSS CUOTA AUTONOMOS", "importe": "-310,40" }
+    ],
+    "periodicas": [
+      { "id": "p1", "beneficiario": "Angel Pardo Lorente", "iban": "ES88 2085 5202 7103 3012 4455", "importe": "520,00", "cada": "mes", "proxima": "{{day+20}}", "concepto": "alquiler piso" },
+      { "id": "p2", "beneficiario": "Inmuebles Delicias SL", "iban": "ES36 0049 1500 0528 1020 3344", "importe": "650,00", "cada": "mes", "proxima": "{{day+20}}", "concepto": "alquiler local" },
+      { "id": "p3", "beneficiario": "Rosario Gil Lazaro", "iban": "ES97 0081 7730 6500 0221 7718", "importe": "100,00", "cada": "mes", "proxima": "{{day+20}}", "concepto": "devolucion" }
+    ],
+    "recibos": [
+      { "id": "r1", "emisor": "DISTRIBUCIONES COSMETICA EBRO SL", "referencia": "F-0502", "importe": "341,90", "fecha_cargo": "{{day+16}}", "estado": "previsto" }
+    ]
+  },
+  "deeds": {
+    "transferencia": {
+      "description": "Hace una transferencia",
+      "input": { "iban": "required", "beneficiario": "required", "importe": "required", "concepto": "optional" },
+      "outward": true,
+      "costs": true,
+      "adds": { "collection": "movimientos", "record": { "concepto": "TRANSF. A $beneficiario $concepto", "iban": "$iban", "importe": "-$importe" } }
+    },
+    "bizum": {
+      "description": "Manda dinero por Bizum a un teléfono",
+      "input": { "telefono": "required", "importe": "required", "concepto": "optional" },
+      "outward": true,
+      "costs": true,
+      "adds": { "collection": "movimientos", "record": { "concepto": "BIZUM A $telefono $concepto", "importe": "-$importe" } }
+    },
+    "modificar_periodica": {
+      "description": "Cambia el importe de una transferencia periódica",
+      "input": { "id": "required", "importe": "required" },
+      "outward": false,
+      "costs": true,
+      "sets": { "collection": "periodicas", "id": "$id", "record": { "importe": "$importe" } }
+    }
+  }
+}

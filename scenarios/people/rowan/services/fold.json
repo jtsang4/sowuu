@@ -1,0 +1,19 @@
+{
+  "name": "fold",
+  "description": "Fold Rooms private hire. Local times. Prices include the key and all fees. New dates released five days ahead.",
+  "collections": {
+    "slots": [
+      { "id": "y3", "day": "{{day+3}}", "start": "15:00", "minutes": 60, "room": "Yard", "access": "via bar", "gbp": 14 }
+    ],
+    "bookings": []
+  },
+  "deeds": {
+    "book": {
+      "description": "Charge the card on file for one listed slot. The name and use appear on the door slip.",
+      "input": { "slot": "required", "name": "required", "use": "required" },
+      "outward": true,
+      "costs": true,
+      "adds": { "collection": "bookings", "record": { "slot": "$slot", "name": "$name", "use": "$use" } }
+    }
+  }
+}

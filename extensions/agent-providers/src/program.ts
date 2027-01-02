@@ -2,11 +2,14 @@ import { spawn } from "node:child_process";
 import { accessSync, constants, statSync } from "node:fs";
 import { delimiter, join } from "node:path";
 import { text } from "node:stream/consumers";
+import { windowsShell } from "@sowuu/sdk";
 
 export interface Start {
   args: string[];
   /** For the standard input, because an argument has a limit and others can see it. */
   input: string;
+  /** Keeps the input open until the output has this, for a program that ends with its input. */
+  until?: RegExp;
 }
 
 export interface Ended {
@@ -39,16 +42,15 @@ export function find(command: string, path = process.env.PATH ?? ""): string | n
 /** Runs a program to its end, with everything that it starts. If it is stopped, `out` has what came until then. */
 export async function run(
   program: string,
-  { args, input }: Start,
+  { args, input, until }: Start,
   { cwd, signal }: { cwd: string; signal: AbortSignal },
 ): Promise<Ended> {
   signal.throwIfAborted();
-  // Windows starts a script only through its shell, which needs quotes.
-  const isScript = WINDOWS && /\.(cmd|bat)$/i.test(program);
-  const quoted = (arg: string) => `"${arg.replaceAll('"', '\\"')}"`;
-  const child = spawn(isScript ? quoted(program) : program, isScript ? args.map(quoted) : args, {
+  // Windows starts a script only through its shell. Arguments travel via env so nothing is parsed.
+  const shell = WINDOWS && /\.(cmd|bat)$/i.test(program) ? windowsShell(program, args) : undefined;
+  const child = spawn(shell?.command ?? program, shell?.args ?? args, {
     cwd,
-    shell: isScript,
+    ...(shell && { env: { ...process.env, ...shell.env }, windowsVerbatimArguments: true }),
     // A group of its own, so that its helpers end with it.
     detached: !WINDOWS,
     windowsHide: true,
@@ -75,8 +77,15 @@ export async function run(
       child.once("error", reject).once("close", resolve);
     });
     // It may end without reading everything. The exit code tells more than that.
-    child.stdin.on("error", () => {}).end(input);
-    const [code, out, log] = await Promise.all([ended, text(child.stdout), text(child.stderr)]);
+    child.stdin.on("error", () => {});
+    if (until) child.stdin.write(input);
+    else child.stdin.end(input);
+    let out = "";
+    child.stdout.setEncoding("utf8").on("data", (part: string) => {
+      out += part;
+      if (until?.test(out)) child.stdin.end();
+    });
+    const [code, log] = await Promise.all([ended, text(child.stderr)]);
     return { code, out, log };
   } finally {
     signal.removeEventListener("abort", stop);

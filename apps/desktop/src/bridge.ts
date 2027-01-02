@@ -17,6 +17,8 @@ export interface Bridge {
   preferences: Preferences;
   /** The language in effect, such as `zh-CN`. The page is loaded again when it changes. */
   locale: string;
+  /** Identifies this SOWUU_HOME on this computer, empty for the default one. */
+  home: string;
   prefer(change: Partial<Preferences>): Promise<void>;
   /** `null`: this copy of the app cannot start with the system, because it is not installed. */
   startsWithSystem(): Promise<boolean | null>;
@@ -39,6 +41,8 @@ export interface Bridge {
   setUp(request: SetUpRequest): Promise<void>;
   chooseDirectory(): Promise<string | null>;
   openPath(path: string): Promise<void>;
+  /** Opens a directory for the user to put something in, and makes it if it is not there yet. */
+  openPlace(path: string): Promise<void>;
   openLink(url: string): Promise<void>;
   copy(text: string): Promise<void>;
 }
@@ -48,7 +52,9 @@ export type AppEvent =
   | { type: "state"; state: AppState }
   | { type: "preferences"; preferences: Preferences }
   /** From the menu of the system. */
-  | { type: "settings" };
+  | { type: "settings" }
+  /** From a notification. */
+  | { type: "open"; uris: string[] };
 
 export type AppState =
   | { phase: "new"; defaultRoot: string; defaultName: string }
@@ -61,6 +67,8 @@ export interface SetUpRequest {
   name: string;
   /** Joins the user's other devices instead of starting empty. */
   invite?: string;
+  /** Joins with a server address and recovery code instead of an invitation. */
+  recovery?: { server: string; code: string };
 }
 
 declare global {

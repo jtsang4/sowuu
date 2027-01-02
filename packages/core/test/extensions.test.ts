@@ -8,8 +8,12 @@ import { pathToFileURL } from "node:url";
 import { expect, onTestFinished, test, vi } from "vite-plus/test";
 import { z } from "zod";
 import { createConfig } from "../src/config.ts";
+import { setCompilerIdle } from "../src/extensions/build.ts";
 import { Core } from "../src/core.ts";
 import type { CoreOptions } from "../src/core.ts";
+import { Installer } from "../src/extensions/installer.ts";
+import { createClient, serve } from "../src/ipc.ts";
+import { pathOf } from "../src/names.ts";
 import { Settings } from "../src/settings.ts";
 import {
   commitAll,
@@ -87,7 +91,7 @@ test("a source from a Git subdirectory pulls, retries what failed and survives a
   fs.writeFileSync(file, JSON.stringify({ a: "two", b: "fixed" }));
   expect(await core.runSubscription({ id })).toMatchObject({ error: null });
   expect(core.read({ uri: "sowuu://personal/feed/b" })?.body).toBe("fixed\n");
-  expect(core.history({ uri: "sowuu://personal/feed/a" })).toHaveLength(2);
+  expect(await core.history({ uri: "sowuu://personal/feed/a" })).toHaveLength(2);
 
   // What disappears upstream stays here with a mark, until it is back.
   const gone = () => {
@@ -98,6 +102,9 @@ test("a source from a Git subdirectory pulls, retries what failed and survives a
   fs.writeFileSync(file, JSON.stringify({ a: "two", b: null }));
   await core.runSubscription({ id });
   expect(gone()).toBe(true);
+  expect(core.list({ prefix: "feed", includeGone: false, limit: 1 }).map((r) => r.uri)).toEqual([
+    "sowuu://personal/feed/a",
+  ]);
   fs.writeFileSync(file, JSON.stringify({ a: "two", b: "fixed" }));
   await core.runSubscription({ id });
   expect(gone()).toBeUndefined();
@@ -307,7 +314,99 @@ export default defineCollector((ctx) => ctx.processor({
   await core.scan();
   expect(core.status().problems).toMatchObject([{ path: "personal/digest/of/mine" }]);
   await new Promise((resolve) => setTimeout(resolve, 2500));
-  expect(core.history({ uri })).toHaveLength(1);
+  expect(await core.history({ uri })).toHaveLength(1);
+});
+
+test("a processor reacts to synced items from a source in the same extension, including gone items", async () => {
+  const dir = tempDir();
+  const dataFile = join(dir, "items.json");
+  fs.writeFileSync(dataFile, JSON.stringify({ a: "first" }));
+  files(join(dir, "combo"), {
+    "package.json": {
+      name: "combo",
+      version: "0.0.1",
+      sowuu: { title: "Combo", api: 1, collector: "index.ts", owns: ["combo-item", "combo-alert"] },
+    },
+    "index.ts": `
+import { readFileSync } from "node:fs";
+import { defineCollector } from "@sowuu/sdk";
+export default defineCollector((ctx) => {
+  ctx.source({
+    id: "pull", title: "Pull", interval: 3600, relation: "own", writes: "combo-item",
+    async changes() {
+      const data = JSON.parse(readFileSync(${JSON.stringify(dataFile)}, "utf8")) as Record<string, string | null>;
+      return {
+        items: Object.entries(data).filter(([, v]) => v).map(([id, v]) => ({ id, version: v! })),
+        deleted: Object.entries(data).filter(([, v]) => !v).map(([id]) => id),
+      };
+    },
+    async fetch({ id, version }) {
+      return { title: id, body: version };
+    },
+  });
+  ctx.processor({
+    id: "watch", title: "Watch", watches: ["combo-item", "combo-alert"],
+    async run({ changed }) {
+      return changed.map((c) => ({
+        path: "combo-alert/" + c.uri.split("/").at(-1),
+        title: c.gone ? "GONE:" + c.title : "SEEN:" + c.title,
+        body: c.gone ? "disappeared" : "present",
+      }));
+    },
+  });
+});`,
+  });
+  const core = await startCore(dir, "laptop");
+  await core.installExtension(
+    await core.inspectExtension({ source: `file:${join(dir, "combo")}` }),
+  );
+  const { id } = await core.subscribe({ extension: "combo", source: "pull" });
+  await core.runSubscription({ id });
+  await eventually(() =>
+    expect(core.read({ uri: "sowuu://personal/combo-alert/a" })?.title).toBe("SEEN:a"),
+  );
+  fs.writeFileSync(dataFile, JSON.stringify({ a: null }));
+  await core.runSubscription({ id });
+  await eventually(() =>
+    expect(core.read({ uri: "sowuu://personal/combo-alert/a" })?.title).toBe("GONE:a"),
+  );
+  // Derived output must not trigger the processor in a loop.
+  await new Promise((resolve) => setTimeout(resolve, 2500));
+  expect(await core.history({ uri: "sowuu://personal/combo-alert/a" })).toHaveLength(2);
+});
+
+test("a processor gets the day of a date where the person is now", async () => {
+  const zone = process.env.TZ;
+  onTestFinished(() => {
+    if (zone === undefined) delete process.env.TZ;
+    else process.env.TZ = zone;
+  });
+  const dir = tempDir();
+  const core = await startCore(dir, "laptop");
+  core.here({ zone: "Asia/Shanghai" });
+  const text = "---\ndate: 2027-03-05\n---\n# Spring\n";
+  core.write({ uri: "sowuu://personal/note/day", files: { "index.md": text } });
+  core.here({ zone: "America/Los_Angeles" });
+  files(join(dir, "times"), {
+    "package.json": {
+      name: "times",
+      version: "0.0.1",
+      sowuu: { title: "Times", api: 1, collector: "index.ts", owns: ["times"] },
+    },
+    "index.ts": `
+import { defineCollector } from "@sowuu/sdk";
+export default defineCollector((ctx) => ctx.processor({
+  id: "all", title: "All", watches: ["note"],
+  run: async ({ changed }) => changed.map((c) => ({ path: "times/day", title: "Time", body: String(c.updated) })),
+}));`,
+  });
+  const plan = await core.inspectExtension({ source: `file:${join(dir, "times")}` });
+  await core.installExtension(plan);
+  await eventually(() =>
+    expect(core.read({ uri: "sowuu://personal/times/day" })?.body.trim()).toBe(
+      String(Date.parse("2027-03-05T00:00-08:00")),
+    ),
+  );
 });
 
 test("a processor with an interval runs without a change, and again after a pause", async () => {
@@ -349,12 +448,18 @@ export default defineCollector((ctx) => ctx.processor({
   passed(3601_000);
   core.processors.kick(0);
   await eventually(() => expect(runs()).toHaveLength(1));
-  fs.writeFileSync(join(dir, "clock/time.txt"), "two");
-  passed(3601_000);
-  core.processors.kick(0);
-  await eventually(() => expect(core.read({ uri })?.body).toBe("two\n"));
+  // The run has only begun. It may read the file at any moment, and note its own time later.
+  fs.writeFileSync(join(dir, "clock/next.txt"), "two");
+  fs.renameSync(join(dir, "clock/next.txt"), join(dir, "clock/time.txt"));
+  await eventually(() => {
+    passed(3601_000);
+    core.processors.kick(0);
+    expect(core.read({ uri })?.body).toBe("two\n");
+  });
   // The run in between gave the same text, which is not a version.
-  expect(core.history({ uri }).filter((r) => r.available).length).toBeLessThanOrEqual(2);
+  expect(
+    (await core.history({ uri, files: true })).filter((r) => r.available).length,
+  ).toBeLessThanOrEqual(2);
 });
 
 test("what a source notices while a pull is ending is not put off until the next check", async () => {
@@ -381,13 +486,10 @@ export default defineCollector((ctx) => ctx.source({
   });
   const core = await startCore(dir, "laptop");
   await core.installExtension(await core.inspectExtension({ source: join(dir, "ticker") }));
-  const { id } = await core.subscribe({ extension: "ticker", source: "ticks" });
+  await core.subscribe({ extension: "ticker", source: "ticks" });
   const count = () =>
     Number(core.read({ uri: "sowuu://personal/tick/now" })?.body.replace(/^true /, ""));
-  await core.runSubscription({ id });
-  await core.runSubscription({ id });
-  const before = count();
-  await vi.waitFor(() => expect(count()).toBeGreaterThan(before), { timeout: 5000 });
+  await vi.waitFor(() => expect(count()).toBeGreaterThan(1), { timeout: 5000 });
 });
 
 test("a file can be read right after it was written", async () => {
@@ -395,6 +497,40 @@ test("a file can be read right after it was written", async () => {
   files(core.store.root, { "personal/note/fresh/index.md": "# Fresh\n" });
   expect(core.read({ uri: "sowuu://personal/note/fresh" })?.title).toBe("Fresh");
   expect(core.read({ uri: "sowuu://personal/note/none" })).toBeNull();
+});
+
+test("asking for a built-in extension never contacts npm, even when it is off", async () => {
+  const core = await startCore(tempDir(), "laptop");
+  const download = vi.spyOn(Installer.prototype, "stage").mockRejectedValue(new Error("Download"));
+  onTestFinished(() => {
+    download.mockRestore();
+  });
+  await core.enableExtension({ id: "agent-sessions", enabled: false });
+  for (const source of [
+    "todo",
+    "To-Do",
+    "@sowuu/todo",
+    "sowuu-todo",
+    "todos",
+    "npm:todo@latest",
+    "agent.sessions@^1",
+    "agent_sessions",
+    "AgentSessions",
+    "personal-source",
+  ]) {
+    await expect(core.inspectExtension({ source })).rejects.toThrow("built in");
+  }
+  const answerTo = (source: string) =>
+    core.inspectExtension({ source }).catch((error: Error) => error.message);
+  const builtIn = "This extension is built in: agent-sessions\n  sowuu ext enable agent-sessions";
+  expect(await answerTo("agent-sessions")).toBe(builtIn);
+  // It can also be another package, and then this is how to get it.
+  expect(await answerTo("agent-session@^1")).toBe(
+    `${builtIn}\nFor another one from npm, give npm:agent-session@^1`,
+  );
+  expect(download).not.toHaveBeenCalled();
+  await expect(core.inspectExtension({ source: "@me/todo" })).rejects.toThrow("Download");
+  await expect(core.inspectExtension({ source: "npm:todos" })).rejects.toThrow("Download");
 });
 
 test("an extension cannot pass for another one or take what belongs to it", async () => {
@@ -615,4 +751,241 @@ test("requests that arrive before the extensions run wait for them", async () =>
   expect(page).toContain("Add a task");
   expect(source.source).toBe("codex");
   await expect(core.act({ target: "nothing", action: "create" })).rejects.toThrow("not a type");
+});
+
+test("what somebody writes as a title is accepted, and older devices can read a new task", async () => {
+  const core = await startCore(tempDir(), "laptop");
+  for (let i = 0; i < 2; i++) {
+    const input = { title: "Did she call back? " + "x".repeat(120) };
+    const { uri } = await core.act({ target: "personal/todo", action: "create", input });
+    expect(core.store.read(uri)?.title).toBe(input.title);
+    expect(core.store.head(pathOf(uri))?.minFormat).toBeUndefined();
+  }
+  const note = { path: "personal/note", name: "Roof: 24/7?", text: "# Roof: 24/7?\n" };
+  const { uri } = await core.createIndex(note);
+  expect(pathOf(uri)).toBe("personal/note/Roof 24-7");
+  expect(core.store.read(uri)?.title).toBe("Roof: 24/7?");
+  await expect(core.createIndex(note)).rejects.toThrow("already in use");
+});
+
+test("startsAgent, setup, and hidden flow from SDK declarations, and invalid setup is rejected", async () => {
+  const dir = tempDir();
+  const good = join(dir, "good");
+  files(good, {
+    "package.json": feed("@me/good", "1.0.0"),
+    "src/index.ts": `
+      import { defineCollector } from "@sowuu/sdk";
+      export default defineCollector((ctx) => {
+        ctx.source({
+          id: "watch", title: "Watch", interval: 3600, relation: "own", writes: "feed",
+          startsAgent: true,
+          setup: "Check my notes at 19:00.",
+          params: {
+            token: { type: "string", hidden: true },
+            label: { type: "string" },
+          },
+          changes: async () => ({ items: [] }),
+          fetch: async () => null,
+        });
+      });`,
+  });
+  const bad = join(dir, "bad");
+  files(bad, {
+    "package.json": feed("@me/bad", "1.0.0", { owns: ["bad"] }),
+    "src/index.ts": `
+      import { defineCollector } from "@sowuu/sdk";
+      export default defineCollector((ctx) => {
+        ctx.source({
+          id: "broken", title: "Broken", interval: 3600, relation: "own", writes: "bad",
+          setup: "Line one\\nLine two",
+          changes: async () => ({ items: [] }),
+          fetch: async () => null,
+        });
+      });`,
+  });
+
+  const core = await startCore(dir, "laptop");
+  await core.installExtension(await core.inspectExtension({ source: good }));
+  const source = (await core.sources()).find((s) => s.extension === "me-good" && s.id === "watch");
+  expect(source).toMatchObject({
+    startsAgent: true,
+    setup: "Check my notes at 19:00.",
+    params: {
+      token: { hidden: true },
+      label: { type: "string" },
+    },
+  });
+  const sub = await core.subscribe({ extension: "me-good", source: "watch" });
+  expect(sub.startsAgent).toBe(true);
+  expect(core.listSubscriptions().find((s) => s.id === sub.id)?.startsAgent).toBe(true);
+
+  const failed = await core.installExtension(await core.inspectExtension({ source: bad }));
+  expect(failed.state).toBe("failed");
+  expect(failed.error).toMatch(/setup sentence.*one short line/);
+});
+
+test("commands wait while extensions start, never block pausing, and say honestly when the limit passes", async () => {
+  const dir = tempDir();
+  const gate = join(dir, "go");
+  const entered = join(dir, "entered");
+  const extDir = join(dir, "slow-ext");
+  files(extDir, {
+    "package.json": {
+      name: "slow-ext",
+      version: "1.0.0",
+      sowuu: {
+        title: "Slow",
+        api: 1,
+        collector: "./collector.ts",
+        types: "./types.ts",
+        owns: ["slow"],
+      },
+    },
+    "types.ts": `
+      import { defineTypes } from "@sowuu/sdk";
+      export default defineTypes((ctx) => ctx.type({ id: "slow", title: "Slow" }));
+    `,
+    "collector.ts": `
+      import { existsSync, writeFileSync } from "node:fs";
+      import { defineCollector } from "@sowuu/sdk";
+      writeFileSync(${JSON.stringify(entered)}, "");
+      while (!existsSync(${JSON.stringify(gate)})) Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 20);
+      export default defineCollector((ctx) => {
+        ctx.source({
+          id: "items", title: "Items", interval: 3600, relation: "own", writes: "slow",
+          changes: async () => ({ items: [{ id: "one", version: "1" }] }),
+          fetch: async () => ({ title: "One", body: "Hello" }),
+        });
+        ctx.notifier({
+          id: "bell", title: "Bell",
+          readers: () => "nobody",
+          send: async () => {},
+        });
+      });
+    `,
+  });
+
+  // First boot with gate open: install the extension, add a subscription, and start a notifier confirmation.
+  fs.writeFileSync(gate, "");
+  const home = join(dir, "home");
+  createConfig(home, { root: join(dir, "root"), name: "box" });
+  const first = new Core(home, { builtinDir: join(dir, "none") });
+  await first.start();
+  await first.installExtension(await first.inspectExtension({ source: extDir }));
+  const sub = await first.subscribe({ extension: "slow-ext", source: "items" });
+  await first.tryNotifier({ extension: "slow-ext", source: "bell" });
+  const trying = first.store.db.kv<{ tried: string; digest: string }>("tryingNotifier")!;
+  // Find the 4-digit confirmation code by checking its digest.
+  let code = "";
+  for (let n = 1000; n < 10_000; n++) {
+    if (createHash("sha256").update(`${trying.tried}:${n}`).digest("hex") === trying.digest) {
+      code = String(n);
+      break;
+    }
+  }
+  expect(code).toMatch(/^\d{4}$/);
+  await first.stop();
+
+  // Restart with gate closed and a short limit so commands hit the starting timeout deterministically.
+  fs.rmSync(gate);
+  fs.rmSync(entered, { force: true });
+  const second = new Core(home, { builtinDir: join(dir, "none"), startTimeout: 400 });
+  const server = await serve(second, () => {});
+  await second.start();
+  const client = createClient(home);
+  let secondClosed = false;
+  const closeSecond = async () => {
+    if (secondClosed) return;
+    secondClosed = true;
+    await new Promise((resolve) => server.close(resolve));
+    if (second.store.db.sql.isOpen) await second.stop();
+  };
+  onTestFinished(async () => {
+    fs.writeFileSync(gate, "");
+    await closeSecond();
+  });
+
+  // Status, live lists, and pausing answer immediately without waiting for the stuck extension.
+  expect((await client.status()).device.name).toBe("box");
+  expect((await client.listExtensions()).find((e) => e.id === "slow-ext")?.state).toBe("starting");
+  expect((await client.listSubscriptions()).map((s) => s.id)).toEqual([sub.id]);
+  await expect(client.updateSubscription({ id: sub.id, enabled: false })).resolves.toBeTruthy();
+  await expect(client.updateSubscription({ id: sub.id, enabled: true })).resolves.toBeNull();
+
+  // While the extension stays stuck past the limit, commands fail with an honest sentence.
+  await expect(client.notify({ target: "slow", on: false })).rejects.toThrow(
+    /still starting after \d+ seconds\. Try again shortly\./,
+  );
+  await expect(client.runSubscription({ id: sub.id })).rejects.toThrow(
+    /still starting after \d+ seconds\. Try again shortly\./,
+  );
+  await expect(client.confirmNotifier({ number: code })).rejects.toThrow(
+    /still starting after \d+ seconds\. Try again shortly\./,
+  );
+  // The failed confirmation did not discard the pending code.
+  expect((await client.notifications()).pending).toBe("slow-ext/bell");
+  await closeSecond();
+
+  // Restart with the normal start limit and gate closed so waiting commands never race a 400 ms timer.
+  fs.rmSync(entered, { force: true });
+  const third = new Core(home, { builtinDir: join(dir, "none") });
+  const thirdServer = await serve(third, () => {});
+  await third.start();
+  const thirdClient = createClient(home);
+  onTestFinished(async () => {
+    fs.writeFileSync(gate, "");
+    await new Promise((resolve) => thirdServer.close(resolve));
+    if (third.store.db.sql.isOpen) await third.stop();
+  });
+
+  // Wait until the worker is actually blocked on the gate, then send commands that must wait for it.
+  await eventually(() => expect(fs.existsSync(entered)).toBe(true));
+  expect((await thirdClient.listExtensions()).find((e) => e.id === "slow-ext")?.state).toBe(
+    "starting",
+  );
+  let settled = false;
+  const waiting = Promise.all([
+    thirdClient.notify({ target: "slow", on: false }),
+    thirdClient.runSubscription({ id: sub.id }),
+    thirdClient.confirmNotifier({ number: code }),
+    thirdClient.checkExtension({ id: "slow-ext" }),
+    thirdClient.listExtensions({ complete: true }),
+    thirdClient.listSubscriptions({ complete: true }),
+  ]).finally(() => {
+    settled = true;
+  });
+  // Status still answers while the other commands remain queued behind the gate.
+  expect((await thirdClient.status()).device.name).toBe("box");
+  expect(settled).toBe(false);
+  fs.writeFileSync(gate, "");
+  const [muted, state, confirmed, report, exts, subs] = await waiting;
+  expect(muted).toBe("slow");
+  expect(state.stored).toBe(1);
+  expect(confirmed.source).toBe("bell");
+  expect(report.errors).toEqual([]);
+  expect(exts.find((e) => e.id === "slow-ext")?.state).toBe("ready");
+  expect(subs.some((s) => s.id === sub.id)).toBe(true);
+});
+
+test("esbuild stops after idle and restarts cleanly for the next build", async () => {
+  const dir = tempDir();
+  setCompilerIdle(50);
+  onTestFinished(() => setCompilerIdle(15_000));
+  files(join(dir, "ext-a"), {
+    "package.json": feed("ext-a", "1.0.0", { owns: ["ext-a"] }),
+    "src/index.ts": FEED_SOURCE,
+  });
+  files(join(dir, "ext-b"), {
+    "package.json": feed("ext-b", "1.0.0", { owns: ["ext-b"] }),
+    "src/index.ts": FEED_SOURCE,
+  });
+  const core = await startCore(dir, "laptop");
+  const a = await core.inspectExtension({ source: join(dir, "ext-a") });
+  await core.installExtension({ token: a.token });
+  // Wait past the 50 ms idle timer so the background esbuild service exits.
+  await new Promise((r) => setTimeout(r, 150));
+  // Installing a second extension compiles cleanly by transparently restarting esbuild.
+  const b = await core.inspectExtension({ source: join(dir, "ext-b") });
+  await core.installExtension({ token: b.token });
+  expect(core.listExtensions().filter((e) => ["ext-a", "ext-b"].includes(e.id))).toHaveLength(2);
 });

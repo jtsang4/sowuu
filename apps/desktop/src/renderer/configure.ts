@@ -2,6 +2,9 @@ import type { ExtensionInfo } from "@sowuu/core/extensions/manager";
 import type { Fields, Values } from "@sowuu/sdk";
 import { call } from "./core.svelte.ts";
 
+export const hasSettings = ({ permissions, settings }: ExtensionInfo): boolean =>
+  Boolean(permissions.secrets?.length) || Object.keys(settings.fields).length > 0;
+
 /** Whether an extension still lacks something that only the user can enter. */
 export async function isIncomplete(extension: ExtensionInfo): Promise<boolean> {
   const { id, permissions, settings } = extension;

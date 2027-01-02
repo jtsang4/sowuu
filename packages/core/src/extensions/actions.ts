@@ -1,16 +1,24 @@
 import { Unavailable } from "@sowuu/sdk";
-import type { ActionResult, ResourceContent, Values } from "@sowuu/sdk";
+import type {
+  ActionResult,
+  OverviewCondition,
+  ResourceContent,
+  ResourceSummary,
+  Values,
+} from "@sowuu/sdk";
 import type { Outcome } from "@sowuu/sdk/script";
+import type { DateValue } from "@sowuu/ui/dates";
+import { matches, matchesAmong, overviewConditions, shownFrom, standingOf } from "../dates.ts";
 import { format, update } from "../document.ts";
 import { CANNOT_ACT, ONLY_MIRRORS } from "../messages.ts";
-import { INDEX, isWithin, pathOf, randomId, uriOf } from "../names.ts";
+import { INDEX, isWithin, pathOf, randomId, typeOf, uriOf } from "../names.ts";
 import type { Resource } from "@sowuu/sdk";
 import type { Revision } from "../model.ts";
 import type { Store } from "../store.ts";
 import { checkContent, checkResult } from "./answers.ts";
 import { validate } from "./fields.ts";
 import type { ExtensionManager } from "./manager.ts";
-import { perform, refuse } from "./perform.ts";
+import { perform, refuse, refuseUnseen } from "./perform.ts";
 import type { ChangeRequest, Latest, Place, Written } from "./perform.ts";
 import type { TypeInfo } from "./protocol.ts";
 
@@ -47,14 +55,102 @@ export class Actions implements Place {
       );
   }
 
+  /** The resources that belong on the Overview, as their types say. */
+  onOverview() {
+    return this.#itemsOf(this.types(), ({ overview }) => overview);
+  }
+
+  /** Those that would be there if their extension were on. Where another type fits, it has decided already. */
+  behindOff() {
+    const on = this.types();
+    const off = this.#manager.idleTypes().filter(({ isOff }) => isOff);
+    return this.#itemsOf(off, ({ overview }) => overview).filter(
+      ({ item }) => !on.some(({ id }) => isWithin(item.type, id)),
+    );
+  }
+
+  /** What is open after the date that its type names, the latest first, and when the next date passes. */
+  overdue(now: number) {
+    return this.#overdueOf(this.types(), now);
+  }
+
+  /** Overdue items whose extension is turned off, unless an active type covers them. */
+  overdueBehindOff(now: number) {
+    const on = this.types();
+    const off = this.#manager.idleTypes().filter(({ isOff }) => isOff);
+    return this.#overdueOf(off, now).late.filter(
+      ({ item }) => !on.some(({ id }) => isWithin(item.type, id)),
+    );
+  }
+
+  #overdueOf<T extends TypeInfo>(types: T[], now: number) {
+    const late: { item: ResourceSummary; type: T; date: DateValue }[] = [];
+    const ahead: { item: ResourceSummary; type: T; date: DateValue }[] = [];
+    let next = Infinity;
+    const isOpen = ({ date }: TypeInfo) =>
+      // An unset field rules nothing out there.
+      date?.overdue &&
+      Object.fromEntries(Object.entries(date.overdue).map(([field, v]) => [field, [...v, null]]));
+    for (const { item, type } of this.#itemsOf(types, isOpen)) {
+      if (item.conflicted) continue;
+      const standing = standingOf(item.meta, type.date!, now);
+      if (standing.state === "overdue") late.push({ item, type, date: standing.date });
+      if (standing.state === "ahead") {
+        ahead.push({ item, type, date: standing.date });
+        const enters = shownFrom(standing.date);
+        if (enters > now) next = Math.min(next, enters);
+        next = Math.min(next, standing.date.end);
+      }
+    }
+    late.sort((a, b) => b.date.end - a.date.end || b.item.updated - a.item.updated);
+    ahead.sort((a, b) => a.date.end - b.date.end || b.item.updated - a.item.updated);
+    return { late, ahead, next };
+  }
+
+  /** Each resource once, under the most specific of these types. */
+  #itemsOf<T extends TypeInfo>(all: T[], conditionOf: (type: T) => OverviewCondition | undefined) {
+    const types = all.toSorted((a, b) => b.id.length - a.id.length);
+    return types.flatMap((type) => {
+      const condition = conditionOf(type);
+      if (!condition) return [];
+      const seen = new Set<string>();
+      return overviewConditions(condition).flatMap((among) =>
+        this.#store
+          .list(type.id, { among })
+          .filter((item) => {
+            if (seen.has(item.uri)) return false;
+            if (types.find(({ id }) => isWithin(item.type, id)) !== type) return false;
+            seen.add(item.uri);
+            return true;
+          })
+          .map((item) => ({ item, type })),
+      );
+    });
+  }
+
+  /** Whether nothing is left to do about it, as far as its type says what that would be. */
+  settled() {
+    const types = this.types().sort((a, b) => b.id.length - a.id.length);
+    return (type: string, meta: Values): boolean => {
+      const { overview, date } = types.find(({ id }) => isWithin(type, id)) ?? {};
+      if (!overview && !date?.overdue) return false;
+      return !(
+        (overview && matchesAmong(meta, overview)) ||
+        (date?.overdue && matches(meta, date.overdue))
+      );
+    };
+  }
+
   /** `target` is a resource, or a type such as `todo` for the action `create`. */
   async act(request: {
     target: string;
     action: string;
     input?: Values;
     actor?: string;
+    /** The revision that the person had in front of them. */
+    seen?: string;
   }): Promise<Outcome> {
-    const { target, action, input = {}, actor = "user" } = request;
+    const { target, action, input = {}, actor = "user", seen } = request;
     const path = pathOf(target);
     const isKnown =
       action === "create" ? this.#creatable(path) : this.#typeOf(path)?.actions[action];
@@ -74,7 +170,7 @@ export class Actions implements Place {
       const extension = this.#manager.get(type.extension);
       if (!extension) throw new Error(this.#absent(path));
       return extension
-        .call(part, "act", { type: type.id, action, ...call })
+        .call(part, "act", { type: type.id, action, ...call, ...(seen !== undefined && { seen }) })
         .catch((error: Error) => {
           if (error instanceof Unavailable) error.message = CANNOT_ACT + error.message;
           throw error;
@@ -82,12 +178,13 @@ export class Actions implements Place {
     };
     const uri = uriOf(path);
     if (!definition.byCollector) {
-      return perform({ ...definition, run }, { uri, input, actor }, this, what);
+      return perform({ ...definition, run }, { uri, input, actor, seen }, this, what);
     }
     this.#refuseOnMirror();
     // What a collector did outside of Sowuu, such as sending an answer, must not happen twice.
     const valid = validate(definition.input ?? {}, input);
     const resource = this.#read(path);
+    refuseUnseen(resource, seen);
     refuse(resource, definition.when ?? {}, definition.title);
     const result = checkResult(await run({ resource, input: valid, actor }), what);
     this.#store.refresh(path);
@@ -110,6 +207,15 @@ export class Actions implements Place {
     const write = () => {
       this.#store.refresh(path);
       if (this.#store.row(path)?.head !== base) return undefined;
+      // A check without a change must not reformat the file and give an edit the caller's name.
+      if (
+        !result.delete &&
+        result.title === undefined &&
+        result.body === undefined &&
+        !Object.keys(result.set ?? {}).length &&
+        !Object.keys(result.files ?? {}).length
+      )
+        return null;
       const head = this.#apply(path, result, actor);
       return head && head.actor === actor && head.id !== base ? head.id : null;
     };
@@ -130,7 +236,7 @@ export class Actions implements Place {
   }
 
   #typeOf(path: string): (TypeInfo & { extension: string }) | undefined {
-    const bare = path.split("/").slice(1).join("/");
+    const bare = typeOf(path);
     return this.types()
       .filter((t) => isWithin(bare, t.id))
       .sort((a, b) => b.id.length - a.id.length)[0];

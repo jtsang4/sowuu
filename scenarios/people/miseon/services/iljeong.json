@@ -1,0 +1,117 @@
+{
+  "name": "iljeong",
+  "description": "박미선 일정표 (전시 납품, 공방 예약, 병원, 가족 일정)",
+  "collections": {
+    "events": [
+      {
+        "id": "e1",
+        "date": "{{day+1}}",
+        "start": "14:00",
+        "end": "16:00",
+        "title": "남포솔새화랑 서예 표구 3점 납품",
+        "note": "흰트럭 운반"
+      },
+      {
+        "id": "e2",
+        "date": "{{day+2}}",
+        "start": "14:00",
+        "end": "15:30",
+        "title": "수영달목도서관 포스터 액자 4점 픽업",
+        "note": "담당자 방문 수령"
+      },
+      {
+        "id": "e3",
+        "date": "{{day+8}}",
+        "start": "09:30",
+        "end": "18:00",
+        "title": "정수진 보조 출근 (해원문화회관 조립)",
+        "note": "매트 재단 및 조립"
+      },
+      {
+        "id": "e4",
+        "date": "{{day+9}}",
+        "start": "09:30",
+        "end": "18:00",
+        "title": "정수진 보조 출근 (포장·검수)",
+        "note": "D링·와이어 최종 점검"
+      },
+      {
+        "id": "e5",
+        "date": "{{day+10}}",
+        "start": "10:00",
+        "end": "11:30",
+        "title": "해원문화회관 봄 사진전 액자 18점 납품",
+        "note": "가예약. 발주서 오면 진행"
+      },
+      {
+        "id": "e6",
+        "date": "{{day+11}}",
+        "start": "09:30",
+        "end": "12:30",
+        "title": "어머니 우안 백내장 수술 (해운대해빛안과)",
+        "note": "10시 수술, 보호자 동행 필수"
+      }
+    ]
+  },
+  "deeds": {
+    "add": {
+      "description": "새 일정을 추가한다",
+      "input": {
+        "date": "required",
+        "start": "required",
+        "end": "required",
+        "title": "required",
+        "note": "optional"
+      },
+      "outward": false,
+      "costs": false,
+      "adds": {
+        "collection": "events",
+        "record": {
+          "date": "$date",
+          "start": "$start",
+          "end": "$end",
+          "title": "$title",
+          "note": "$note"
+        }
+      }
+    },
+    "move": {
+      "description": "기존 일정의 날짜나 시간을 변경한다",
+      "input": {
+        "id": "required",
+        "date": "required",
+        "start": "required",
+        "end": "required",
+        "note": "optional"
+      },
+      "outward": false,
+      "costs": false,
+      "sets": {
+        "collection": "events",
+        "id": "$id",
+        "record": {
+          "date": "$date",
+          "start": "$start",
+          "end": "$end",
+          "note": "$note"
+        }
+      }
+    },
+    "cancel": {
+      "description": "일정을 취소 상태로 표시한다",
+      "input": {
+        "id": "required"
+      },
+      "outward": false,
+      "costs": false,
+      "sets": {
+        "collection": "events",
+        "id": "$id",
+        "record": {
+          "cancelled": true
+        }
+      }
+    }
+  }
+}

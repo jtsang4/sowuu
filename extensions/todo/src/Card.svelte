@@ -1,6 +1,6 @@
 <script lang="ts">
   import type { ResourceSummary } from "@sowuu/sdk";
-  import { Menu, shortDate, StatusMark, t } from "@sowuu/ui";
+  import { Menu, now, parseDate, shortDate, StatusMark, t } from "@sowuu/ui";
   import type { MenuItem } from "@sowuu/ui";
   import { statusOf, text } from "./tasks.svelte.ts";
 
@@ -16,13 +16,9 @@
   const { task, project, dragging, ondrag, ontoggle, menu }: Props = $props();
   const status = $derived(statusOf(task));
   const done = $derived(status === "done");
-  const due = $derived(text(task.meta, "due"));
-  const late = $derived(!done && due !== "" && due < new Date().toLocaleDateString("sv"));
+  const due = $derived(done ? "" : text(task.meta, "due"));
+  const late = $derived((parseDate(due)?.end ?? Infinity) <= now());
   const assignee = $derived(done ? "" : text(task.meta, "assignee"));
-  const dueText = $derived.by(() => {
-    const time = Date.parse(`${due}T00:00`);
-    return Number.isNaN(time) ? due : shortDate(time);
-  });
 </script>
 
 <article
@@ -50,7 +46,11 @@
       <span class="details">
         {#if project}<span>{project}</span>{/if}
         {#if assignee}<span class="data">{assignee}</span>{/if}
-        {#if due}<time datetime={due} class={{ late }}>{dueText}</time>{/if}
+        {#if due}
+          <time datetime={due} class={{ late }}>
+            {late ? `${t("Overdue")} · ` : ""}{t("Due")} {shortDate(due)}
+          </time>
+        {/if}
       </span>
     {/if}
   </a>

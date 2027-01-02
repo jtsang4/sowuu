@@ -12,10 +12,9 @@
   },
   "sowuu": {
     "title": "{{title}}",
-    "description": "Say in one sentence what this extension brings into Sowuu.",
+    "description": "Keeps a searchable copy of {{title}}.",
     "api": 1,
     "collector": "collector.ts",
-    "types": "types.ts",
     "skill": "skill",
     "owns": [
       "{{id}}"

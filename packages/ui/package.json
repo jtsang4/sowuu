@@ -12,6 +12,7 @@
       "svelte": "./src/index.ts",
       "default": "./src/index.ts"
     },
+    "./dates": "./src/dates.ts",
     "./styles.css": "./src/styles.css"
   },
   "scripts": {

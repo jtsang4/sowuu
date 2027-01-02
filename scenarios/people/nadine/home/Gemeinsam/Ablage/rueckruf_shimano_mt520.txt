@@ -1,0 +1,15 @@
+SHIMANO SERVICE BULLETIN (GESPEICHERT {{day-18}})
+Betrifft: Hydraulischer 4-Kolben-Bremssattel BR-MT520
+Betroffene Produktionscharge: Serienpräfix K25-4 (Q4 2025)
+
+Fehlerbild:
+Am vorderen Montageauge können unter hoher Bremslast (insbesondere bei E-Lastenrädern / S-Pedelecs) Haarrisse entstehen, die zum plötzlichen Verlust der vorderen Bremswirkung führen können.
+
+Maßnahme für Werkstätten:
+1. Serienpräfix am Sattel prüfen.
+2. Betroffene Fahrräder SOFORT außer Betrieb nehmen und NICHT an Kunden oder im Verleih herausgeben!
+3. Kostenlosen Austauschsattel beim Großhändler anfordern.
+
+[Handnotiz Nadine {{day-4}}]: Geprüft an allen 4 Lastenrädern:
+- LR-1, LR-2, LR-4: nicht betroffen (andere Baujahre / Magura-Bremse).
+- LR-3 (Bullitt): BETROFFEN! Präfix K25-4198, Haarriss mit Lupe deutlich sichtbar! GESPERRT bis Ersatz von HansaVelo kommt ({{day+8}}).

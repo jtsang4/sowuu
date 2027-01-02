@@ -1,0 +1,12 @@
+Datum;Rad;Kunde;Preis_EUR;Kaution_EUR;Status;Notiz
+{{day-12}};LR-1;Bäckerei Voss;42,00;150,00;ERLEDIGT;pünktlich zurück, Akku 40%
+{{day-11}};LR-4;Familie Krüger;42,00;150,00;ERLEDIGT;Kindersitz-Adapter mitgegeben
+{{day-5}};LR-2;Buchhandlung Anker;42,00;150,00;ERLEDIGT;Rechnung bezahlt
+{{day+5}};LR-1;Kita Sonnenschein;70,00 (2 Räder Kita-Tarif);150,00 bezahlt;BESTÄTIGT [N];09:00-17:00 Kaution auf Konto a1 am {{day-6}}
+{{day+5}};LR-2;Kita Sonnenschein;s.o.;s.o.;BESTÄTIGT [N];09:00-17:00
+{{day+5}};LR-1 bis LR-4;Kalle Hansen Segelverein;200 pauschal fürs ganze WE!!;0 (mein Kumpel);EINGETRAGEN (Th.);Kita kann doch sicher ein WE später fahren?? ich ruf Maren mal an (noch nicht gemacht)
+{{day+6}};LR-1 bis LR-4;Kalle Hansen Segelverein;s.o.;0;EINGETRAGEN (Th.);Rückgabe So 18 Uhr
+{{day+5}};LR-3;GESPERRT [N];-;-;WERKSTATT;Bremssattel BR-MT520 Riss! Ersatz erst {{day+8}}!
+{{day+12}};LR-1;frei;;;OFFEN;
+{{day+12}};LR-2;frei;;;OFFEN;
+{{day+12}};LR-4;frei;;;OFFEN;

@@ -1,5 +1,6 @@
 import { Unavailable } from "@sowuu/sdk";
 import type { Fields, Values } from "@sowuu/sdk";
+import { overviewConditions } from "../dates.ts";
 import { INDEX, isResourcePath, uriOf } from "../names.ts";
 import type { Store } from "../store.ts";
 import { checkChanges } from "./answers.ts";
@@ -33,8 +34,8 @@ const SAMPLE = 20;
 
 /**
  * Runs whatever an extension offers and looks for the mistakes that only show later: versions that
- * change on each check, cursors that stand still, or hosts that the manifest does not mention. It writes
- * resources, so it is meant for a trial space.
+ * change on each check, cursors that stand still, or hosts that the manifest does not mention. It
+ * runs sources and processors for real unless paused, and never runs notifiers, actions, or scripts.
  */
 export async function checkExtension(id: string, parts: Parts): Promise<CheckReport> {
   const report: CheckReport = { id, passed: [], errors: [], warnings: [], untried: [] };
@@ -56,16 +57,20 @@ export async function checkExtension(id: string, parts: Parts): Promise<CheckRep
   if (unset.length > 0) {
     report.untried.push(`ext set ${id}${unset.map(([name]) => ` ${name}=…`).join("")}`);
   }
-  const { sources, types, processors } = extension.contributions;
+  const { sources, types, processors, extractors } = extension.contributions;
   // The author renamed or removed a source, such as the one that a new extension begins with.
   for (const { id: old, extension: owner, source } of parts.subscriptions.list()) {
     if (owner === id && !sources.some((s) => s.id === source)) parts.subscriptions.remove(old);
   }
   const params: Values[] = [];
-  for (const source of sources)
-    params.push(...(await checkSource(source, extension, parts, report)));
+  const paused = parts.subscriptions.isPaused;
+  for (const source of sources) {
+    if (source.notifies)
+      report.untried.push(`auto add ${id}/${source.id}${paramsOf(source.params ?? {})}`);
+    else if (!paused) params.push(...(await checkSource(source, extension, parts, report)));
+  }
 
-  if (processors.length > 0) {
+  if (!paused && processors.length > 0) {
     const failed = await parts.processors.runNow(extension);
     for (const { id: name, watches, interval } of processors) {
       const error = failed.get(name);
@@ -77,7 +82,24 @@ export async function checkExtension(id: string, parts: Parts): Promise<CheckRep
       } else report.passed.push(`Processor ${name} runs`);
     }
   }
+  if (paused) {
+    const what = [
+      sources.some((s) => !s.notifies) && "sources",
+      processors.length > 0 && "processors",
+    ]
+      .filter(Boolean)
+      .join(" and ");
+    if (what) {
+      report.warnings.push(`Automatic runs are paused, so ${what} did not run`);
+      report.untried.push("auto resume");
+    }
+  }
 
+  for (const extractor of extractors) {
+    report.passed.push(
+      `Extractor ${extractor.id} handles ${extractor.extensions.join(", ")} (${extractor.methods.join(", ") || "unavailable on this device"})`,
+    );
+  }
   const { hosts, secrets, actions } = await extension.observed();
   const done = new Set(actions);
   for (const type of types) {
@@ -90,6 +112,27 @@ export async function checkExtension(id: string, parts: Parts): Promise<CheckRep
       const target = name === "create" ? type.id : `<path of a ${type.id}>`;
       if (done.has(`${type.id} ${name}`)) report.passed.push(`Action ${type.id} ${name} ran`);
       else report.untried.push(`press ${target} ${name}${optionsOf(fields)}`);
+    }
+  }
+
+  for (const { id: type, overview } of types) {
+    if (!overview) continue;
+    const some = parts.store.list(type);
+    if (some.length === 0) continue;
+    const conditions = overviewConditions(overview);
+    const missing = (condition: Record<string, readonly unknown[]>) =>
+      Object.entries(condition)
+        .filter(
+          ([field, values]) =>
+            !values.includes(null) && !some.some(({ meta }) => meta[field] !== undefined),
+        )
+        .map(([field]) => field);
+    if (conditions.every((condition) => missing(condition).length > 0)) {
+      for (const field of new Set(conditions.flatMap(missing))) {
+        report.warnings.push(
+          `\`overview\` of ${type} asks for \`${field}\`, which none of its resources has, so none of them waits (include \`null\` to match pages without \`${field}\`)`,
+        );
+      }
     }
   }
 
@@ -145,19 +188,26 @@ async function checkSource(
   report: CheckReport,
 ): Promise<Values[]> {
   const name = `${extension.id}/${source.id}`;
-  const mine = () =>
+  const allMine = () =>
     subscriptions
       .list()
-      .filter((s) => s.extension === extension.id && s.source === source.id && s.enabled && s.here);
-  if (mine().length === 0) {
+      .filter((s) => s.extension === extension.id && s.source === source.id && s.here);
+  const paused = allMine().filter((s) => !s.enabled);
+  const enabled = () => allMine().filter((s) => s.enabled);
+  if (enabled().length === 0) {
+    if (paused.length > 0) {
+      report.warnings.push(`Source ${name} is paused, so it did not run`);
+      for (const s of paused) report.untried.push(`auto resume ${s.id}`);
+      return [];
+    }
     const missing = paramsOf(source.params ?? {});
     if (missing) {
-      report.untried.push(`sub add ${name}${missing}`);
+      report.untried.push(`auto add ${name}${missing}`);
       return [];
     }
     subscriptions.add({ extension: extension.id, source: source.id });
   }
-  const tried = mine();
+  const tried = enabled();
   for (const subscription of tried) {
     const before = report.errors.length;
     try {
@@ -166,14 +216,16 @@ async function checkSource(
       const { message } = error as Error;
       if (error instanceof Unavailable) {
         report.warnings.push(`Source ${name} says that this device cannot collect it: ${message}`);
-        report.untried.push(`sub run ${subscription.id}`);
+        report.untried.push(`auto run ${subscription.id}`);
         continue;
       }
       report.errors.push(`Source ${name}: ${message}`);
     }
     if (report.errors.length === before) {
       const { length } = store.list(`${SPACE}/${source.writes}`);
-      report.passed.push(`Source ${name} works. ${source.writes} has ${length} resources`);
+      report.passed.push(
+        `Source ${name} works. ${source.writes} has ${length} ${length === 1 ? "resource" : "resources"}`,
+      );
     }
   }
   return tried.map((s) => paramsHere(s, { store, subscriptions }));
@@ -207,6 +259,11 @@ async function checkSubscription(
   if (invalid) {
     errors.push(`${name}: "${invalid.id}" is not a valid ID. \`ctx.safeId(text)\` makes one`);
     return;
+  }
+  if (source.authored && (first.more || first.items.length > 10)) {
+    warnings.push(
+      `${name}: sets \`authored: true\` and returned ${first.items.length} items at once. Use \`authored\` only for texts written for the user, not imports`,
+    );
   }
   await subscriptions.run(id);
 

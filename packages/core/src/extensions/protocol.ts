@@ -1,14 +1,19 @@
-import { Unavailable } from "@sowuu/sdk";
+import { SourceError, Unavailable } from "@sowuu/sdk";
 import type {
   ActionDefinition,
   ActionResult,
   ChangedResource,
   Changes,
+  ChangesRequest,
+  ExtractionMethod,
+  ExtractionResult,
+  ExtractorDefinition,
   Fields,
   Json,
   ProcessorDefinition,
   ProcessorOutput,
   Resource,
+  ResourceChanges,
   ResourceContent,
   SourceContent,
   StoredContent,
@@ -18,11 +23,19 @@ import type {
   Values,
 } from "@sowuu/sdk";
 
+import type { Notification } from "../notifications.ts";
 import type { Part } from "./build.ts";
 
 /** What an extension registered, without its functions. */
-export interface SourceInfo extends Omit<SourceDefinition, "changes" | "fetch" | "watch"> {
+export interface SourceInfo extends Omit<
+  SourceDefinition,
+  "changes" | "fetch" | "watch" | "local"
+> {
   watches: boolean;
+  /** This source holds device-local permissions or data that can be inspected and forgotten. */
+  hasLocal?: boolean;
+  /** It brings nothing in. Sowuu gives it messages instead. */
+  notifies?: boolean;
 }
 export interface ActionInfo extends Omit<ActionDefinition, "run"> {
   /** The collector does it, so it needs what that needs of a device. */
@@ -33,11 +46,15 @@ export interface TypeInfo extends Omit<TypeDefinition, "create" | "actions"> {
   actions: Record<string, ActionInfo>;
 }
 export type ProcessorInfo = Omit<ProcessorDefinition, "run">;
+export interface ExtractorInfo extends Omit<ExtractorDefinition, "extract" | "methods"> {
+  methods: readonly ExtractionMethod[];
+}
 
 export interface Contributions {
   sources: SourceInfo[];
   types: TypeInfo[];
   processors: ProcessorInfo[];
+  extractors: ExtractorInfo[];
 }
 
 export interface PartInit {
@@ -51,16 +68,26 @@ export interface WorkerApi {
   load(init: PartInit): void;
   /** What the loaded parts registered. */
   describe(call: null): Contributions;
-  changes(call: { source: string; params: Values; cursor: Json | undefined }): Changes;
+  changes(call: {
+    source: string;
+    params: Values;
+    cursor: Json | undefined;
+    manual?: boolean;
+  }): Changes;
   fetch(call: {
     source: string;
     params: Values;
     id: string;
     version: string;
     stored: StoredContent | null;
+    cleared: boolean;
   }): SourceContent | null;
   /** Runs until cancelled. */
   watch(call: { source: string; params: Values; token: string }): void;
+  describeLocal(call: { source: string; params: Values }): string[];
+  forgetLocal(call: { source: string; params: Values }): void;
+  readers(call: { notifier: string; params: Values }): string;
+  send(call: { notifier: string; params: Values; message: Notification }): void;
   create(call: { type: string; input: Values; actor: string }): ResourceContent;
   act(call: {
     type: string;
@@ -68,10 +95,16 @@ export interface WorkerApi {
     resource: Resource;
     input: Values;
     actor: string;
+    seen?: string;
   }): ActionResult;
   process(call: { processor: string; changed: ChangedResource[] }): ProcessorOutput[];
+  extract(call: { extractor: string; path: string; name: string; size: number }): ExtractionResult;
+  /** The time zone for everything from here on. */
+  zone(name: string): void;
   /** What the extension has done since it started, for `sowuu dev check`. */
   observed(call: null): Observed;
+  /** Acknowledges delivery of all preceding cancellations. */
+  stopping(call: null): void;
 }
 
 export interface Observed {
@@ -87,17 +120,26 @@ export interface Observed {
 export interface HostApi {
   log(message: string): void;
   notify(token: string): void;
+  localDir(): string;
   secret(name: string): string | undefined;
   setting(name: string): Json | undefined;
   list(prefix: string): ResourceSummary[];
   read(uri: string): Resource | null;
   search(call: { query: string; limit?: number }): ResourceSummary[];
+  changesSince(call: ChangesRequest): ResourceChanges;
 }
 
 export type Message =
   | { type: "call"; id: number; method: string; params: unknown }
   | { type: "result"; id: number; value: unknown }
-  | { type: "error"; id: number; message: string; unavailable?: boolean }
+  | {
+      type: "error";
+      id: number;
+      message: string;
+      unavailable?: boolean;
+      hint?: string;
+      offer?: Values;
+    }
   | { type: "cancel"; id: number };
 
 /** `fetch failed` says nothing. The reason is in the cause. */
@@ -161,9 +203,19 @@ export class Peer {
       } catch (error) {
         const text = describeError(error);
         // Each side has its own copy of the class.
-        const unavailable = (error as Error | undefined)?.name === "Unavailable";
+        const { name, hint: said, offer } = (error ?? {}) as Partial<Unavailable>;
+        const unavailable = name === "Unavailable";
+        const hint =
+          (unavailable || name === "SourceError") && typeof said === "string" ? said : undefined;
         if (!controller.signal.aborted)
-          this.#send({ type: "error", id, message: text, unavailable });
+          this.#send({
+            type: "error",
+            id,
+            message: text,
+            unavailable,
+            hint,
+            ...(unavailable && offer !== undefined && { offer }),
+          });
       } finally {
         this.#running.delete(id);
       }
@@ -172,8 +224,14 @@ export class Peer {
       this.#waiting.delete(message.id);
       if (message.type === "result") waiting?.resolve(message.value);
       else {
-        const { message: text, unavailable } = message;
-        waiting?.reject(unavailable ? new Unavailable(text) : new Error(text));
+        const { message: text, unavailable, hint, offer } = message;
+        waiting?.reject(
+          unavailable
+            ? new Unavailable(text, hint, offer)
+            : hint
+              ? new SourceError(text, hint)
+              : new Error(text),
+        );
       }
     }
   }

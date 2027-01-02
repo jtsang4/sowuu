@@ -8,7 +8,6 @@ stays. So one shape repeats everywhere: **a filled dot, the core, held by lines 
 
 - The logo is a core held by two arms, which together read as an S.
 - Every icon for a kind of content holds a core in the colour of that kind.
-- The overview shows the past year as one core for each day. Its area shows how much the day left.
 
 Everything else stays quiet: cool greys, hairlines, much space, and one blue.
 
@@ -103,7 +102,7 @@ Beauty that delays reading is a fault.
 | `Rows`, `Row`           | Settings or things that belong together, inside one frame      |
 | `Problem`               | Why something failed, beside the form it belongs to            |
 | `StatusMark`, `Glyph`   | How far something is, the icon of a kind of content            |
-| `Markdown`              | The text of a resource, as the app shows it                    |
+| `Markdown`              | The text of a resource, as the app shows it, also with links   |
 | `Logo`                  | The mark of Sowuu                                              |
 
 - One primary button for each decision. Destructive actions ask first, or offer to undo.
@@ -111,6 +110,10 @@ Beauty that delays reading is a fault.
   fields and keeps them. What is shown only once closes with its own button (`required`).
 - Everything works from the keyboard, and the focus goes where the user goes.
 - A message says what happened and what the user can do. No praise and no exclamation marks.
+- The overview begins with what the person can do, and ends with what has changed. Its first sentence is true by itself.
+- What is needed for an answer comes before its buttons, and pictures after them, small (`onlyText` of `Markdown` leaves them out).
+- A button says what it does: "Show" goes to another page. A line that opens here says so with `aria-expanded`.
+- A row has one visible action besides its switch. The others are in its `Menu`.
 - `StatusMark` shows progress by shape: dashed, half, full.
 
 ## In an extension
@@ -130,3 +133,23 @@ export default defineUi((ctx) => {
 
 Style a page with a `<style>` block and the tokens above. Tailwind classes work only inside this
 repository. Pages without Svelte implement `Mount` from `@sowuu/sdk/ui` with plain DOM code.
+
+## Words
+
+| Action or thing                                           | English                       | Chinese                |
+| --------------------------------------------------------- | ----------------------------- | ---------------------- |
+| Pull content from a source                                | collect / collected           | 收集                   |
+| AI agent                                                  | agent                         | Agent                  |
+| What Sowuu runs by itself (sources, processors, routines) | Automatic / automatic runs    | 自动运行               |
+| Sowuu's daemon on this computer                           | Background process            | 后台进程               |
+| Agent runner used by automatic runs                       | Agent providers               | 后台 Agent             |
+| Pause all automatic runs                                  | Pause automatic runs / Resume | 暂停自动运行 / 恢复    |
+| Alerts from Sowuu to the user (computer or phone)         | Messages to you / reminders   | 提醒                   |
+| End a dialog vs a feature vs reminders                    | Close / Turn off / Mute       | 关闭 / 停用 / 不再提醒 |
+| View a page or folder vs launch it                        | Show / Open                   | 查看 / 打开            |
+| Clear a notice or unneeded card                           | Dismiss                       | 忽略                   |
+| Detach a source, device or extension vs delete content    | Remove / Delete               | 移除 / 删除            |
+| Mirror sync mode                                          | Read-only copy                | 只读副本               |
+| The directory holding your Sowuu files                    | Sowuu folder                  | Sowuu 文件夹           |
+| A question for the user vs an error                       | Question / error              | 问题 / 出错            |
+| A todo project vs a conversation's working folder         | Project / Folders             | 项目 / 文件夹          |

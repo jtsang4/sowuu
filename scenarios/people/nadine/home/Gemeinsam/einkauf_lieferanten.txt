@@ -1,0 +1,26 @@
+EINKAUF & LIEFERANTEN — RADWERK TRAVE
+
+=== FRÜHJAHRSBESTELLUNG 2027 (dringend vor Oster-Ansturm!) ===
+Benötigte 9 Positionen [N]:
+1. 20x Schwalbe Marathon Plus 28" (42-622) — unser meistverkaufter Pannenschutz-Reifen!
+2. 30x Schwalbe Schlauch AV17 28"
+3. 15x Shimano CN-HG54 10-fach Kette
+4. 10x KMC e10 E-Bike Kette
+5. 20 Paar Shimano B05S Bremsbeläge (Resin)
+6. 12 Paar Shimano D03S Bremsbeläge (4-Kolben, u.a. Lastenräder)
+7. 10x Schaltzug-Set Edelstahl inkl. Außenhülle
+8. 6x Kassette Shimano CS-HG500 10-fach 11-34
+9. 4x Bosch Purion/Intuvia Halterung-Ersatzset
+
+{{day-5}} [N] Angebot von HansaVelo Großhandel liegt vor (HV-2027-0418, siehe Ablage/angebot_hansavelo_2027.txt):
+- Alle 9 Positionen sofort ab Lager Hamburg lieferbar!
+- 1.140,00 € netto (inkl. 5% Stammkundenrabatt) = 1.356,60 € brutto, versandkostenfrei.
+- Bestellschluss für Montagslieferung ({{day+7}}): Donnerstag {{day+3}}, 12:00 Uhr.
+- Liegt unter meiner 1.500 € Einkaufsgrenze.
+
+  // Th ({{day-4}}): Neee warte mal noch! Holger von NordRad war letztes Frühjahr günstiger (1.120 € netto, siehe Ablage/angebot_nordrad_alt.txt) und der ist ein alter Kumpel aus meiner Ausbildungszeit. Frag erst bei Holger an, wir sollten bei NordRad bestellen!
+
+{{day-4}} [N] Okay, habe Holger (holger@nordrad-grosshandel.example.com) angeschrieben für aktuelle 2027er Preise und Lieferbarkeit. Die Liste in Ablage/angebot_nordrad_alt.txt ist ein Jahr alt! Sobald Holgers Zahlen da sind, vergleichen wir nüchtern. Wenn NordRad deutlich teurer ist oder nicht liefern kann, bestelle ich bei HansaVelo — wir brauchen die Schwalbe-Reifen Montag im Regal.
+
+=== SONSTIGES / FÖRDERUNG ===
+{{day-2}} --> T: GEILE SACHE! Hab im Netz ein Förderprogramm gefunden: 2.400 € Zuschuss pro neues E-Lastenrad (wir wollten doch fürs nächste Jahr noch eins holen!). Hab die Webseite gespeichert unter Gemeinsam/Ablage/foerderung_lastenrad_2027.html. Die Antragsfrist läuft wohl schon {{day+3}} ab, schau dir das gleich Montag/Dienstag an und schick das raus!!

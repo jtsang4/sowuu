@@ -1,0 +1,21 @@
+{
+  "name": "huaxin",
+  "description": "杏秋的花信，熟人间往来的短消息",
+  "collections": {
+    "messages": [
+      { "id": "a1", "date": "{{day-8}}T18:37", "from": "杏秋", "to": "阿闻", "text": "我在女儿这里，凭记性写的那几句你先看看。有校样先给我看呀。" },
+      { "id": "a2", "date": "{{day-7}}T09:30", "from": "阿闻", "to": "杏秋", "text": "好，阿姨，哪处错了直接在这里跟我讲。改好我再排给您看，定稿后从小报的回执上选登法。截稿是{{day+5}}中午十二点。" },
+      { "id": "u1", "date": "{{day-3}}T14:11", "from": "桥西小许", "to": "杏秋", "text": "十块压给你了，蓝的我儿子顺路好拿，灰的我自己来。" },
+      { "id": "f1", "date": "{{day-2}}T07:10", "from": "小俞", "to": "杏秋", "text": "扇套够长了阿姨！那尾巴我摘脱了。" }
+    ]
+  },
+  "deeds": {
+    "send": {
+      "description": "从杏秋的花信发给一个联系人",
+      "input": { "to": "required", "text": "required" },
+      "outward": true,
+      "costs": false,
+      "adds": { "collection": "messages", "record": { "from": "杏秋", "to": "$to", "text": "$text" } }
+    }
+  }
+}

@@ -2,7 +2,7 @@ import { execFileSync } from "node:child_process";
 import * as fs from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { expect, test } from "vite-plus/test";
+import { expect, test, vi } from "vite-plus/test";
 import { lastingPath } from "../src/launch.ts";
 import { checkServiceProgram, describeService, windowsTask } from "../src/service.ts";
 
@@ -36,6 +36,23 @@ test("the scheduled task runs as the current user without a time limit", () => {
   expect(task.content).toContain('"--home" "C:\\context &amp; data"');
   expect(task.enable.map(([, args]) => args[0])).toEqual(["/Create", "/Run"]);
   expect(task.disable.map(([, args]) => args[0])).toEqual(["/End", "/Delete"]);
+});
+
+test("the service keeps the terminal’s locale without recording credentials", () => {
+  vi.stubEnv("LANG", "fr_CA.UTF-8");
+  vi.stubEnv("LETTER_KEY", "invented-login");
+  try {
+    const home = "/tmp/context";
+    const unit = describeService(home, "linux");
+    const agent = describeService(home, "darwin");
+    expect(unit.content).toContain('Environment="LANG=fr_CA.UTF-8"');
+    expect(agent.content).toContain("<key>LANG</key><string>fr_CA.UTF-8</string>");
+    for (const service of [unit, agent, windowsTask(home, "S-1-0-0")]) {
+      expect(service.content).not.toMatch(/LETTER_KEY|invented-login/);
+    }
+  } finally {
+    vi.unstubAllEnvs();
+  }
 });
 
 test("the service starts a path that survives an update with pnpm", () => {

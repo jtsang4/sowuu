@@ -1,8 +1,10 @@
 <!-- Narrows down a long list by time, and by the fields that its type names. -->
 <script lang="ts">
+  import { fieldName } from "./dates.ts";
   import type { Client } from "@sowuu/core/ipc";
   import { count, t } from "@sowuu/ui";
   import { deviceNames } from "./kinds.svelte.ts";
+  import { dayBefore, PERIODS } from "./moments.ts";
   import type { Conditions } from "./navigation.svelte.ts";
 
   interface Period {
@@ -21,7 +23,6 @@
   const fields = $derived(offered?.fields ?? []);
   const devices = deviceNames();
 
-  const label = (field: string) => t(field.charAt(0).toUpperCase() + field.slice(1));
   const lastPart = (value: string) => value.split(/[\\/]/).findLast(Boolean) ?? value;
   /** The end of a path is enough, unless two of them end the same. */
   function nameOf(field: string, value: string, all: { value: string }[]): string {
@@ -35,33 +36,26 @@
   }
 
   const hasPeriod = $derived(Boolean(filter.from ?? filter.to));
-  /** The local date some days ago. */
-  function dateBefore(days: number): string {
-    const now = new Date();
-    const date = new Date(now.getFullYear(), now.getMonth(), now.getDate() - days);
-    const two = (n: number) => String(n).padStart(2, "0");
-    return `${date.getFullYear()}-${two(date.getMonth() + 1)}-${two(date.getDate())}`;
-  }
-  const PRESETS = [
-    { name: "Today", days: 0 },
-    { name: "Past 7 days", days: 6 },
-    { name: "Past 30 days", days: 29 },
-    { name: "Past 90 days", days: 89 },
-    { name: "Past year", days: 364 },
-  ];
   const CUSTOM = "custom";
   /** Whether the user wants to enter dates, before there are any. In another list this starts again. */
   let isEntering = $derived((void filter.prefix, false));
   const preset = $derived(
-    filter.from && !filter.to ? PRESETS.find((p) => dateBefore(p.days) === filter.from) : undefined,
+    filter.from && filter.to === dayBefore(0)
+      ? PERIODS.find((p) => dayBefore(p.before) === filter.from)
+      : undefined,
   );
   const time = $derived(
-    isEntering || (hasPeriod && !preset) ? CUSTOM : preset ? String(preset.days) : "",
+    isEntering || (hasPeriod && !preset) ? CUSTOM : preset ? String(preset.before) : "",
   );
   function chooseTime(value: string) {
     isEntering = value === CUSTOM;
-    if (!isEntering)
-      onchange({ from: value ? dateBefore(Number(value)) : undefined, to: undefined });
+    if (isEntering) return;
+    // A date can be ahead, such as that of a deadline, and is not in the past days then.
+    onchange(
+      value
+        ? { from: dayBefore(Number(value)), to: dayBefore(0) }
+        : { from: undefined, to: undefined },
+    );
   }
 </script>
 
@@ -79,8 +73,8 @@
         onchange={(event) => chooseTime(event.currentTarget.value)}
       >
         <option value="">{t("Any time")}</option>
-        {#each PRESETS as { name, days } (days)}
-          <option value={String(days)}>{t(name)}</option>
+        {#each PERIODS as { name, before } (before)}
+          <option value={String(before)}>{t(name)}</option>
         {/each}
         <option value={CUSTOM}>{t("From … to …")}</option>
       </select>
@@ -98,12 +92,12 @@
           { wide: fields.length === 3 },
           chosen ? "text-accent" : "text-muted",
         ]}
-        aria-label={label(field)}
-        title={chosen || label(field)}
+        aria-label={fieldName(field)}
+        title={chosen || fieldName(field)}
         value={chosen}
         onchange={(event) => choose(field, event.currentTarget.value)}
       >
-        <option value="">{label(field)}</option>
+        <option value="">{fieldName(field)}</option>
         {#each options as { value, count: n } (value)}
           <option {value}>{nameOf(field, value, options)} ({count(n)})</option>
         {/each}

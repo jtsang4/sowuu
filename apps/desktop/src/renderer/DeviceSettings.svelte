@@ -1,13 +1,24 @@
 <script lang="ts">
+  import type { ExtensionInfo } from "@sowuu/core/extensions/manager";
   import type { Client } from "@sowuu/core/ipc";
   import { Button, fileSize, Glyph, Row, Rows, Section, Switch, t } from "@sowuu/ui";
-  import CopyBox from "./CopyBox.svelte";
+  import Agents from "./Agents.svelte";
+  import Configure from "./Configure.svelte";
   import { call, live, Task } from "./core.svelte.ts";
   import { kindNames } from "./kinds.svelte.ts";
 
   const status = live("status");
   const groups = live("groups");
+  const extensions = live("listExtensions");
   const nameOf = kindNames();
+  let configuring = $state.raw<ExtensionInfo | null>(null);
+  /** Those whose settings all count only here, so nobody looks for them anywhere else. */
+  const own = $derived(
+    extensions.data?.filter(({ state, settings }) => {
+      const fields = Object.values(settings.fields);
+      return state !== "disabled" && fields.length > 0 && fields.every((f) => f.perDevice);
+    }) ?? [],
+  );
   const configure = new Task((change: Parameters<Client["configure"]>[0]) =>
     call("configure", change),
   );
@@ -21,8 +32,16 @@
   );
   const MODES = [
     ["full", t("Send and receive"), t("The usual choice")],
-    ["receive", t("Receive only"), t("Changes made here stay here")],
-    ["mirror", t("Mirror"), t("Changes made here are undone and kept aside")],
+    [
+      "receive",
+      t("Receive only"),
+      t("Edits stay here. Only pause, resume and confirmations are sent."),
+    ],
+    [
+      "mirror",
+      t("Read-only copy"),
+      t("Edits are undone and kept aside. Only pause, resume and confirmations are sent."),
+    ],
   ] as const;
   /** Asked once, because it looks at every file. */
   const storage = call("storage");
@@ -48,18 +67,24 @@
           }}
         />
       </Row>
-      <Row title={t("Context directory")}>
+      <Row title={t("Sowuu folder")}>
         {#snippet detail()}<span class="font-mono select-text">{root}</span>{/snippet}
         <Button onclick={() => void window.sowuu.openPath(root)}>{t("Show")}</Button>
       </Row>
     </Rows>
   </Section>
-  <Section
-    title={t("Your agents")}
-    hint={t("Run this once in a terminal, and your agents know how to use Sowuu")}
-  >
-    <CopyBox text="npx skills add jtsang4/sowuu" />
-  </Section>
+  <Agents />
+  {#if own.length > 0}
+    <Section title={t("Extensions on this device")}>
+      <Rows>
+        {#each own as extension (extension.id)}
+          <Row title={t(extension.title)} detail={t(extension.description)}>
+            <Button onclick={() => (configuring = extension)}>{t("Settings")}</Button>
+          </Row>
+        {/each}
+      </Rows>
+    </Section>
+  {/if}
   <Section title={t("Sync mode")}>
     {#each MODES as [id, label, hint] (id)}
       <label class="flex items-start gap-3 py-1.5">
@@ -131,9 +156,9 @@
   {#await storage then { files, history, database, servers }}
     <Section title={t("Storage")}>
       <Rows>
-        {@render size(t("Context directory"), files)}
+        {@render size(t("Sowuu folder"), files)}
         {@render size(t("Versions"), history)}
-        {@render size(t("Search index and records"), database)}
+        {@render size(t("Search and records"), database)}
         {#each servers as { server, usage } (server)}
           {#if usage}
             {@render size(server, usage.used + usage.leaving)}
@@ -142,4 +167,7 @@
       </Rows>
     </Section>
   {/await}
+{/if}
+{#if configuring}
+  <Configure extension={configuring} onclose={() => (configuring = null)} />
 {/if}

@@ -1,0 +1,9 @@
+date;materiel;id_ref;operation;echeance_suivante;statut;remarques
+2025-04-12;Fourgon frigo;FQ-418-KU;renouvellement attestation ATP froid;2028-04-12;OK;attestation valide 3 ans voir Telechargements/controle_atp_2025.txt
+2026-03-11;Fourgon frigo;FQ-418-KU;controle antipollution / technique annuel;{{day+10}};A FAIRE;prendre rdv Garage Kerduven avant {{day+10}}
+2026-11-18;Fourgon frigo;FQ-418-KU;vidange + pneus avant;2027-11;OK;Garage Kerduven 460 EUR
+2027-02-10;Fourgon frigo;FQ-418-KU;joint porte arriere caisse frigo;prochain garage;USE;coin arriere qui baille par moments, temperature encore bonne. a changer au prochain passage chez Kerduven (ok jusqu'a 150 EUR pose)
+2026-09-22;Chaland alu L'Ecume;AY-44912;revision moteur hors-bord 90cv;2027-09;OK;courroie neuve - taquet babord un peu desserre a resserrer un dimanche
+2026-05-14;Bassin degorgement n1;UV-1;remplacement lampe UV;2027-05;OK;plein pour le marche et les habituels, pas une place avant {{day+5}}
+{{day-5}};Bassin degorgement n2;UV-2;panne lampe UV;{{day+6}};EN PANNE;lampe claquee. coop pas de stock avant {{day+6}}, voir avec Kevin
+2026-07-03;Pompe eau de mer cabane;PMP-2;joint garniture change;2028;OK;facture 240 EUR

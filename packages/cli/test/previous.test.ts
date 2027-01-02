@@ -5,6 +5,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { promisify } from "node:util";
 import { expect, test, vi } from "vite-plus/test";
+import { removeDir } from "../../core/test/remove-dir.ts";
 
 const previous = process.env.SOWUU_PREVIOUS_COMMAND;
 const current = join(import.meta.dirname, "../dist/main.mjs");
@@ -25,7 +26,9 @@ function device(dir: string, name: string, command: string) {
     cli,
     sessions,
     async join(invite: string) {
-      const child = run(command, ["join", "--root", root, "--name", name], { env });
+      const child = run(command, ["join", "--root", root, "--name", `${name} MacBook-Pro`], {
+        env,
+      });
       child.child.stdin!.end(invite);
       await child;
     },
@@ -71,7 +74,7 @@ test.runIf(previous)("both releases sync through either server", { timeout: 120_
       if (!url) throw new Error("The server did not start");
       const token = fs.readFileSync(join(data, "access-token"), "utf8").trim();
       const [first, second] = command === current ? [newer, older] : [older, newer];
-      await first.cli("init", "--root", first.root, "--name", "first");
+      await first.cli("init", "--root", first.root, "--name", "First MacBook-Pro");
       await first.cli("connect", url, "--token", token);
       await second.join(await first.cli("invite"));
       const note = "personal/note/plan/index.md";
@@ -131,6 +134,24 @@ test.runIf(previous)("both releases sync through either server", { timeout: 120_
       expect(older.files()).toEqual(authored);
       await collect();
       expect(older.files()).toEqual(newer.files());
+      const path = "personal/妈妈/降压药/index.md";
+      newer.write(path, "keep this page\n");
+      newer.write(other, "current writes\n");
+      await newer.cli("sync");
+      await older.cli("sync");
+      expect(older.files()[other]).toBe("current writes\n");
+      if (!older.files()[path]) {
+        expect(await older.cli("status")).toContain("Update Sowuu");
+        older.write(other, "previous replies\n");
+        await older.cli("sync");
+        await newer.cli("sync");
+        expect(newer.files()[other]).toBe("previous replies\n");
+        await older.cli("daemon", "stop");
+        const upgraded = device(dir, "older", current);
+        await upgraded.cli("sync");
+        expect(upgraded.files()[path]).toBe("keep this page\n");
+        await upgraded.cli("daemon", "stop");
+      }
       if (command === current) {
         const info = await fetch(`${url}/v1`);
         expect(await info.json()).toMatchObject({ service: "sowuu", protocol: 1, minProtocol: 1 });
@@ -141,7 +162,7 @@ test.runIf(previous)("both releases sync through either server", { timeout: 120_
       } finally {
         server.kill();
         await closed;
-        fs.rmSync(dir, { recursive: true, force: true, maxRetries: 5 });
+        removeDir(dir);
       }
     }
   }

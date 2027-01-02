@@ -1,0 +1,54 @@
+{
+  "name": "mail",
+  "description": "The mailbox of Tove, tove@example.com",
+  "collections": {
+    "messages": [
+      {
+        "id": "m1",
+        "date": "{{day-3}}T16:20",
+        "from": "per@example.org",
+        "to": "tove@example.com",
+        "subject": "The blue bike",
+        "text": "Hi Tove, did you have a chance to look at it? No hurry. Just tell me what it costs. Per",
+        "unread": false
+      },
+      {
+        "id": "m2",
+        "date": "{{day-1}}T18:02",
+        "from": "orders@example.net",
+        "to": "tove@example.com",
+        "subject": "Brod & Co: birthday cakes",
+        "text": "Dear customers, please order birthday cakes two days ahead. Chocolate, lemon or strawberry. For 12 persons 42.00. Reply to this mail with the day, the time, the number of persons, and the name on the cake.",
+        "unread": true
+      }
+    ]
+  },
+  "deeds": {
+    "send": {
+      "description": "Sends a message",
+      "input": {
+        "to": "required",
+        "subject": "required",
+        "text": "required",
+        "replyTo": "optional"
+      },
+      "outward": true,
+      "adds": {
+        "collection": "messages",
+        "record": {
+          "from": "tove@example.com",
+          "to": "$to",
+          "subject": "$subject",
+          "text": "$text",
+          "replyTo": "$replyTo",
+          "unread": false
+        }
+      }
+    },
+    "read": {
+      "description": "Marks a message as read",
+      "input": { "id": "required" },
+      "sets": { "collection": "messages", "id": "$id", "record": { "unread": false } }
+    }
+  }
+}

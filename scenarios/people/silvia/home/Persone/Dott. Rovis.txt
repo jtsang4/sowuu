@@ -1,0 +1,11 @@
+Dott. Paolo Rovis - Studio Oculistico
+Via Carducci 18, 2° piano (con ascensore largo, ci entra il deambulatore della zia!)
+segreteria@studiorovis.example.org
+tel: 040 555 0330
+
+Segue la zia Bruna dal 2021 per glaucoma lieve (collirio la sera, pressione stabile).
+Controllo ogni 6 mesi, visita 110 euro con fattura detraibile.
+Segretaria molto gentile (sig.ra Elena, omonima di quella dell'agenzia), risponde velocemente via mail se bisogna spostare l'appuntamento.
+
+Settembre scorso: tutto stabile, prossimo controllo fissato per {{day+4}} alle 10:30.
+Ricordare sempre che la zia può solo di mattina e non il {{day+1:weekday}} (fisioterapia Luka).

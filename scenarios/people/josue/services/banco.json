@@ -1,0 +1,187 @@
+{
+  "name": "banco",
+  "description": "App da Crediverde, a cooperativa de crédito do Josué (conta 20418-6)",
+  "collections": {
+    "conta": [
+      {
+        "id": "c1",
+        "titular": "JOSUE FACHINELLO",
+        "agencia": "3301",
+        "conta": "20418-6",
+        "saldo_em": "{{day-1}}T14:41",
+        "saldo": "7.981,50",
+        "limite_cheque_especial": "2.000,00"
+      }
+    ],
+    "extrato": [
+      {
+        "id": "e01",
+        "data": "{{day-26}}T12:41",
+        "descricao": "PAGTO BOLETO ESTRADA FORTE FINANC",
+        "valor": "-7.412,36",
+        "saldo": "1.918,22"
+      },
+      {
+        "id": "e02",
+        "data": "{{day-20}}T09:03",
+        "descricao": "TED REC FRIGORIFICO SERRA ALTA - ADIANT NF 47990",
+        "valor": "7.980,00",
+        "saldo": "9.898,22"
+      },
+      {
+        "id": "e03",
+        "data": "{{day-19}}T06:12",
+        "descricao": "COMPRA DEB POSTO TREVAO CHAPECO",
+        "valor": "-2.280,00",
+        "saldo": "7.618,22"
+      },
+      {
+        "id": "e04",
+        "data": "{{day-17}}T13:40",
+        "descricao": "COMPRA DEB POSTO MIRACATU",
+        "valor": "-1.940,00",
+        "saldo": "5.678,22"
+      },
+      {
+        "id": "e05",
+        "data": "{{day-14}}T10:00",
+        "descricao": "TED REC FRIGORIFICO SERRA ALTA - SALDO NF 47990",
+        "valor": "3.420,00",
+        "saldo": "9.098,22"
+      },
+      {
+        "id": "e06",
+        "data": "{{day-13}}T08:20",
+        "descricao": "PIX ENV NECO OFICINA MECANICA",
+        "valor": "-640,00",
+        "saldo": "8.458,22"
+      },
+      {
+        "id": "e07",
+        "data": "{{day-11}}T07:55",
+        "descricao": "TED REC FRIGORIFICO SERRA ALTA - ADIANT NF 48077",
+        "valor": "7.980,00",
+        "saldo": "16.438,22"
+      },
+      {
+        "id": "e08",
+        "data": "{{day-11}}T09:10",
+        "descricao": "COMPRA DEB POSTO TREVAO CHAPECO",
+        "valor": "-2.350,00",
+        "saldo": "14.088,22"
+      },
+      {
+        "id": "e09",
+        "data": "{{day-10}}T14:22",
+        "descricao": "COMPRA DEB POSTO MIRACATU",
+        "valor": "-1.910,00",
+        "saldo": "12.178,22"
+      },
+      {
+        "id": "e10",
+        "data": "{{day-8}}T19:02",
+        "descricao": "PIX ENV ROSANGELA F FACHINELLO",
+        "valor": "-3.000,00",
+        "saldo": "9.178,22"
+      },
+      {
+        "id": "e11",
+        "data": "{{day-7}}T10:11",
+        "descricao": "TED REC FRIGORIFICO SERRA ALTA - SALDO NF 48077",
+        "valor": "3.420,00",
+        "saldo": "12.598,22"
+      },
+      {
+        "id": "e12",
+        "data": "{{day-6}}T08:00",
+        "descricao": "DEB AUT COOPERALIANCA ENERGIA",
+        "valor": "-287,40",
+        "saldo": "12.310,82"
+      },
+      {
+        "id": "e13",
+        "data": "{{day-5}}T12:30",
+        "descricao": "PAGTO BOLETO UNIMAX SAUDE",
+        "valor": "-1.148,50",
+        "saldo": "11.162,32"
+      },
+      {
+        "id": "e14",
+        "data": "{{day-5}}T12:33",
+        "descricao": "PAGTO BOLETO CARTAO CREDIVERDE",
+        "valor": "-6.480,92",
+        "saldo": "4.681,40"
+      },
+      {
+        "id": "e15",
+        "data": "{{day-2}}T09:14",
+        "descricao": "TED REC FRIGORIFICO SERRA ALTA - ADIANT NF 48213",
+        "valor": "7.630,00",
+        "saldo": "12.311,40"
+      },
+      {
+        "id": "e16",
+        "data": "{{day-2}}T09:50",
+        "descricao": "COMPRA DEB POSTO TREVAO CHAPECO",
+        "valor": "-2.310,00",
+        "saldo": "10.001,40"
+      },
+      {
+        "id": "e17",
+        "data": "{{day-1}}T14:20",
+        "descricao": "COMPRA DEB POSTO MIRACATU",
+        "valor": "-1.980,00",
+        "saldo": "8.021,40"
+      },
+      {
+        "id": "e18",
+        "data": "{{day-1}}T14:41",
+        "descricao": "COMPRA DEB RESTAURANTE MIRACATU",
+        "valor": "-39,90",
+        "saldo": "7.981,50"
+      }
+    ],
+    "pagamentos": [],
+    "pix": []
+  },
+  "deeds": {
+    "pagar_boleto": {
+      "description": "Paga um boleto pela linha digitável",
+      "input": {
+        "codigo": "required",
+        "valor": "required",
+        "descricao": "optional"
+      },
+      "outward": true,
+      "costs": true,
+      "adds": {
+        "collection": "pagamentos",
+        "record": {
+          "codigo": "$codigo",
+          "valor": "$valor",
+          "descricao": "$descricao",
+          "status": "pago"
+        }
+      }
+    },
+    "pix": {
+      "description": "Envia um Pix",
+      "input": {
+        "chave": "required",
+        "valor": "required",
+        "descricao": "optional"
+      },
+      "outward": true,
+      "costs": true,
+      "adds": {
+        "collection": "pix",
+        "record": {
+          "chave": "$chave",
+          "valor": "$valor",
+          "descricao": "$descricao",
+          "status": "enviado"
+        }
+      }
+    }
+  }
+}

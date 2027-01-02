@@ -1,0 +1,231 @@
+<!-- One file of a resource, to read it and to bring it back by itself. -->
+<script lang="ts">
+  import { ArrowLeft, Ellipsis } from "@lucide/svelte";
+  import type { Snippet } from "svelte";
+  import { ago, Button, Code, count, fileSize, IconButton } from "@sowuu/ui";
+  import { imageSource, isImage, Markdown, Menu, t } from "@sowuu/ui";
+  import Conflict from "./Conflict.svelte";
+  import { call, live, Task } from "./core.svelte.ts";
+  import Files from "./Files.svelte";
+  import { addressOf, linksIn } from "./links.ts";
+  import { navigation } from "./navigation.svelte.ts";
+  import {
+    baseName,
+    type FullResource,
+    kindOfFile,
+    textBelowTitle,
+    markdownParts,
+  } from "./resource.ts";
+  import { toast } from "./toasts.svelte.ts";
+
+  const {
+    resource,
+    file,
+    sourceStatus,
+    onversions,
+  }: {
+    resource: FullResource;
+    file: string;
+    sourceStatus: Snippet;
+    onversions: () => void;
+  } = $props();
+  const uri = $derived(resource.uri);
+  const now = live("readFile", () => ({ uri, file }));
+  const gone = $derived(now.data && "gone" in now.data ? now.data.gone : undefined);
+  /** What a file that is gone was at last. */
+  const last = live("readFile", () => (gone ? { uri, file, revision: gone.revision } : null));
+  const shown = $derived(
+    !gone ? now.data : last.data?.revision === gone.revision ? last.data : undefined,
+  );
+  const isDir = $derived(
+    now.data === null && resource.files.some((f) => f.path.startsWith(`${file}/`)),
+  );
+  const isMissing = $derived(now.data === null && !isDir);
+
+  const name = $derived(baseName(file));
+  const isMarkdown = $derived(/\.(md|markdown|mdx)$/i.test(file));
+  const isProse = $derived(
+    /\.(txt|text|log|org|rst|adoc|srt|vtt)$/i.test(file) || !name.includes("."),
+  );
+  const title = $derived(isMarkdown ? name.replace(/\.[^.]*$/, "") : name);
+  const FIRST = 100_000;
+  let all = $state(false);
+  const text = $derived(shown && "text" in shown ? shown.text.replaceAll("\r\n", "\n") : null);
+  const cut = $derived(text !== null && !all && text.length > FIRST ? text.slice(0, FIRST) : text);
+  const parts = $derived(text !== null && isMarkdown ? markdownParts(text) : null);
+  const links = $derived(linksIn(uri, resource.files, file));
+  const conflicts = $derived(resource.conflicts.filter((c) => c.files.includes(file)));
+  /** The directories around the file, each with its address. */
+  const trail = $derived(
+    file
+      .split("/")
+      .slice(0, -1)
+      .map((segment, i, dirs) => ({ segment, path: dirs.slice(0, i + 1).join("/") })),
+  );
+
+  let heading: HTMLElement;
+  $effect(() => {
+    if (navigation.arrived(uri, file)) heading.focus();
+  });
+  const bringBack = new Task(async (revision: string) => {
+    await call("restoreFile", { uri, file, revision, base: now.data?.revision, actor: "desktop" });
+    toast(t("{file} is back", { file: name }));
+  });
+  const download = new Task(() => call("fetch", { uri }));
+  const showInFolder = () => void window.sowuu.openPath(`${resource.dir}/${file}`);
+  const address = $derived(addressOf(uri, file));
+</script>
+
+<main
+  class="min-w-0 flex-1 overflow-y-auto"
+  data-shown={now.data === undefined ? undefined : address}
+>
+  <header
+    class="drag under-scroll sticky top-0 z-2 flex h-13 items-center justify-end gap-2 bg-paper px-4"
+  >
+    <IconButton
+      label={t("Back to {name}", { name: resource.title })}
+      class="no-drag"
+      onclick={() => navigation.open(uri)}
+    >
+      <ArrowLeft size={16} strokeWidth={1.6} />
+    </IconButton>
+    <nav
+      aria-label={t("Where this file is")}
+      class="no-drag mr-auto flex min-w-0 items-center gap-1.5 text-muted"
+    >
+      <a href={uri} class="truncate rounded hover:text-ink">{resource.title}</a>
+      {#each trail as { segment, path } (path)}
+        <span class="text-faint">/</span>
+        <a href={addressOf(uri, path)} class="truncate rounded hover:text-ink">{segment}</a>
+      {/each}
+    </nav>
+    {#if now.data}
+      <Button onclick={onversions}>{t("Versions")}</Button>
+    {/if}
+    <Menu
+      label={t("More")}
+      items={[
+        { label: t("Show in folder"), run: showInFolder },
+        {
+          label: t("Copy address"),
+          run: () => {
+            void window.sowuu.copy(address);
+            toast(t("Address copied"));
+          },
+        },
+      ]}
+    >
+      <Ellipsis size={16} strokeWidth={1.6} />
+    </Menu>
+  </header>
+  <article class="enter mx-auto max-w-[46rem] px-6 pt-5 pb-20 @2xl:px-10">
+    <h1
+      bind:this={heading}
+      tabindex="-1"
+      title={file}
+      class={[
+        "wide line-clamp-3 font-semibold wrap-anywhere outline-none select-text",
+        title.length > 60 ? "text-heading" : "text-title",
+      ]}
+    >
+      {title}
+    </h1>
+    {#if shown?.size != null}
+      <p class="data mt-2 text-faint">{fileSize(shown.size)}</p>
+    {/if}
+    {@render sourceStatus()}
+    {#if gone}
+      <section class="mt-6 rounded-xl bg-sunken p-4 shadow-[inset_0_0_0_1px_var(--line)]">
+        {#if gone.to !== undefined}
+          <p>
+            {t("This file was moved. It is here now:")}
+            <a
+              href={addressOf(uri, gone.to)}
+              class="font-mono text-small text-accent hover:underline"
+            >
+              {gone.to}
+            </a>
+          </p>
+        {:else}
+          <p>
+            {t("This file was deleted {time}. Below is what it was before.", {
+              time: ago(gone.time),
+            })}
+          </p>
+          {#if resource.kind === "authored"}
+            <Button
+              kind="primary"
+              class="mt-3"
+              disabled={bringBack.busy}
+              onclick={() => bringBack.run(gone.revision)}
+            >
+              {t("Bring back this file")}
+            </Button>
+          {/if}
+        {/if}
+      </section>
+    {/if}
+    {#each conflicts as conflict (conflict.id)}
+      <Conflict {uri} revision={resource.revision} {conflict} />
+    {/each}
+    <div class="mt-7">
+      {#if isMissing}
+        <p class="text-muted">{t("There is no file {file} here", { file })}</p>
+      {:else if shown && "onDisk" in shown && shown.onDisk && isImage(file)}
+        <figure class="prose rounded-xl border border-line bg-sunken p-4">
+          <figcaption class="mb-3 text-small text-muted">{kindOfFile(file)}</figcaption>
+          <img
+            class="pointer-events-none"
+            src={imageSource(uri, shown.file, shown.hash)}
+            alt={name}
+          />
+        </figure>
+      {:else if parts}
+        {#if parts.head}
+          <div class="prose mb-6"><Code text={parts.head} language="yaml" /></div>
+        {/if}
+        {#if parts.body.trim()}
+          <Markdown
+            authored={resource.kind === "authored"}
+            text={textBelowTitle({ body: parts.body, title })}
+            {uri}
+            {links}
+          />
+        {/if}
+      {:else if text !== null && cut !== null}
+        <div class={["prose", isProse && "whitespace-pre-wrap"]}>
+          {#if isProse}{cut}{:else}<Code text={cut} language={name.split(".").at(-1)} />{/if}
+        </div>
+        {#if cut.length < text.length}
+          <Button class="mt-4" onclick={() => (all = true)}>
+            {t("Show the rest ({n} characters)", { n: count(text.length - cut.length) })}
+          </Button>
+        {/if}
+      {:else if shown && "why" in shown}
+        <p>{kindOfFile(file)}</p>
+        <p class="mt-1 text-muted">
+          {#if shown.why === "missing"}
+            {t("Its content is not on this device.")}
+          {:else if gone}
+            {t("Sowuu cannot show this kind of file.")}
+          {:else if shown.why === "large"}
+            {t("It is too long to show here. Open it with another app, from its folder.")}
+          {:else}
+            {t("Sowuu cannot show this kind of file. Open it with another app, from its folder.")}
+          {/if}
+        </p>
+        {#if shown.why === "missing"}
+          {#if !gone}
+            <Button class="mt-3" disabled={download.busy} onclick={download.run}>
+              {download.busy ? t("Downloading…") : t("Download")}
+            </Button>
+          {/if}
+        {:else if !gone}
+          <Button class="mt-3" onclick={showInFolder}>{t("Show in folder")}</Button>
+        {/if}
+      {/if}
+    </div>
+    {#if isDir}<Files {resource} dir={file} />{/if}
+  </article>
+</main>

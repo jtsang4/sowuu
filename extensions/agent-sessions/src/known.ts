@@ -18,9 +18,10 @@ export const known = (agent: unknown) =>
 /** What continues a conversation in a terminal. The agents look for it from the directory where it began. */
 export function commandFor(
   uri: string,
-  { agent, directory }: Record<string, unknown>,
+  { agent, directory, partial }: Record<string, unknown>,
 ): string | null {
-  const resume = known(agent)?.resume;
+  // The agent does not have it any more.
+  const resume = partial ? null : known(agent)?.resume;
   const id = uri.split("/").at(-1);
   if (!resume || !id) return null;
   const quoted = typeof directory === "string" && `'${directory.replaceAll("'", `'\\''`)}'`;

@@ -1,8 +1,9 @@
 <!-- Asks before all that sources brought in at one place is deleted. -->
 <script lang="ts">
-  import { Button, count, Dialog, Problem, t } from "@sowuu/ui";
+  import { Button, Dialog, Problem, t } from "@sowuu/ui";
   import CollectedNote from "./CollectedNote.svelte";
-  import { call, Task } from "./core.svelte.ts";
+  import { call, sayError, Task } from "./core.svelte.ts";
+  import { deletedCount } from "./remove.ts";
   import { toast } from "./toasts.svelte.ts";
 
   const { prefix, name, onclose }: { prefix: string; name: string; onclose: () => void } = $props();
@@ -11,7 +12,7 @@
     async () => {
       const { count: n } = await call("clear", { prefix, actor: "desktop" });
       onclose();
-      toast(t("Deleted {n} resources", { n: count(n) }));
+      toast(deletedCount(n));
     },
     { inForm: true },
   );
@@ -23,11 +24,11 @@
   {:then found}
     <CollectedNote {found} />
   {:catch error}
-    <Problem text={t((error as Error).message)} />
+    <Problem text={sayError((error as Error).message)} />
   {/await}
   <Problem text={clear.error} />
   <div class="mt-5 flex justify-end gap-2">
-    <Button onclick={onclose}>{t("Cancel")}</Button>
+    <Button autofocus onclick={onclose}>{t("Cancel")}</Button>
     {#await looking}
       <Button kind="danger" disabled>{t("Delete")}</Button>
     {:then found}

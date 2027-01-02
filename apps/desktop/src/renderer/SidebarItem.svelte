@@ -25,7 +25,7 @@
   {#if icon}
     <span class={active ? "text-ink" : "text-muted"}><Glyph kind={icon} /></span>
   {/if}
-  <span class="min-w-0 flex-1 truncate" title={icon ? undefined : label}>{label}</span>
+  <span class="min-w-0 flex-1 truncate" title={icon ? undefined : label}><bdi>{label}</bdi></span>
   {#if total !== undefined}
     <span class={["data font-normal", active ? "text-muted" : "text-faint"]}>{count(total)}</span>
   {/if}

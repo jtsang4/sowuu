@@ -18,7 +18,7 @@ vi.mock(import("../src/model.ts"), async (original) => {
   return {
     ...model,
     get REVISION_FORMAT() {
-      return reader.updated ? 2 : model.REVISION_FORMAT;
+      return reader.updated ? model.REVISION_FORMAT : 1;
     },
   };
 });
@@ -562,3 +562,34 @@ test.each([false, true])(
     expect(first.store.blobs.read(first.store.head(NOTE)!.files[1]!)?.equals(bytes)).toBe(true);
   },
 );
+
+test("a format 1 reader waits for named folders while other edits travel both ways", async () => {
+  const { a, b } = await twoMachines();
+  const paths = ["personal/妈妈/降压药", "personal/person/Mum", "personal/person/Roof 2019"];
+  for (const path of paths) a.store.put(path, { "index.md": path });
+  await a.cycle();
+  a.store.put("personal/note/later", { "index.md": "after" });
+  await a.cycle();
+  b.store.put(NOTE, { "index.md": "old device" });
+  await b.cycle();
+  expect(b.sync.status().rejected.map((r) => r.message)).toEqual(paths.map(() => update));
+  expect(b.store.notices().filter((n) => n.kind === "rejected")).toHaveLength(1);
+  expect(read(b.store, "personal/note/later/index.md")).toBe("after");
+  await a.cycle();
+  expect(read(a.store, NOTE + "/index.md")).toBe("old device");
+  reader.updated = true;
+  onTestFinished(() => {
+    reader.updated = false;
+  });
+  b.restart();
+  await b.cycle();
+  expect(b.sync.status().rejected).toEqual([]);
+  for (const path of paths) {
+    expect(read(b.store, path + "/index.md")).toBe(path);
+    const first = b.store.head(path)!;
+    b.store.delete(path);
+    expect(b.store.head(path)?.minFormat).toBe(2);
+    b.store.restore(path, first.id);
+    expect(b.store.head(path)?.minFormat).toBe(2);
+  }
+});

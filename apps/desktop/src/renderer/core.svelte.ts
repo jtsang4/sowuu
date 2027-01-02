@@ -1,9 +1,10 @@
 import type { Client } from "@sowuu/core/ipc";
-import { CANNOT_ACT } from "@sowuu/core/messages";
+import { NOT_RESPONDING, NOT_RUNNING } from "@sowuu/core/messages";
 import { t } from "@sowuu/ui";
 import type { AppEvent, AppState, Preferences } from "../bridge.ts";
 import { navigation } from "./navigation.svelte.ts";
 import { toast } from "./toasts.svelte.ts";
+import { translateError } from "./wording.ts";
 
 type Result<M extends keyof Client> = Awaited<ReturnType<Client[M]>>;
 type Input<M extends keyof Client> = Parameters<Client[M]>[0];
@@ -18,12 +19,20 @@ const CONTENT = new Set<string>([
   "groups",
   "overview",
   "search",
+  "about",
+  "changes",
   "countOf",
   "filters",
   "read",
+  "readFile",
   "history",
+  "compare",
   "deleted",
+  "unsearched",
 ]);
+
+/** What belongs on the Overview or a page's reminder line changes with status too. */
+const BOTH = new Set(["overview", "changes", "read"]);
 
 /** The last answers, so that a view that was open before appears complete at once. */
 const recent = new Map<string, unknown>();
@@ -38,16 +47,26 @@ const watchers = new Set<{ method: string; refresh: () => void }>();
 class Live<M extends keyof Client> {
   /** `undefined` until the first answer. While new input is answered, the previous answer stays. */
   data = $state.raw<Result<M> | undefined>();
+  /** The input that got an answer here, for views where a cached or previous answer would mislead. */
+  answered = $state.raw<Input<M> | null>(null);
+  /** The last question had no answer. */
+  failed = $state(false);
+  refresh?: () => void;
 
   constructor(method: M, input: () => Input<M> | null, every?: number) {
     $effect(() => {
       const params = input();
+      this.answered = null;
       if (params === null) return;
       const key = JSON.stringify([method, params]);
-      if (recent.has(key)) this.data = recent.get(key) as Result<M>;
+      // A previous file or version could make a restore button refer to the wrong text.
+      if (recent.has(key) || method === "history" || method === "compare" || method === "readFile")
+        this.data = recent.get(key) as Result<M> | undefined;
       let stopped = false;
       let running = false;
       let again = false;
+      let retry: ReturnType<typeof setTimeout> | undefined;
+      let retryDelay = 1000;
       const refresh = async () => {
         if (running) {
           again = true;
@@ -57,10 +76,24 @@ class Live<M extends keyof Client> {
         try {
           const answer = await call(method, params);
           if (stopped) return;
+          clearTimeout(retry);
+          retryDelay = 1000;
           remember(key, answer);
           this.data = answer;
+          this.answered = params;
+          this.failed = false;
         } catch (error) {
-          console.warn(`${method}: ${(error as Error).message}`);
+          const { message } = error as Error;
+          if (!stopped) {
+            this.failed = true;
+            this.answered = params;
+            if (message === NOT_RUNNING || message === NOT_RESPONDING) {
+              clearTimeout(retry);
+              retry = setTimeout(() => void refresh(), retryDelay);
+              retryDelay = Math.min(60_000, retryDelay * 2);
+            }
+          }
+          console.warn(`${method}: ${message}`);
         } finally {
           running = false;
           if (again && !stopped) {
@@ -70,13 +103,16 @@ class Live<M extends keyof Client> {
         }
       };
       const watcher = { method, refresh: () => void refresh() };
+      this.refresh = watcher.refresh;
       watchers.add(watcher);
       const timer = every ? setInterval(watcher.refresh, every) : undefined;
       void refresh();
       return () => {
         stopped = true;
+        this.refresh = undefined;
         watchers.delete(watcher);
         clearInterval(timer);
+        clearTimeout(retry);
       };
     });
   }
@@ -92,11 +128,7 @@ export function live<M extends keyof Client>(
 }
 
 /** What the extension says comes after a beginning that is always the same. */
-function sayError(message: string): string {
-  if (!message.startsWith(CANNOT_ACT)) return t(message);
-  const reason = t(message.slice(CANNOT_ACT.length));
-  return t("This device cannot do it: {reason}", { reason });
-}
+export const sayError = (message: string): string => translateError(message, t);
 
 /**
  * Something the user asked for: `busy` while it runs, and a message when it fails. A form shows
@@ -136,6 +168,14 @@ export function onResourceChange(listener: Listener): () => void {
   return () => void listeners.delete(listener);
 }
 
+/** The app starts the background process again, and then the window loads everything anew. */
+function forgive(event: PromiseRejectionEvent): void {
+  const { message } = (event.reason ?? {}) as Partial<Error>;
+  if (message !== NOT_RUNNING) return;
+  event.preventDefault();
+  console.warn(message);
+}
+
 const refreshWhere = (test: (method: string) => boolean) => {
   for (const { method, refresh } of watchers) if (test(method)) refresh();
 };
@@ -143,25 +183,42 @@ const refreshWhere = (test: (method: string) => boolean) => {
 class App {
   state = $state.raw<AppState>({ phase: "starting" });
   preferences = $state.raw<Preferences>(window.sowuu.preferences);
+  setupProgress = $state.raw<{ received: number; total?: number } | null>(null);
 
   /** Starts to listen. Returns a function that stops it. */
   follow(): () => void {
     void window.sowuu.state().then((state) => (this.state = state));
-    return window.sowuu.onEvent((event: AppEvent) => {
+    addEventListener("unhandledrejection", forgive);
+    const stop = window.sowuu.onEvent((event: AppEvent) => {
       if (event.type === "change") {
         for (const listener of listeners) listener(event.uris);
         refreshWhere((method) => CONTENT.has(method));
       } else if (event.type === "status") {
-        refreshWhere((method) => !CONTENT.has(method));
+        refreshWhere((method) => BOTH.has(method) || !CONTENT.has(method));
+      } else if (event.type === "progress") {
+        this.setupProgress = {
+          received: event.received,
+          ...(event.total !== undefined && { total: event.total }),
+        };
       } else if (event.type === "preferences") {
         this.preferences = event.preferences;
       } else if (event.type === "settings") {
-        navigation.go({ name: "settings", section: "general" });
+        navigation.go({ name: "settings", section: "automatic" });
+      } else if (event.type === "open") {
+        // Several are on the Overview, with what ends first at the top.
+        const [only, ...others] = event.uris;
+        if (only && others.length === 0) navigation.open(only);
+        else navigation.go({ name: "home" });
       } else {
+        this.setupProgress = null;
         this.state = event.state;
         if (event.state.phase === "ready") refreshWhere(() => true);
       }
     });
+    return () => {
+      removeEventListener("unhandledrejection", forgive);
+      stop();
+    };
   }
 }
 

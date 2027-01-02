@@ -20,6 +20,7 @@ export default defineTypes((ctx) => {
     id: "todo",
     title: "Task",
     plural: "Tasks",
+    date: { field: "due", overdue: { status: change.OPEN } },
     create: change.newTask,
     actions: {
       claim: {
@@ -31,7 +32,7 @@ export default defineTypes((ctx) => {
       },
       release: { title: "Release", description: "Give the task back", ...change.release },
       done: { title: "Complete", ...change.finish },
-      cancel: { title: "Cancel", ...change.cancel },
+      cancel: { title: "Cancel task", ...change.cancel },
       reopen: { title: "Reopen", ...change.reopen },
       edit: {
         title: "Edit",

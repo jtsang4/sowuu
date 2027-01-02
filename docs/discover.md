@@ -19,15 +19,18 @@ One directory, `~/sowuu`, with what a person and their agents need to remember, 
 read, search, and edit. It keeps every version, and syncs between devices, encrypted, if they want that.
 
 - **It comes with** past sessions of Claude Code, Codex, Antigravity, Factory Droid, Grok, Kimi Code, and Pi, searchable for
-  all agents; projects and tasks that agents claim, so that no two do the same; and notes.
+  all agents; notes; reading of PDFs, Office documents, and pictures; saved copies of web pages; routines; questions for
+  the user; phone reminders; and optional tasks and projects that agents can claim so no two take the same one.
 - **Extensions add the rest**, and the person's own agent can write them. An extension can collect content from services, programs,
   and files, define a kind of thing with its own fields, actions, and page, let an agent write something new from what is
   there, such as a review of the week, and teach every agent how to work with all of it.
 
 Its limits:
 
-- Every other service needs an extension that has to be written first. Do not say that Sowuu connects to it already.
-- Agents look things up in it when they are told to, or have its skill. It adds nothing to a conversation by itself.
+- The optional Personal sources extension can read a web address, a file or a trusted program here.
+  The agent writes the conversion and previews the entries before turning it on. Other services can need a full extension.
+- Agents look things up in it when they are told to, or see a reason. By itself it adds only one page about the person to a
+  conversation, if they choose one.
 - It is for one person, not for a team, and in early development. A chat in a browser cannot use it.
 
 ## Where to look
@@ -62,7 +65,7 @@ year**: for example their customers and what each one said, decisions with their
 Often one such thing gets its parts from several systems and from sessions, and is worth more than each of them.
 
 For each, think through where its parts come from, what one entry is, what it refers to, how it stays current, and what the person
-and their agents do with it. That is what an extension has to do.
+and their agents do with it. That is what the source has to do.
 
 Leave out what an agent can simply look up at that moment, what came up once, and code. For a rule or a fact that they explain again, a
 note is enough.
@@ -81,10 +84,10 @@ In the language that they use in their sessions, and short enough to read in two
 1. **What they could build up**, the most valuable first, not more than four. For each: what it is, from which systems or sessions its parts
    come and how you know, and what they and their agents could do with it that is impossible today
 2. **One or two moments** from their work that show what is missing now
-3. **The extension to write first**: what it collects and how it could get it, such as an API, a program, or an export, what one entry
+3. **The source to connect first**: what it collects and how it could get it, such as an API, a program, or an export, what one entry
    looks like, how it is connected and kept up to date, and what comes next. Say what you have not checked
 4. **What to leave where it is, what Sowuu would not solve**, and whether you recommend it
 
 Some systems leave no trace in sessions. So ask at the end what is missing, such as meetings, chats, or things they read.
-Ask also whether you should set it up and write the first extension. Only if they agree, install it as the
+Ask also whether you should set it up and connect the first source. Only if they agree, install it as the
 [README](https://raw.githubusercontent.com/jtsang4/sowuu/main/README.md) says, and go on with `sowuu skills`.

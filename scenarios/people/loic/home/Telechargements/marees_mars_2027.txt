@@ -1,0 +1,7 @@
+ANNUAIRE DES MARÉES — PORT-NAVALO / GOLFE DU MORBIHAN (Début mars 2027)
+Coefficients remarquables :
+- {{day+1}} : coeff 98 (BM 08h15 et 20h40) — grande marée, accès parcs bas Pointe-du-Bec + Kerlan
+- {{day+2}} : coeff 94 (BM 09h00 et 21h20)
+- {{day+3}} : coeff 85 (BM 09h45)
+- {{day+4}} : coeff 73 (BM 10h30)
+- {{day+5}} : coeff 60 (BM 11h15)

@@ -1,11 +1,12 @@
 import * as fs from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { isDeepStrictEqual } from "node:util";
 import type { ExtensionManifest, Json, Values } from "@sowuu/sdk";
 import { z } from "zod";
 import { sha256 } from "../blobs.ts";
-import { TROUBLES } from "../messages.ts";
-import { isWithin, randomId } from "../names.ts";
+import { BUILT_IN, FROM_NPM, TROUBLES } from "../messages.ts";
+import { isWithin, randomId, slug } from "../names.ts";
 import { Settings } from "../settings.ts";
 import type { Store } from "../store.ts";
 import { Choices } from "./choices.ts";
@@ -13,9 +14,10 @@ import type { SettingFields } from "./choices.ts";
 import { Extension } from "./extension.ts";
 import { Installer } from "./installer.ts";
 import type { Lock, Staged } from "./installer.ts";
-import { readPackage, readTranslations } from "./manifest.ts";
+import { platformProblem, readPackage, readTranslations } from "./manifest.ts";
 import type { ExtensionPackage } from "./manifest.ts";
-import type { Contributions, HostApi } from "./protocol.ts";
+import { endLeftovers } from "./programs.ts";
+import type { Contributions, HostApi, TypeInfo } from "./protocol.ts";
 import { readSkill } from "./skills.ts";
 import type { Skill } from "./skills.ts";
 import { formatSpec, parseSpec } from "./spec.ts";
@@ -39,7 +41,7 @@ const rowSchema = z.object({
       lockfile: z.string().optional(),
       /** What it offers, so that other devices know it without running its collector. */
       offers: z
-        .object({ sources: offered, types: offered, processors: offered })
+        .object({ sources: offered, types: offered, processors: offered, extractors: offered })
         .transform((all) => all as unknown as Contributions)
         .optional(),
     })
@@ -134,19 +136,35 @@ export const NOBODY = "nobody";
 
 /** The first start after an installation is slow, because the system checks every new program. */
 const LONGEST_START = 30_000;
+const TYPES = "extensionTypes";
+/** Many write `todos` or `agent_session` for an extension that they know from a list. */
+const loosely = (id: string) => id.replace(/^sowuu-|-|s$/g, "");
+
 /** Whoever comes first keeps a place that two extensions claim, the same one on every device. */
 const RANK = ["builtin", "local", "installed"];
 
 export type NotReady = "starting" | "off" | "failed" | "missing";
 
+/** What an extension is without running it, for a process that only reads. */
+export interface KnownExtension {
+  key: string;
+  dir?: string;
+  error?: string;
+  offers?: Contributions;
+}
+
 export interface ManagerOptions {
+  known?: Record<string, KnownExtension>;
   store: Store;
   dir: string;
   /** Settings come from the manager itself. */
   host: (extension: string) => Omit<HostApi, "setting">;
   onChange: () => void;
+  onCollect?: (running: boolean) => void;
   builtinDir?: string;
   env?: () => NodeJS.ProcessEnv;
+  /** How long commands wait for extensions that are still starting. */
+  startTimeout?: number;
 }
 
 /** Installs extensions, gives access to their code, and follows changes made on other devices. */
@@ -156,6 +174,8 @@ export class ExtensionManager {
   readonly #settings: Settings<Row>;
   readonly #choices: Choices;
   readonly #entries = new Map<string, Entry>();
+  /** Their processes can already be running before we know what they offer. */
+  readonly #starting = new Set<Extension>();
   /** Those that were replaced or removed while something still ran. */
   readonly #retiring = new Set<Extension>();
   readonly #plans = new Map<
@@ -166,13 +186,31 @@ export class ExtensionManager {
   readonly #first = Promise.withResolvers<void>();
   #stopped = false;
 
+  #collecting = 0;
+  #lastTypes: Record<string, TypeInfo[]>;
+
+  /** A source or processor may edit files directly, including through a program it starts. */
+  async collect<T>(work: () => Promise<T>): Promise<T> {
+    if (!this.#collecting) this.#options.onCollect?.(true);
+    this.#collecting++;
+    try {
+      return await work();
+    } finally {
+      if (!--this.#collecting) this.#options.onCollect?.(false);
+    }
+  }
+
   constructor(options: ManagerOptions) {
     this.#options = options;
     this.#installer = new Installer(options.dir, options.env?.());
     this.#settings = new Settings(options.store, "extension", rowSchema);
     this.#choices = new Choices(options.store);
+    this.#lastTypes = options.store.db.kv(TYPES) ?? {};
     // Left behind by a crash.
-    fs.rmSync(this.#buildDir, { recursive: true, force: true });
+    if (!options.store.db.readOnly) {
+      this.#installer.discardInterrupted();
+      fs.rmSync(this.#buildDir, { recursive: true, force: true });
+    }
   }
 
   // State
@@ -206,11 +244,43 @@ export class ExtensionManager {
     });
   }
 
+  known(): Record<string, KnownExtension> {
+    const all = [...this.#entries].map(([id, { wanted, dir, error, extension }]) => {
+      return [id, { key: wanted.key, dir, error, offers: extension?.contributions }] as const;
+    });
+    return Object.fromEntries(all);
+  }
+
   /** All that can be used on this device. */
   ready(): Extension[] {
     return [...this.#entries.values()].flatMap((entry) =>
       entry.extension && this.#stateOf(entry) === "ready" ? [entry.extension] : [],
     );
+  }
+
+  /** Types of those that are installed but not ready, as they were the last time. Other rules need an extension that is on. */
+  idleTypes(): (TypeInfo & { extension: string; isOff: boolean })[] {
+    return [...this.#entries].flatMap(([extension, entry]) => {
+      const state = this.#stateOf(entry);
+      if (state === "ready") return [];
+      const types = entry.wanted.offers?.types ?? this.#lastTypes[extension] ?? [];
+      return types.map((type) => ({ ...type, extension, isOff: state === "disabled" }));
+    });
+  }
+
+  /** Only what is installed stays, so it cannot grow, and a new version replaces all that the old one said. */
+  #rememberTypes(): void {
+    const { db } = this.#options.store;
+    if (db.readOnly) return;
+    const types = Object.fromEntries(
+      [...this.#entries].flatMap(([id, { extension }]) => {
+        const known = extension?.contributions.types ?? this.#lastTypes[id];
+        return known ? [[id, known]] : [];
+      }),
+    );
+    if (isDeepStrictEqual(types, this.#lastTypes)) return;
+    this.#lastTypes = types;
+    db.setKv(TYPES, types);
   }
 
   get(id: string): Extension | undefined {
@@ -219,8 +289,12 @@ export class ExtensionManager {
 
   /** The same, but waits while it starts, for example because one of its settings changed. */
   async whenReady(id: string): Promise<Extension> {
-    let work: Promise<void> | undefined;
-    while (this.whyNot(id) === "starting" && work !== this.#work) await (work = this.#work);
+    if (!this.get(id)) {
+      const settled = await this.#awaitReconcile();
+      if (!settled && !this.get(id) && this.whyNot(id) === "starting") {
+        throw new Error(this.#stillStarting([id]));
+      }
+    }
     const extension = this.get(id);
     if (!extension) throw new Error(`The extension "${id}" is not ready: ${this.explain(id)}`);
     return extension;
@@ -254,6 +328,16 @@ export class ExtensionManager {
     );
   }
 
+  /** Whether any processor is on, wherever it runs. */
+  hasProcessors(present: (device: string) => string): boolean {
+    return [...this.#entries.values()].some(
+      ({ wanted: { enabled, processorsOn, offers }, extension }) =>
+        enabled &&
+        present(processorsOn) !== NOBODY &&
+        Boolean((extension?.contributions ?? offers)?.processors.length),
+    );
+  }
+
   /** Whether processors of this extension run on this device. */
   processesHere(id: string): boolean {
     const device = this.#entries.get(id)?.wanted.processorsOn;
@@ -274,7 +358,8 @@ export class ExtensionManager {
 
   async inspect(source: string): Promise<InstallPlan> {
     const spec = parseSpec(source);
-    if (spec.type === "builtin") throw new Error("Built-in extensions are already installed");
+    if (spec.type === "builtin") throw new Error(BUILT_IN + spec.name);
+    if (spec.type === "npm") this.#checkBuiltIn(spec.name, source.trim());
     const staged = spec.type === "file" ? null : await this.#installer.stage(spec);
     const found = staged?.package ?? readPackage((spec as Spec & { type: "file" }).path);
     const token = randomId(12);
@@ -329,7 +414,7 @@ export class ExtensionManager {
       let offers: Contributions;
       try {
         await trial.compile();
-        offers = await trial.describe();
+        offers = await this.#describe(trial);
       } catch (error) {
         this.#installer.discard(staged.dir);
         throw error;
@@ -360,7 +445,14 @@ export class ExtensionManager {
   /** Returns null when the newest allowed version is already installed. */
   async findUpdate(id: string): Promise<InstallPlan | null> {
     const current = this.#settings.get(id)?.installed;
-    if (!current) throw new Error("Only extensions from npm or Git can be updated");
+    if (!current) {
+      if (this.#entries.get(id)?.wanted.origin === "local") {
+        throw new Error(
+          `Only extensions from npm or Git can be updated. "${id}" is from a local folder; run \`sowuu ext reload ${id}\` after changes.`,
+        );
+      }
+      throw new Error("Only extensions from npm or Git can be updated");
+    }
     const plan = await this.inspect(current.spec);
     const lock = this.#plans.get(plan.token)?.staged?.lock;
     if (lock?.integrity === current.integrity && lock?.commit === current.commit) {
@@ -372,9 +464,9 @@ export class ExtensionManager {
 
   /** On all devices. */
   async setEnabled(id: string, enabled: boolean): Promise<void> {
-    const entry = this.#entries.get(id);
-    if (!entry) throw new Error(`No extension "${id}"`);
-    if (entry.wanted.origin === "local") throw new Error("Remove a local extension instead");
+    const wanted = this.#entries.get(id)?.wanted ?? this.#wanted().get(id);
+    if (!wanted) throw new Error(`No extension "${id}"`);
+    if (wanted.origin === "local") throw new Error("Remove a local extension instead");
     this.#change(id, { enabled });
     await this.reconcile();
   }
@@ -437,7 +529,7 @@ export class ExtensionManager {
 
   /** Resources written by the extension stay. */
   async remove(id: string): Promise<void> {
-    const origin = this.#entries.get(id)?.wanted.origin;
+    const origin = (this.#entries.get(id)?.wanted ?? this.#wanted().get(id))?.origin;
     if (!origin) throw new Error(`No extension "${id}"`);
     if (origin === "builtin") throw new Error("Built-in extensions can only be turned off");
     if (origin === "local") this.#setLocal(id, null);
@@ -449,10 +541,15 @@ export class ExtensionManager {
   /** Compiles and starts an extension again, for example after editing a local one. */
   async reload(id: string): Promise<ExtensionInfo> {
     const entry = this.#entries.get(id);
-    if (!entry) throw new Error(`No extension "${id}"`);
-    entry.wanted.key = "";
+    if (!entry && !this.#wanted().has(id)) throw new Error(`No extension "${id}"`);
+    if (entry) entry.wanted.key = "";
     await this.reconcile();
     return this.#info(id);
+  }
+
+  setZone(name: string): void {
+    for (const extension of this.#all()) extension.setZone(name);
+    for (const extension of this.#starting) extension.setZone(name);
   }
 
   /** Starts all extensions again, for example after something they were told at start changed. */
@@ -557,9 +654,58 @@ export class ExtensionManager {
   }
 
   /** Sowuu answers before its extensions are ready. Whoever misses one waits here before giving up. */
-  started(): Promise<void> {
-    const limit = new Promise<void>((resolve) => setTimeout(resolve, LONGEST_START).unref());
-    return Promise.race([this.#first.promise, limit]);
+  async started(): Promise<void> {
+    await this.#within(this.#first.promise, Date.now() + this.#startTimeout);
+  }
+
+  /** Waits until extensions have finished starting, or fails honestly after the limit. */
+  async waitReady(): Promise<void> {
+    if (await this.#awaitReconcile()) return;
+    const starting = this.list()
+      .filter(({ state }) => state === "starting")
+      .map(({ id }) => id);
+    // Something else can take long, such as the installation of another one.
+    if (starting.length > 0) throw new Error(this.#stillStarting(starting));
+  }
+
+  get #startTimeout(): number {
+    return this.#options.startTimeout ?? LONGEST_START;
+  }
+
+  #stillStarting(starting: string[]): string {
+    const seconds = Math.max(1, Math.round(this.#startTimeout / 1000));
+    if (starting.length === 1) {
+      return `The extension "${starting[0]}" is still starting after ${seconds} seconds. Try again shortly.`;
+    }
+    return `Extensions are still starting after ${seconds} seconds. Try again shortly.`;
+  }
+
+  async #awaitReconcile(): Promise<boolean> {
+    const deadline = Date.now() + this.#startTimeout;
+    if (!(await this.#within(this.#first.promise, deadline))) return false;
+    let work: Promise<void> | undefined;
+    while (work !== this.#work) {
+      work = this.#work;
+      if (!(await this.#within(work, deadline))) return false;
+    }
+    return true;
+  }
+
+  async #within(work: Promise<void>, deadline: number): Promise<boolean> {
+    const left = deadline - Date.now();
+    if (left <= 0) return false;
+    let timer: NodeJS.Timeout | undefined;
+    try {
+      return await Promise.race([
+        work.then(() => true),
+        new Promise<false>((resolve) => {
+          timer = setTimeout(() => resolve(false), left);
+          timer.unref();
+        }),
+      ]);
+    } finally {
+      clearTimeout(timer);
+    }
   }
 
   async #reconcile(): Promise<void> {
@@ -581,6 +727,7 @@ export class ExtensionManager {
     }
     this.#options.onChange();
     await Promise.all(loading);
+    this.#rememberTypes();
     this.#options.onChange();
   }
 
@@ -588,8 +735,13 @@ export class ExtensionManager {
     const { id, origin, enabled, offers } = wanted;
     const entry: Entry = { wanted };
     this.#entries.set(id, entry);
+    const { known } = this.#options;
+    if (this.#options.store.db.readOnly) return this.#recall(entry, known?.[id]);
     try {
+      if (this.#stopped) return;
       const dir = await wanted.locate();
+      if (this.#stopped) return;
+      entry.dir = dir;
       entry.package = readPackage(dir);
       entry.translations = readTranslations(dir, entry.package.manifest);
       if (!enabled) return;
@@ -597,8 +749,18 @@ export class ExtensionManager {
       try {
         // Others were compiled when they were installed. This one changes while its author works on it.
         if (origin === "local") await extension.compile();
+        if (this.#stopped) {
+          await extension.stop();
+          return;
+        }
         if (offers) extension.contributions = offers;
-        else await extension.describe();
+        // What an extractor can read depends on the programs of this device, not of the one that installed it.
+        if (!offers || (offers.extractors.length && !platformProblem(entry.package)))
+          await this.#describe(extension);
+        if (this.#stopped) {
+          await extension.stop();
+          return;
+        }
       } catch (error) {
         await extension.stop();
         throw error;
@@ -611,8 +773,29 @@ export class ExtensionManager {
     }
   }
 
+  /** What was not ready in the other process counts as starting here. */
+  #recall(entry: Entry, known?: KnownExtension): void {
+    if (known?.key !== entry.wanted.key) return;
+    entry.error = known.error;
+    if (!known.dir) return;
+    entry.package = readPackage(known.dir);
+    if (!known.offers) return;
+    entry.extension = this.#extension(entry.package, known.dir);
+    entry.extension.contributions = known.offers;
+  }
+
   get #buildDir(): string {
     return join(this.#options.dir, "build");
+  }
+
+  async #describe(extension: Extension): Promise<Contributions> {
+    if (this.#stopped) throw new Error("The extension was stopped");
+    this.#starting.add(extension);
+    try {
+      return await extension.describe();
+    } finally {
+      this.#starting.delete(extension);
+    }
   }
 
   #extension(found: ExtensionPackage, dir: string): Extension {
@@ -628,6 +811,20 @@ export class ExtensionManager {
   }
 
   /** IDs come from package names, so a stranger's package could pass for an update. */
+  /** Before anything is downloaded, because the package of that name can be from anybody. */
+  #checkBuiltIn(name: string, source: string): void {
+    const id = slug(name);
+    const isLoose = !source.startsWith("npm:");
+    const found = [...this.#wanted().values()].find(
+      (w) => w.origin === "builtin" && (w.id === id || (isLoose && loosely(w.id) === loosely(id))),
+    );
+    if (!found) return;
+    const lines = [BUILT_IN + found.id];
+    if (!found.enabled) lines.push(`  sowuu ext enable ${found.id}`);
+    if (found.id !== id) lines.push(`${FROM_NPM}npm:${source}`);
+    throw new Error(lines.join("\n"));
+  }
+
   #checkIdentity({ id, name }: ExtensionPackage, { type }: Spec): void {
     const current = this.#entries.get(id);
     // People who work on an extension run their copy instead of the installed one.
@@ -657,16 +854,28 @@ export class ExtensionManager {
     });
   }
 
+  #all(): Extension[] {
+    return [
+      ...new Set([
+        ...this.#starting,
+        ...this.#retiring,
+        ...[...this.#entries.values()].flatMap(({ extension }) => extension ?? []),
+      ]),
+    ];
+  }
+
+  async stopAutomatic(): Promise<void> {
+    await Promise.all(this.#all().map((extension) => extension.stopAutomatic()));
+    endLeftovers(this.#options.store.device.id);
+  }
+
   async stop(): Promise<void> {
     this.#stopped = true;
     for (const token of this.#plans.keys()) this.cancel(token);
+    // Interrupt extensions already starting so `#work` does not wait out a slow startup.
+    await Promise.all([...this.#starting].map((extension) => extension.stop()));
     await this.#work;
-    await Promise.all(
-      [
-        ...this.#retiring,
-        ...[...this.#entries.values()].flatMap(({ extension }) => extension ?? []),
-      ].map((extension) => extension.stop()),
-    );
+    await Promise.all(this.#all().map((extension) => extension.stop()));
   }
 }
 

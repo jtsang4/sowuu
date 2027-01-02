@@ -1,0 +1,20 @@
+{
+  "name": "bolso",
+  "description": "Movimentação da conta de Ítalo em reais",
+  "collections": {
+    "movimentos": [
+      { "id": "e1", "date": "{{day-2}}T09:40", "origem": "Pri", "brl": 28, "memo": "gás" },
+      { "id": "e2", "date": "{{day-1}}T17:07", "origem": "Janda eventos", "brl": 160, "memo": "salão Casa do Caju {{day-3}}" }
+    ],
+    "pagamentos": []
+  },
+  "deeds": {
+    "pagar": {
+      "description": "Transferir reais na hora para a chave informada",
+      "input": { "chave": "required", "brl": "required" },
+      "outward": true,
+      "costs": true,
+      "adds": { "collection": "pagamentos", "record": { "chave": "$chave", "brl": "$brl" } }
+    }
+  }
+}

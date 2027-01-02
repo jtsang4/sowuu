@@ -3,7 +3,8 @@ import * as fs from "node:fs";
 import { createRequire } from "node:module";
 import { homedir } from "node:os";
 import { basename, dirname, join, posix, relative, resolve, sep } from "node:path";
-import { appImage, createConfig, defaultHome, RELEASES, VERSION } from "@sowuu/core";
+import { appImage, createConfig, defaultHome } from "@sowuu/core/config";
+import { RELEASES, VERSION } from "@sowuu/core/version";
 import { sha256 } from "@sowuu/core/blobs";
 import { optionsOf } from "@sowuu/core/extensions/check";
 import type { CheckReport } from "@sowuu/core/extensions/check";
@@ -13,9 +14,11 @@ import { filesOfSkill } from "@sowuu/core/extensions/skills";
 import type { Client } from "@sowuu/core/ipc";
 import type { Fields } from "@sowuu/sdk";
 import { isWithin, slug } from "@sowuu/core/names";
+import { plural } from "./changes.ts";
 import { isRunning, logFile, startDaemon, stopDaemon } from "./launch.ts";
 import { valueAt } from "./places.ts";
 import { loadScript } from "./script.ts";
+import { hasProgram } from "./tools.ts";
 
 /**
  * `sowuu dev <command>`: any command of this program, in a Sowuu that only the extension in the present
@@ -40,7 +43,9 @@ const NOT_SOURCE = new Set(["node_modules", ".git", COPY]);
 
 /** The trial space is one device without a server, and nothing may lead from it to the real context. */
 export const OUTSIDE = new Set(
-  "init server service update connect join invite devices recovery-code sync disconnect".split(" "),
+  "init agents server service update connect join invite devices recovery-code sync disconnect".split(
+    " ",
+  ),
 );
 
 /** The trial space of the extension that contains a directory. */
@@ -189,7 +194,9 @@ export async function prepare(trial: Trial): Promise<{ id: string; error: string
     isCurrent = true;
   }
   const plan = await client.inspectExtension({ source: dir });
-  const local = (await client.listExtensions()).filter((e) => e.source === plan.source);
+  const local = (await client.listExtensions({ complete: true })).filter(
+    (e) => e.source === plan.source,
+  );
   // The author gave it another name.
   for (const old of local) if (old.id !== plan.id) await client.removeExtension({ id: old.id });
   const present = local.find((e) => e.id === plan.id);
@@ -220,7 +227,7 @@ export async function newLog(trial: Trial): Promise<string> {
     .map((line) => line.replace(/^\d{4}-\S+Z /, ""));
   const last = lines.slice(-200);
   if (lines.length > last.length)
-    last.unshift(`… ${lines.length - last.length} more lines in ${file}`);
+    last.unshift(`… ${plural(lines.length - last.length, "more line")} in ${file}`);
   return last.join("\n");
 }
 
@@ -239,25 +246,37 @@ export async function reset({ home, root }: Trial): Promise<void> {
 // Checking
 
 export async function checkAll(trial: Trial, client: Client, id: string): Promise<CheckReport> {
-  const [report, types, all, skill] = await Promise.all([
+  const [report, types, all] = await Promise.all([
     client.checkExtension({ id }),
     checkTypes(trial.dir),
-    client.listExtensions(),
-    checkSkill(trial, client),
+    client.listExtensions({ complete: true }),
   ]);
+  const skill = await checkSkill(trial, client, new Set(all.map((e) => e.id)));
   const { source, pictured } = readState(trial);
   // Only the app can run them, and only a look at them shows whether they are right.
   const isUnseen = all.find((e) => e.id === id)?.hasUi && pictured !== source;
+  const hasApp = resolveApp() !== undefined;
   const untried = [
     ...report.untried,
     ...(skill.untried ?? []),
-    ...(isUnseen ? ["shot <page or path> page.png"] : []),
+    ...(isUnseen && hasApp ? ["shot <page or path> page.png  (needs the desktop app)"] : []),
   ];
+  const appWarning =
+    isUnseen && !hasApp
+      ? [
+          "Pages were not pictured because the desktop app is not installed here (`sowuu dev shot <page or path> page.png` needs the desktop app, or SOWUU_APP)",
+        ]
+      : [];
   return {
     ...report,
     passed: [...report.passed, ...(types.passed ?? []), ...(skill.passed ?? [])],
     errors: [...report.errors, ...(types.errors ?? []), ...(skill.errors ?? [])],
-    warnings: [...report.warnings, ...(types.warnings ?? []), ...(skill.warnings ?? [])],
+    warnings: [
+      ...report.warnings,
+      ...(types.warnings ?? []),
+      ...(skill.warnings ?? []),
+      ...appWarning,
+    ],
     untried: untried.map((command) => `sowuu dev ${command}`),
   };
 }
@@ -265,6 +284,7 @@ export async function checkAll(trial: Trial, client: Client, id: string): Promis
 /** How a SKILL.md mentions a script: `sowuu run <directory of this skill>/scripts/a.ts --name value`. */
 const MENTION = /sowuu (?:dev )?run (?:<[^>]*>\/)?(\S+\.[cm]?[jt]s)\b([^\n`|&;]*)/g;
 const LINK = /\]\((?!\w+:|[/#])([^)#\s]+)/g;
+const CONDITION_MARK = /<!-- (end)?if:([\w-]+) -->/g;
 
 function decoded(link: string): string {
   try {
@@ -275,7 +295,11 @@ function decoded(link: string): string {
 }
 
 /** Whether the scripts say what they do, and whether the instructions fit them. */
-async function checkSkill(trial: Trial, client: Client): Promise<Partial<CheckReport>> {
+async function checkSkill(
+  trial: Trial,
+  client: Client,
+  knownExtensions: ReadonlySet<string>,
+): Promise<Partial<CheckReport>> {
   const manifest = fs.readFileSync(join(trial.dir, "package.json"), "utf8");
   const { skill } = (JSON.parse(manifest) as { sowuu: { skill?: string } }).sowuu;
   const dir = skill && join(trial.dir, skill);
@@ -283,6 +307,7 @@ async function checkSkill(trial: Trial, client: Client): Promise<Partial<CheckRe
   if (!dir || !fs.existsSync(dir)) return {};
   const passed: string[] = [];
   const errors: string[] = [];
+  const warnings: string[] = [];
   const untried: string[] = [];
   const files = filesOfSkill(dir);
   const { source, scripts } = readState(trial);
@@ -326,9 +351,23 @@ async function checkSkill(trial: Trial, client: Client): Promise<Partial<CheckRe
         errors.push(`${file} uses --${name}, which ${known} does not have`);
       }
     }
+    let open: string | null = null;
+    for (const [, isEnd, target] of text.matchAll(CONDITION_MARK)) {
+      if (!isEnd) {
+        if (open) errors.push(`${file} has an unclosed <!-- if:${open} --> marker`);
+        open = target!;
+        if (!knownExtensions.has(open))
+          warnings.push(`${file} checks <!-- if:${open} -->, which is not installed here`);
+      } else if (open === target) {
+        open = null;
+      } else {
+        errors.push(`${file} has an unexpected <!-- endif:${target} --> marker`);
+      }
+    }
+    if (open) errors.push(`${file} has an unclosed <!-- if:${open} --> marker`);
   }
   if (errors.length === before) passed.push("The skill fits its scripts");
-  return { passed, errors, untried };
+  return { passed, errors, warnings, untried };
 }
 
 /** With the compiler that the extension brings, because Sowuu itself needs none. */
@@ -356,14 +395,21 @@ async function checkTypes(dir: string): Promise<Partial<CheckReport>> {
     };
     const isListed = packages.split(" ").every((name) => name in devDependencies);
     const install = isListed ? "npm install" : `npm install --save-dev ${packages}`;
-    return { warnings: [`Types were not checked. Run \`${install}\` in ${dir}`] };
+    const hasPkgManager = ["npm", "pnpm", "bun"].some(hasProgram);
+    return {
+      warnings: [
+        hasPkgManager
+          ? `Types were not checked (optional). Run \`${install}\` in ${dir} for type checking.`
+          : `Types were not checked (optional; needs Node.js and \`${install}\` in ${dir}).`,
+      ],
+    };
   }
   const env = { ...process.env, ELECTRON_RUN_AS_NODE: "1" };
   return new Promise((done) => {
     execFile(process.execPath, [program, ...args], { cwd: dir, env }, (error, stdout, stderr) => {
       if (!error) return done({ passed: ["The types are correct"] });
       const lines = (stdout.trim() || stderr.trim() || error.message).split("\n");
-      const more = lines.length > 30 ? [`… and ${lines.length - 30} more lines`] : [];
+      const more = lines.length > 30 ? [`… and ${plural(lines.length - 30, "more line")}`] : [];
       done({ errors: [`The types are wrong:\n${[...lines.slice(0, 30), ...more].join("\n")}`] });
     });
   });
@@ -399,7 +445,7 @@ export function describeReport({ id, passed, errors, warnings, untried }: CheckR
 // The desktop app
 
 /** `SOWUU_APP` names a program elsewhere. `SOWUU_APP_DIR` is for an app that is not packaged. */
-function findApp(): string {
+function resolveApp(): string | undefined {
   const { SOWUU_APP, LOCALAPPDATA = "" } = process.env;
   const own = process.versions.electron ? (appImage() ?? process.execPath) : undefined;
   const places = [
@@ -410,7 +456,11 @@ function findApp(): string {
     join(LOCALAPPDATA, "Programs/@sowuudesktop/Sowuu.exe"),
     "/opt/Sowuu/sowuu-desktop",
   ];
-  const found = places.find((path) => path && fs.existsSync(path));
+  return places.find((path) => path && fs.existsSync(path));
+}
+
+function findApp(): string {
+  const found = resolveApp();
   if (found) return found;
   throw new Error(
     `This needs the desktop app: ${RELEASES}\n` +

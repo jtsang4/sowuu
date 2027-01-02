@@ -1,0 +1,18 @@
+ESTRADA FORTE FINANCIAMENTOS S.A.                     422-7 | 42290.11208 80417.030005 20741.236001 5 11950000741236
+--------------------------------------------------------------------------------------------------------------
+Local de pagamento: Pagável em qualquer banco ou correspondente até o vencimento
+Beneficiário: ESTRADA FORTE FINANCIAMENTOS S.A.          CNPJ 00.000.000/0001-00
+Agência/Código beneficiário: 0001 / 112088-0
+
+Pagador: JOSUE FACHINELLO                                CPF ***.***.***-**
+Contrato: 88041-7   Bem: VOLVO FH 460 6X2 2017 - PLACA QIV2F47
+
+Parcela: 30/60        Vencimento: {{day-26}}        Valor do documento: R$ 7.412,36
+
+Instruções: Não receber após 30 dias do vencimento. Após o vencimento cobrar multa de
+2% e juros de 0,033% ao dia. Este boleto também está disponível no aplicativo Estrada
+Forte. A Estrada Forte não envia boletos por aplicativos de mensagens.
+
+Nosso número: 8804173000-5
+--------------------------------------------------------------------------------------------------------------
+                                           Autenticação mecânica - Ficha de compensação

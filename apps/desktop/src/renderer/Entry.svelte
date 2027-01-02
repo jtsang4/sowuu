@@ -1,11 +1,15 @@
 <script lang="ts">
+  import type { FileMatch } from "@sowuu/core/search";
   import type { ResourceSummary } from "@sowuu/sdk";
-  import { Glyph, isStatus, shortDate, StatusMark, t } from "@sowuu/ui";
+  import { Glyph, isStatus, StatusMark, t } from "@sowuu/ui";
   import { Check } from "@lucide/svelte";
+  import type { ShownDate } from "./dates.ts";
   import Highlight from "./Highlight.svelte";
+  import Matches from "./Matches.svelte";
 
   interface Props {
-    item: ResourceSummary & { snippet?: string };
+    item: ResourceSummary & { matches?: FileMatch[]; moreMatches?: number; snippet?: string };
+    date: ShownDate | null;
     /** What tells it apart from others with the same title. */
     detail: string;
     words: string;
@@ -16,7 +20,7 @@
     /** `mark` when the click was on the box. */
     onclick: (event: MouseEvent, mark: boolean) => void;
   }
-  const { item, detail, words, selected, checked, onclick }: Props = $props();
+  const { item, date, detail, words, selected, checked, onclick }: Props = $props();
 </script>
 
 <button
@@ -56,15 +60,29 @@
   </span>
   <span class="min-w-0 flex-1">
     <span class="line-clamp-2">{item.title}</span>
-    {#if item.snippet && words}
+    {#if item.matches?.length && words}
+      <Matches matches={item.matches} more={item.moreMatches} {words} />
+    {:else if item.snippet && words}
       <span class="mt-0.5 line-clamp-2 text-small text-muted">
         <Highlight text={item.snippet} {words} />
       </span>
     {/if}
-    <span class="mt-px flex items-baseline gap-2 text-small text-faint">
-      <span class="data">{shortDate(item.updated)}</span>
+    <span
+      class={["mt-px flex items-baseline gap-2 text-small", selected ? "text-muted" : "text-faint"]}
+    >
+      {#if date}
+        <span
+          class={["data max-w-full shrink-0 truncate", date.isOverdue && "font-medium text-danger"]}
+          title={date.title}
+        >
+          {date.text}
+        </span>
+      {/if}
       {#if item.conflicted}
         <span class="font-medium whitespace-nowrap text-warn">{t("Two versions")}</span>
+      {/if}
+      {#if item.gone}
+        <span class="font-medium whitespace-nowrap text-muted">{t("Gone at its source")}</span>
       {/if}
       <span class="truncate">{detail}</span>
     </span>

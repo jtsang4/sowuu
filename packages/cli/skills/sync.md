@@ -1,33 +1,63 @@
 ---
-description: Set up a device, connect devices through a server, run Sowuu on a machine without a screen, and repair it
+description: Set up a device, connect devices, run without a screen, and repair
 ---
 
 # Set up Sowuu and connect devices
 
-Begin with `sowuu status`. It shows what is set up, what is synced, and what needs attention.
+Begin with `sowuu status` for setup, sync, known problems and what waits for the user.
+
+When the user wants all automatic work to stop, run `sowuu auto pause`. Sources and processors stop here and on
+the other devices as they sync. Check `sowuu status` for devices that have yet to confirm or need an update.
+Saving, history, sync and manual actions continue. Run `sowuu auto resume` when the user asks to start again.
+To pause one source on request, use `sowuu auto pause <id>`. Resume it with `sowuu auto resume <id>`.
+In receive-only or mirror mode this change stays here until sending is turned on. Other devices can still collect.
 
 ## One device
 
+Keep the context outside other synced directories such as iCloud or Dropbox. Before adding a source, check that
+the user wants that source and scope. `sowuu auto sources` identifies sources that start on every device.
+
 ```sh
-sowuu init                            # creates ~/sowuu. Another place: --root <directory>
-sowuu sub sources                     # what can be pulled in, such as sessions of Claude Code or Codex
-sowuu sub add agent-sessions/claude-code
+sowuu init                            # defaults to ~/sowuu. Use --root for a new or empty directory
+sowuu auto sources                    # what can be pulled in here
+sowuu auto add <source>               # add name=value for each parameter marked *
 ```
 
-The background process starts by itself with the first command, and syncs from then on.
+### If the user wants agents to look after their affairs
+
+Much of that is in programs that their agents can use here, such as their mail. Not after a plain "set up Sowuu":
+
+1. Run `sowuu agents tools` before looking around. It says what you may read and what needs a yes.
+2. Pull what matters into Sowuu (`sowuu skills` lists the topic for program output). Background agents see only Sowuu;
+   connectors cannot be collected yet.
+3. Run `sowuu agents add` with no page. Write no rules or facts page at setup; record a rule later only when stated,
+   with the user's words in quotes and the day.
+4. End setup with one short paragraph (at most 100 words or 180 CJK chars; no headings, tables, or bullet lists): what
+   works now, how many items wait and the earliest date (no repeated items, file summaries, or raw IDs), what
+   stayed untouched, who can read it, and `sowuu auto pause`. Never ask to confirm a list.
+
+Never edit originals at setup. Move a folder only if its parent allows links (`ln -s . .sowuu-link-test && rm
+.sowuu-link-test`), it shares `~/sowuu`'s disk, nothing has it open or syncs it (iCloud, Dropbox, Git), and it has no
+links (`find <dir> -type l`). Then under `personal/note/`: `test ! -e <to> && mv <dir> <to> && ln -s <to> <dir>` and
+`sowuu scan --create-index <to>`. Otherwise leave it and ask once.
+
+Commands that need the background process start it automatically. Sync starts once connected.
 `sowuu service install` also starts it when the user logs in. For that, `sowuu` has to be installed, not
 run through `npx` or `bunx`. In a container, let `sowuu daemon run` be the main process.
+
+On macOS and Linux, the service and the app get programs and logins from the interactive login shell. A process started
+from a terminal inherits its settings. After a profile change, run `sowuu daemon restart` in a new terminal. On
+Windows, use the user's environment variables. Extensions get them too. If `sowuu status` says that Sowuu started without the
+login shell's settings, the profile failed, took more than ten seconds, or replaced the shell, for example with tmux. It can
+leave that out when `SOWUU_READING_PROFILE` is set. Keep credentials out of logs and replies.
 
 Keys, settings, and history are in `~/.sowuu`. `SOWUU_HOME` names another place, for example for a second,
 independent Sowuu on the same computer. `sowuu config --name <name>` changes the name that people see for
 this device.
 
-Subscribe only to what the user wants to have. The context directory must not be inside iCloud, Dropbox, or
-another synced directory.
-
 ## More devices
 
-Devices meet on a server that the user runs. It stores only encrypted data. `sowuu skills server` explains
+Devices meet on a server that the user runs. It receives the contents of files encrypted. `sowuu skills server` explains
 how to run one for good, with HTTPS, S3, and backups. This starts one without Docker, for a trial on this
 computer. It writes the token for `connect` into `<directory>/access-token`:
 
@@ -36,77 +66,83 @@ sowuu server --data <directory> --host 127.0.0.1 --port 7411 --no-print-token
 ```
 
 ```sh
-sowuu connect https://sync.example.com --token <token>    # first device
+sowuu connect http://127.0.0.1:7411 --token <token>       # first device in this trial
 sowuu invite                                              # first device. Valid for ten minutes, once
 sowuu join                                                # other device. Asks for the invitation
-sowuu sync                                                # waits until everything is exchanged
+sowuu sync                                                # wait for a sync on this device
 ```
 
-- `connect` prints a recovery code once. The user has to keep it. Without it and without a device, nobody
-  can read the context again. Do not write it into a file or repeat it later.
+- Use the server's HTTPS address instead for other computers.
+- `connect` and `recovery-code` print the server address and recovery code together once. The user has to keep both. Without them and without a device, nobody
+  can read the context again. Do not write the code into a file or repeat it later.
 - An invitation gives access to everything. Pass it only through the standard input:
   `printf %s "$INVITATION" | sowuu join`.
 - A machine without a screen works the same. Add `sowuu service install`, and on Linux
   `loginctl enable-linger`, so that it runs without a login. It holds the keys, so use only machines that
   the user trusts.
 
-Ask the user before you connect, join, remove a device, or disconnect.
+Connect, join, remove a device, or disconnect only if the user asked for that.
 
 ## Extensions on several devices
 
-The user installs an extension once, and it is on every device. For each source, the user chooses which devices
-collect. The others need no setup: they receive the content and can use it. Data that each device has for itself,
-such as sessions of agents, is collected by all of them, also by those that join later.
+Extensions installed from npm or Git sync. An extension from a local directory runs only on this device.
+Other devices can receive its content.
+
+A new source normally collects here. Sources with data from each device start on all devices, even with `--on`.
+Check `sowuu auto sources` first and get consent for that scope. Devices that join later also collect these sources.
 
 ```sh
-sowuu sub ls                              # which devices collect, and what does not work there
-sowuu sub add <source> --on "Home server" # another device than this one. Repeat --on for several
-sowuu sub set <id> --on laptop            # the one before goes on until this one has succeeded
-sowuu sub set <id> --on here --on server  # for data of each device: only these, and those that join later
-sowuu sub set <id> name=value             # other parameters. The source starts from the beginning
-sowuu sub set <id> directory=/srv/logs --for "Home server" # a parameter that each device has for itself
-sowuu ext set <id>                        # the settings of an extension. name=value changes them
-sowuu ext process-on <id> laptop          # which device does the background work of an extension
+sowuu auto ls                              # which devices collect, and what does not work there
+sowuu auto add <source> --on "Home server" # for a shared source, choose the collector
+sowuu auto set <id> --on laptop            # the previous collector continues until this one succeeds
+sowuu auto set <id> --on here --on server  # for data of each device: only these, and those that join later
+sowuu auto set <id> name=value             # other parameters. The source starts from the beginning
+sowuu auto set <id> directory=/srv/logs --for "Home server" # a parameter that each device has for itself
+sowuu ext set <id>                         # the settings of an extension. name=value changes them
+sowuu ext process-on <id> laptop           # choose a processor device for a synced extension
 ```
+
+A value that refers to content is its path, such as `topic=~/sowuu/personal/note/plan`.
 
 ## Delete what a source brought in
 
 ```sh
-sowuu clear agent-session/codex           # what was collected there, on all devices. It asks first
-sowuu clear agent-session/codex/laptop    # only that of one device
-sowuu sub rm <id> --clear                 # the subscription and all that it brought in
+sowuu clear recipe/family-blog            # clear collected items known here
+sowuu clear recipe/family-blog/laptop     # only that of one device, where the path names it
+sowuu auto rm <id> --clear                 # remove it and clear its items if distinguishable
 sowuu ls --deleted                        # single items that were deleted, and stay away
 sowuu undelete <path>                     # brings back one of them, or all below a directory
-sowuu ls --deleted agent-session --limit 5000 | sowuu undelete -   # everything on that list
+sowuu ls --deleted recipe --limit 5000 | sowuu undelete -   # everything on that list
 sowuu storage                             # how much space is used, here and on the server
 ```
 
-`clear` does not touch the originals, or anything that people and agents wrote. A source that is collected again
-brings back what it still has. So pause or remove the subscription first, or everything returns at once. What a
-service or an agent has deleted since then is lost, so ask the user before you run `clear`. Without a terminal it
-needs `--yes`. The space on the server is free after a day.
+Clearing leaves originals and authored pages alone. It syncs when sending is enabled. Pause or remove it first to keep the source from bringing items back. What is gone at the source can be lost.
+Get the user's consent before clearing, including with `auto rm --clear`. Both commands need `--yes` without
+a terminal. Freeing space on the server can take a day.
 
-An item that was deleted by itself, with `sowuu rm` or in the app, does not return, whatever its source says.
+A source cannot bring back an item deleted with `sowuu rm` or in the app unless the user asks to restore it.
 
 ## Settings and credentials
 
-Settings sync, except those marked `only on this device`. Credentials do not sync. Store them on the device that collects, with `sowuu ext secret` there.
+Settings sync, except those marked `only on this device`. Credentials do not sync. Have the user run
+`sowuu ext secret <id> <name>` on the collecting device.
 Let the user decide which device collects, because another one can be logged in with another account.
 
 ## Repair
 
-| What you see                      | What to do                                                                                    |
-| --------------------------------- | --------------------------------------------------------------------------------------------- |
-| `Update Sowuu on this device`     | `sowuu update`, or update the app. A refused change is tried again automatically              |
-| `Update the Sowuu server`         | Update the server. The devices resume syncing by themselves                                   |
-| `Updated. Apply it with …`        | `sowuu daemon restart`                                                                        |
-| `PAUSED: … is not available`      | The directory or its disk is missing. Bring it back. Do not run `init` again                  |
-| `PAUSED: … resources disappeared` | Ask the user. `sowuu undelete` brings them back, `sowuu scan --confirm-deletions` confirms it |
-| `Conflict: …`                     | See `sowuu skills context`                                                                    |
-| A source shows an error           | `sowuu sub ls` has the message. `sowuu sub run <id>` tries again                              |
-| `Attention: …`                    | Something of an extension needs the user. The line says on which device, and what to do       |
-| An extension failed               | `sowuu ext ls` has the message                                                                |
-| Something else                    | `sowuu daemon logs` prints where the log is                                                   |
+| What you see                                | What to do                                                                                    |
+| ------------------------------------------- | --------------------------------------------------------------------------------------------- |
+| `Update Sowuu on this device`               | `sowuu update`, or update the app. A refused change is tried again automatically              |
+| `Update the Sowuu server`                   | Update the server. The devices resume syncing by themselves                                   |
+| `Updated. Apply it with …`                  | `sowuu daemon restart`                                                                        |
+| `DELETIONS PAUSED: … is not available`      | The directory or its disk is missing. Bring it back. Do not run `init` again                  |
+| `DELETIONS PAUSED: … resources disappeared` | Ask the user. `sowuu undelete` brings them back, `sowuu scan --confirm-deletions` confirms it |
+| `Waiting: … (two versions)`                 | `sowuu read <path>` names the other copy in `conflicts/`. Open it before merging              |
+| A source shows an error                     | `sowuu auto ls` has the message. `sowuu auto run <id>` tries again                            |
+| `Failed once`                               | Sowuu tries again unless paused. Until it succeeds, content of this source may be old         |
+| `Last seen by the sync server`              | That device has been away. The time is its last contact, not a successful check               |
+| `Waiting: … on …`                           | Something of an extension needs the user. The line says on which device, and what to do       |
+| An extension failed                         | `sowuu ext ls` has the message                                                                |
+| Something else                              | `sowuu daemon logs` prints where the log is                                                   |
 
-Files stay on the disk through all of this. Never delete `~/.sowuu`, because it holds the keys and the
-history. If `SOWUU_HOME` is set, they are there.
+Keep the keys and history in `~/.sowuu` safe, or in `SOWUU_HOME` if set. Never delete that directory.

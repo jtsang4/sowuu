@@ -209,6 +209,12 @@ export class SyncServer {
       return c.json(health, health.status === "ok" ? 200 : 503, { "cache-control": "no-store" });
     });
 
+    app.get("/v1/spaces", (c) => {
+      if (!sameHash(sha256(bearer(c)), sha256(this.accessToken))) deny(401, "Wrong access token");
+      const { count } = this.#get<{ count: number }>("SELECT COUNT(*) AS count FROM spaces")!;
+      return c.json({ count });
+    });
+
     app.post("/v1/spaces", async (c) => {
       const token = bearer(c);
       if (!sameHash(sha256(token), sha256(this.accessToken))) deny(401, "Wrong access token");
@@ -317,6 +323,14 @@ export class SyncServer {
         }
         changes.commits.push(commit);
       }
+      const lastSeq = changes.commits.at(-1)?.seq ?? after;
+      changes.remaining = changes.more
+        ? this.#get<{ n: number }>(
+            "SELECT count(*) AS n FROM commits WHERE space = ? AND latest = 1 AND seq > ?",
+            c.get("space"),
+            lastSeq,
+          )!.n
+        : 0;
       return c.json(changes);
     });
 

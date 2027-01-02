@@ -1,0 +1,40 @@
+{
+  "name": "routines",
+  "version": "0.1.0",
+  "private": true,
+  "license": "MIT",
+  "type": "module",
+  "scripts": {
+    "typecheck": "tsc -p ."
+  },
+  "devDependencies": {
+    "@sowuu/sdk": "workspace:*"
+  },
+  "sowuu": {
+    "title": "Routines",
+    "description": "Have your agent look after a wish at a chosen time or after changes. It can edit your context and leave reports.",
+    "api": 1,
+    "collector": "src/collector.ts",
+    "types": "src/types.ts",
+    "skill": "skill",
+    "translations": {
+      "zh": "zh.json"
+    },
+    "owns": [
+      "report"
+    ],
+    "permissions": {
+      "files": [
+        "Context directory"
+      ]
+    },
+    "settings": {
+      "dailyLimit": {
+        "type": "number",
+        "label": "Starts per day across all routines",
+        "perDevice": true,
+        "default": 24
+      }
+    }
+  }
+}

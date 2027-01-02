@@ -37,7 +37,11 @@ export class Installer {
   constructor(dir: string, env: NodeJS.ProcessEnv = process.env) {
     this.#dir = dir;
     this.#env = env;
-    // Downloads that were interrupted by a restart.
+  }
+
+  /** Only the process holding the lock can know these downloads were interrupted. */
+  discardInterrupted(): void {
+    const dir = this.#dir;
     if (fs.existsSync(dir)) {
       for (const name of fs.readdirSync(dir)) {
         if (name.startsWith("staging-")) this.discard(join(dir, name));

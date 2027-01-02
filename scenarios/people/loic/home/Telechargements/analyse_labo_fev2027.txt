@@ -1,0 +1,6 @@
+LABORATOIRE DE LANNÉRIN — RAPPORT D'AUTOCONTRÔLE (Février 2027)
+Client : Chantier Keravec (FR-56-042-018 CE)
+Échantillon : Huîtres creuses n°3 — Parc Pointe-du-Bec (Zone A, Lot 27-09)
+Escherichia coli : 45 NPP / 100 g (seuil Zone A < 230) — CONFORME
+Salmonella spp. : Absence dans 25 g — CONFORME
+Contact : labo.lannerin@example.org

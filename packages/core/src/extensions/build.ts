@@ -1,13 +1,72 @@
 import * as fs from "node:fs";
 import { isBuiltin } from "node:module";
 import { basename, dirname, join } from "node:path";
-import { build, transform } from "esbuild";
+import { linkKey, localIso, shortPath, sowuuCommand, windowsShell } from "@sowuu/sdk";
+import { build, stop, transform } from "esbuild";
 import type { BuildOptions, BuildResult, Plugin } from "esbuild";
+
+const COMPILER_IDLE = 15_000;
+let compilerIdle: number | null = COMPILER_IDLE;
+let activeBuilds = 0;
+let idleTimer: NodeJS.Timeout | undefined;
+let stopping: Promise<void> | undefined;
+
+/** For tests: milliseconds without a build before esbuild exits, or null for never. */
+export function setCompilerIdle(ms: number | null): void {
+  compilerIdle = ms;
+  clearTimeout(idleTimer);
+  idleTimer = undefined;
+}
+
+function scheduleStop(): void {
+  if (compilerIdle === null || activeBuilds > 0) return;
+  clearTimeout(idleTimer);
+  idleTimer = setTimeout(() => {
+    idleTimer = undefined;
+    if (activeBuilds === 0) void stopCompiler();
+  }, compilerIdle).unref();
+}
+
+async function withCompiler<T>(work: () => Promise<T>): Promise<T> {
+  clearTimeout(idleTimer);
+  idleTimer = undefined;
+  if (stopping) await stopping;
+  activeBuilds++;
+  try {
+    return await work();
+  } finally {
+    if (--activeBuilds === 0) scheduleStop();
+  }
+}
+
+/** Ends the background esbuild service so a daemon leaves no child process behind on exit or at rest. */
+export function stopCompiler(): Promise<void> {
+  clearTimeout(idleTimer);
+  idleTimer = undefined;
+  if (stopping) return stopping;
+  const done = stop().finally(() => {
+    if (stopping === done) stopping = undefined;
+  });
+  stopping = done;
+  return done;
+}
 
 const SDK: Record<string, string> = {
   "@sowuu/sdk": `export const defineCollector = (setup) => setup;
 export const defineTypes = (setup) => setup;
-export class Unavailable extends Error { name = "Unavailable"; }`,
+export const sowuuCommand = ${sowuuCommand.toString()};
+export const windowsShell = ${windowsShell.toString()};
+export const linkKey = ${linkKey.toString()};
+export const localIso = ${localIso.toString()};
+export const shortPath = ${shortPath.toString()};
+export class SourceError extends Error {
+  name = "SourceError";
+  constructor(message, hint) { super(message); this.hint = hint; }
+}
+export class Unavailable extends Error {
+  name = "Unavailable";
+  constructor(message, hint, offer) { super(message); this.hint = hint; this.offer = offer; }
+}`,
   "@sowuu/sdk/ui": "export const defineUi = (setup) => setup;",
   "@sowuu/sdk/script": "export const defineScript = (script) => script;",
 };
@@ -62,10 +121,12 @@ const svelte: Plugin = {
     b.onLoad({ filter: /\.svelte\.[jt]s$/ }, async ({ path }) => {
       const { compileModule } = await import("svelte/compiler");
       const source = fs.readFileSync(path, "utf8");
-      const { code } = await transform(source, {
-        loader: path.endsWith("ts") ? "ts" : "js",
-        target: "esnext",
-      });
+      const { code } = await withCompiler(() =>
+        transform(source, {
+          loader: path.endsWith("ts") ? "ts" : "js",
+          target: "esnext",
+        }),
+      );
       return compiled(path, () => compileModule(code, { filename: path, generate: "client" }));
     });
   },
@@ -110,12 +171,17 @@ export async function buildPart(
   part: Part | "script",
   entry: string,
   outfile: string,
-) {
-  fs.mkdirSync(dirname(outfile), { recursive: true });
-  await run({
+  /** Without it, the result is not the file but an address with the same code in it. */
+  write = true,
+): Promise<string> {
+  if (write) fs.mkdirSync(dirname(outfile), { recursive: true });
+  const { outputFiles } = await run({
+    // Paths in the compiled script, and thus its version, must agree across working directories.
+    absWorkingDir: part === "script" ? packageDir : undefined,
     entryPoints: [join(packageDir, entry)],
     // The source map has relative paths, which a link in between would make wrong.
     outfile: join(fs.realpathSync(dirname(outfile)), basename(outfile)),
+    write,
     target: "node24",
     sourcemap: "inline",
     ...(part === "types"
@@ -125,10 +191,12 @@ export async function buildPart(
           plugins: [sdk],
           // CommonJS dependencies call `require` for Node's own modules.
           banner: {
-            js: 'import { createRequire as __cr } from "node:module"; const require = __cr(import.meta.url);',
+            js: 'import { createRequire as __cr } from "node:module"; const require = __cr(process.execPath);',
           },
         }),
   });
+  if (write) return outfile;
+  return `data:text/javascript;base64,${Buffer.from(outputFiles![0]!.contents).toString("base64")}`;
 }
 
 export async function buildUi(packageDir: string, entry: string): Promise<string> {
@@ -147,7 +215,9 @@ export async function buildUi(packageDir: string, entry: string): Promise<string
 
 async function run(options: BuildOptions): Promise<BuildResult> {
   try {
-    return await build({ bundle: true, format: "esm", logLevel: "silent", ...options });
+    return await withCompiler(() =>
+      build({ bundle: true, format: "esm", logLevel: "silent", ...options }),
+    );
   } catch (error) {
     const { errors } = error as {
       errors?: { text: string; location?: { file: string; line: number } }[];

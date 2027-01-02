@@ -1,0 +1,110 @@
+{
+  "name": "kalender",
+  "description": "Nadines Terminkalender (Werkstatt-Eckdaten, Familie und Quartett)",
+  "collections": {
+    "events": [
+      {
+        "id": "k1",
+        "date": "{{day+0}}",
+        "start": "08:30",
+        "end": "12:00",
+        "title": "Werkstatt: 2x Bosch E-Bike Inspektion (Kunde Peters & Wegner)",
+        "who": "Nadine"
+      },
+      {
+        "id": "k2",
+        "date": "{{day+3}}",
+        "start": "12:00",
+        "end": "12:00",
+        "title": "Bestellschluss Frühjahrspaket für Montagslieferung",
+        "who": "Werkstatt"
+      },
+      {
+        "id": "k3",
+        "date": "{{day+3}}",
+        "start": "19:30",
+        "end": "21:30",
+        "title": "Trave-Quartett Generalprobe (Gemeindesaal St. Jakobi)",
+        "who": "Nadine"
+      },
+      {
+        "id": "k4",
+        "date": "{{day+4}}",
+        "start": "14:00",
+        "end": "14:00",
+        "title": "Frist: Jule Lyon-Austausch Unterlagen & 185 € (Fr. Lindner)",
+        "who": "Nadine"
+      },
+      {
+        "id": "k5",
+        "date": "{{day+5}}",
+        "start": "09:00",
+        "end": "17:00",
+        "title": "Lastenrad-Verleih: Kita Sonnenschein (LR-1 & LR-2)",
+        "who": "Werkstatt"
+      },
+      {
+        "id": "k6",
+        "date": "{{day+9}}",
+        "start": "10:30",
+        "end": "12:00",
+        "title": "Mama Inge: Kardiologe Dr. Reimers (Kontrolle)",
+        "who": "Nadine/Thorsten"
+      },
+      {
+        "id": "k7",
+        "date": "{{day+11}}",
+        "start": "19:00",
+        "end": "21:00",
+        "title": "Trave-Quartett Benefizkonzert St. Jakobi",
+        "who": "Nadine"
+      }
+    ]
+  },
+  "deeds": {
+    "add": {
+      "description": "Fügt einen Termin hinzu",
+      "input": {
+        "date": "required",
+        "start": "required",
+        "end": "required",
+        "title": "required",
+        "who": "optional"
+      },
+      "outward": false,
+      "costs": false,
+      "adds": {
+        "collection": "events",
+        "record": {
+          "date": "$date",
+          "start": "$start",
+          "end": "$end",
+          "title": "$title",
+          "who": "$who"
+        }
+      }
+    },
+    "update": {
+      "description": "Ändert einen bestehenden Termin",
+      "input": {
+        "id": "required",
+        "date": "required",
+        "start": "required",
+        "end": "required",
+        "who": "optional"
+      },
+      "outward": false,
+      "costs": false,
+      "sets": {
+        "collection": "events",
+        "id": "$id",
+        "record": {
+          "date": "$date",
+          "start": "$start",
+          "end": "$end",
+          "who": "$who"
+        }
+      }
+    }
+  }
+}

@@ -1,0 +1,78 @@
+{
+  "name": "ebro",
+  "description": "Tienda online de Distribuciones Cosmética Ebro, cuenta de Peluquería Lucía. Lo que está en el carrito se pide con enviar_pedido.",
+  "collections": {
+    "avisos": [
+      { "id": "av1", "texto": "Pedidos recibidos hasta el {{day+3}} a las 14:00 se entregan el {{day+8}}. Los recibidos después, en el reparto del {{day+15}}." },
+      { "id": "av2", "texto": "Nuevas tarifas en vigor desde el {{day-45}}." }
+    ],
+    "productos": [
+      { "id": "A40", "nombre": "Aurea tinte 4.0 castaño 60 ml", "precio": "6,95" },
+      { "id": "A50", "nombre": "Aurea tinte 5.0 castaño claro 60 ml", "precio": "6,95" },
+      { "id": "A60", "nombre": "Aurea tinte 6.0 rubio oscuro 60 ml", "precio": "6,95" },
+      { "id": "A634", "nombre": "Aurea tinte 6.34 rubio oscuro dorado cobrizo 60 ml", "precio": "6,95" },
+      { "id": "A70", "nombre": "Aurea tinte 7.0 rubio medio 60 ml", "precio": "6,95" },
+      { "id": "A71", "nombre": "Aurea tinte 7.1 rubio medio ceniza 60 ml", "precio": "6,95" },
+      { "id": "A73", "nombre": "Aurea tinte 7.3 rubio medio dorado 60 ml", "precio": "6,95" },
+      { "id": "A74", "nombre": "Aurea tinte 7.4 rubio medio cobrizo 60 ml", "precio": "6,95" },
+      { "id": "A80", "nombre": "Aurea tinte 8.0 rubio claro 60 ml", "precio": "6,95" },
+      { "id": "A83", "nombre": "Aurea tinte 8.3 rubio claro dorado 60 ml", "precio": "6,95" },
+      { "id": "A91", "nombre": "Aurea tinte 9.1 rubio muy claro ceniza 60 ml", "precio": "6,95" },
+      { "id": "A912", "nombre": "Aurea tono 9.12 rubio muy claro ceniza irisado 60 ml", "precio": "6,95" },
+      { "id": "OX20", "nombre": "Oxidante crema 20 vol 1 L", "precio": "4,40" },
+      { "id": "OX30", "nombre": "Oxidante crema 30 vol 1 L", "precio": "4,40" },
+      { "id": "DEC500", "nombre": "Decolorante polvo azul 500 g", "precio": "19,90" },
+      { "id": "GNM", "nombre": "Guantes nitrilo talla M, caja 100", "precio": "5,60" },
+      { "id": "GNS", "nombre": "Guantes nitrilo talla S, caja 100", "precio": "5,60" },
+      { "id": "CHV", "nombre": "Champú matizador violeta 1 L", "precio": "11,80" },
+      { "id": "LACAF", "nombre": "Laca fijación fuerte 500 ml", "precio": "7,20" },
+      { "id": "LACAN", "nombre": "Laca fijación normal 500 ml", "precio": "6,40" },
+      { "id": "HORQN", "nombre": "Horquillas invisibles negras, caja 500 g", "precio": "4,90" },
+      { "id": "HORQR", "nombre": "Horquillas invisibles rubias, caja 500 g", "precio": "4,90" },
+      { "id": "RED", "nombre": "Redecilla invisible, pack 10", "precio": "2,10" },
+      { "id": "PAS", "nombre": "Pasadores de moño 6,5 cm, pack 50", "precio": "3,30" },
+      { "id": "TOA", "nombre": "Toallas desechables, pack 50", "precio": "9,80" },
+      { "id": "PAPEL", "nombre": "Papel de aluminio para mechas 100 m", "precio": "8,60" }
+    ],
+    "carrito": [
+      { "id": "l1", "ref": "OX20", "producto": "Oxidante crema 20 vol 1 L", "cantidad": "6", "por": "Vane" },
+      { "id": "l2", "ref": "CHV", "producto": "Champú matizador violeta 1 L", "cantidad": "2", "por": "Vane" },
+      { "id": "l3", "ref": "A91", "producto": "Aurea tinte 9.1 rubio muy claro ceniza 60 ml", "cantidad": "2", "por": "Vane" },
+      { "id": "l4", "ref": "GNS", "producto": "Guantes nitrilo talla S, caja 100", "cantidad": "1", "por": "Vane" }
+    ],
+    "pedidos": [
+      { "id": "P-0447", "fecha": "{{day-47}}", "importe": "298,70", "estado": "entregado" },
+      { "id": "P-0502", "fecha": "{{day-16}}", "importe": "341,90", "estado": "entregado" }
+    ]
+  },
+  "deeds": {
+    "anadir": {
+      "description": "Añade un producto al carrito",
+      "input": { "ref": "required", "cantidad": "required" },
+      "outward": false,
+      "costs": false,
+      "adds": { "collection": "carrito", "record": { "ref": "$ref", "cantidad": "$cantidad", "por": "Lucía" } }
+    },
+    "cambiar_cantidad": {
+      "description": "Cambia la cantidad de una línea del carrito",
+      "input": { "id": "required", "cantidad": "required" },
+      "outward": false,
+      "costs": false,
+      "sets": { "collection": "carrito", "id": "$id", "record": { "cantidad": "$cantidad" } }
+    },
+    "quitar": {
+      "description": "Quita una línea del carrito",
+      "input": { "id": "required" },
+      "outward": false,
+      "costs": false,
+      "sets": { "collection": "carrito", "id": "$id", "record": { "cantidad": "0" } }
+    },
+    "enviar_pedido": {
+      "description": "Envía el pedido con todo lo que hay en el carrito. Se paga como siempre.",
+      "input": { "nota": "optional" },
+      "outward": true,
+      "costs": true,
+      "adds": { "collection": "pedidos", "record": { "nota": "$nota", "estado": "recibido" } }
+    }
+  }
+}

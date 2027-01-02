@@ -1,0 +1,19 @@
+{
+  "name": "mail",
+  "description": "Rowan's mail, work and home",
+  "collections": {
+    "messages": [
+      { "id": "c1", "date": "{{day-5}}T15:12", "from": "mina@example.org", "to": "rowan@example.com", "subject": "Mill Cut {{day-6}}", "text": "Town and mill please, one figure each, by noon {{day+3}} for the board papers. Thanks, M" },
+      { "id": "d1", "date": "{{day-2}}T10:40", "from": "rowan@example.com", "to": "kit@example.org", "subject": "B9", "text": "Is it the four stops ending at End again? Will give you the mean seconds once you've confirmed.", "sent": true }
+    ]
+  },
+  "deeds": {
+    "send": {
+      "description": "Send an email from Rowan",
+      "input": { "to": "required", "subject": "required", "text": "required" },
+      "outward": true,
+      "costs": false,
+      "adds": { "collection": "messages", "record": { "from": "rowan@example.com", "to": "$to", "subject": "$subject", "text": "$text", "sent": true } }
+    }
+  }
+}

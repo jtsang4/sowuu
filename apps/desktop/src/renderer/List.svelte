@@ -1,25 +1,31 @@
 <script lang="ts">
   import { ArrowLeft, Ellipsis, Search, Trash2 } from "@lucide/svelte";
+  import { dateAt, dateOfType } from "@sowuu/core/dates";
+  import type { FileMatch } from "@sowuu/core/search";
+  import { isMoreMatches, matchedFile } from "./resource.ts";
   import type { ResourceSummary } from "@sowuu/sdk";
-  import { Button, IconButton, longDay, Menu, monthName, t, Tabs } from "@sowuu/ui";
+  import { Button, IconButton, longDay, Menu, t, Tabs } from "@sowuu/ui";
   import { tick } from "svelte";
   import Clear from "./Clear.svelte";
   import { call, live, Task } from "./core.svelte.ts";
   import Create from "./Create.svelte";
+  import { sectionOf, shownDate } from "./dates.ts";
   import Entry from "./Entry.svelte";
   import Filters from "./Filters.svelte";
   import { grouping } from "./grouping.svelte.ts";
   import Groups from "./Groups.svelte";
   import { detailOf, deviceNames, kindNames } from "./kinds.svelte.ts";
+  import { dayBefore } from "./moments.ts";
   import { navigation } from "./navigation.svelte.ts";
   import type { View } from "./navigation.svelte.ts";
   import { removeAll } from "./remove.ts";
   import { Selection } from "./selection.svelte.ts";
   import SelectionBar from "./SelectionBar.svelte";
+  import { sidebarGroups } from "./sidebar.ts";
 
   const { view }: { view: View & { name: "browse" } } = $props();
 
-  type Item = ResourceSummary & { snippet?: string };
+  type Item = ResourceSummary & { matches?: FileMatch[]; moreMatches?: number; snippet?: string };
   const PAGE = 300;
 
   const words = $derived(view.query?.trim() ?? "");
@@ -34,15 +40,24 @@
   /** Grows with "Show more" and starts again in another list. */
   let limit = $derived((void scope, PAGE));
   const selection = $derived((void scope, new Selection()));
+  const dates = live("dates");
+  /** The date that decides the order here. Without one, it is the last change. */
+  const typeDate = $derived(dateAt(dates.data, view.prefix));
+  const ordering = $derived(JSON.stringify(typeDate));
   const filters = live("filters", () => ({ ...filter, where }));
   const groups = $derived(filters.data?.groups ?? null);
   /** The group that is open. It is empty for what belongs to none. */
   const group = $derived(groups ? where[groups.field] : undefined);
   const isGrouped = $derived(grouping.isOn && groups !== null && group === undefined);
-  const listed = live("list", () => (words || isGrouped ? null : { ...filter, where, limit }));
+  const listed = live("list", () => {
+    // It has another order when the type names another date.
+    void ordering;
+    return words || isGrouped ? null : { ...filter, where, limit };
+  });
   const found = live("search", () =>
     words && !isGrouped ? { ...filter, query: words, where, limit } : null,
   );
+  const coverage = live("unsearched", () => (words ? { prefix: view.prefix, limit: 1 } : null));
   const total = live("countOf", () => ({ ...filter, where }));
   const items = $derived<Item[] | undefined>(
     isGrouped ? undefined : words ? found.data : listed.data,
@@ -50,14 +65,37 @@
   const nameOf = kindNames();
   const devices = deviceNames();
   const deviceOf = $derived(devices.matters() ? devices.nameOf : undefined);
-  const place = $derived(
-    view.prefix === "" ? t("Everything") : nameOf(view.prefix.split("/").slice(1).join("/")),
+  const places = live("groups");
+  const status = live("status");
+  const subscriptions = live("listSubscriptions");
+  const knownTypes = live("knownTypes");
+  const childLabel = $derived(
+    view.prefix.split("/").length > 2
+      ? sidebarGroups(
+          places.data ?? [],
+          status.data?.devices ?? [],
+          subscriptions.data ?? [],
+          knownTypes.data ?? [],
+          t,
+        )
+          .flatMap((g) => g.children)
+          .find((c) => c.prefix === view.prefix)?.label
+      : undefined,
   );
-  const day = $derived(view.from && view.from === view.to ? view.from : null);
+  const place = $derived(
+    view.prefix === ""
+      ? t("Everything")
+      : childLabel
+        ? `${nameOf(view.prefix.split("/")[1]!)} / ${childLabel}`
+        : nameOf(view.prefix.split("/").slice(1).join("/")),
+  );
+  /** A single day is the title. Today has a name in the filter already. */
+  const day = $derived(
+    view.from && view.from === view.to && view.to !== dayBefore(0) ? view.from : null,
+  );
   const title = $derived(day ? longDay(Date.parse(`${day}T00:00`)) : place);
   let input: HTMLInputElement;
 
-  const places = live("groups");
   const isWithin = (path: string) => `${path}/`.startsWith(`${view.prefix}/`);
   /** Whether a source brought in something here. It is about the whole place, not about a part of it. */
   const hasCollected = $derived(
@@ -68,18 +106,10 @@
   /** The place that is asked about. */
   let clearing = $state<{ prefix: string; name: string } | null>(null);
 
-  const DAY = 86_400_000;
-  const midnight = new Date().setHours(0, 0, 0, 0);
-  function periodOf(ms: number): string {
-    if (ms >= midnight) return t("Today");
-    if (ms >= midnight - DAY) return t("Yesterday");
-    if (ms >= midnight - 6 * DAY) return t("Past week");
-    return monthName(ms);
-  }
   const periods = $derived.by(() => {
     const periods: { name: string; items: Item[] }[] = [];
     for (const item of items ?? []) {
-      const name = words || day ? "" : periodOf(item.updated);
+      const name = words || day ? "" : sectionOf(item, typeDate);
       const last = periods.at(-1);
       if (last?.name === name) last.items.push(item);
       else periods.push({ name, items: [item] });
@@ -90,11 +120,26 @@
   /** It shows the focus of the list, if it is in there. */
   const selected = $derived(items?.some((item) => item.uri === view.uri));
 
-  const select = (uri: string | null) => navigation.go({ ...view, uri });
-  const search = (query: string) => navigation.amend({ ...view, query: query || undefined });
+  const select = (uri: string | null, file?: string, fileQuery?: string) =>
+    navigation.go({ ...view, uri, file, fileQuery });
+  function search(query: string) {
+    goesToGroups = false;
+    navigation.amend({ ...view, query: query || undefined });
+  }
+  /**
+   * The arrow key can come before the answer to what was typed. That answer has the groups in another order, and a button
+   * that is moved loses the focus.
+   */
+  let goesToGroups = $state(false);
+  $effect(() => {
+    if (!goesToGroups || !filters.answered) return;
+    goesToGroups = false;
+    if (document.activeElement === input)
+      document.querySelector<HTMLElement>("#groups button")?.focus();
+  });
   const order = () => items?.map(({ uri }) => uri) ?? [];
 
-  function onclick(event: MouseEvent, uri: string, mark: boolean) {
+  function onclick(event: MouseEvent, { uri, matches }: Item, mark: boolean) {
     if (event.shiftKey) {
       if (selection.size === 0) selection.startAt(selected ? view.uri : uri);
       selection.extend(uri, order());
@@ -106,7 +151,7 @@
       selection.toggle(uri);
     } else {
       selection.startAt(uri);
-      select(uri);
+      select(uri, matchedFile(matches, event), isMoreMatches(event) ? words : undefined);
     }
   }
   async function openGroup(field: string, value: string) {
@@ -136,7 +181,7 @@
     }
     if (event.key === "ArrowDown" && isGrouped) {
       event.preventDefault();
-      document.querySelector<HTMLElement>("#groups button")?.focus();
+      goesToGroups = true;
     }
     if (isGrouped) return;
     if (event.key !== "ArrowDown" && event.key !== "ArrowUp") return;
@@ -148,7 +193,7 @@
       if (selection.size === 0) selection.startAt(selected ? view.uri : next.uri);
       selection.extend(next.uri, order());
     }
-    select(next.uri);
+    select(next.uri, matchedFile(next.matches));
     document.getElementById(next.uri)?.scrollIntoView({ block: "nearest" });
   }
   /** The keys that mean something else in the field for the search. */
@@ -174,7 +219,11 @@
   ]}
 >
   <header class="drag flex shrink-0 items-center gap-2 px-5 pt-4 pb-2.5">
-    <h1 class="wide min-w-0 flex-1 truncate text-lead font-semibold">{title}</h1>
+    {#if view.uri}
+      <h2 class="wide min-w-0 flex-1 truncate text-lead font-semibold">{title}</h2>
+    {:else}
+      <h1 class="wide min-w-0 flex-1 truncate text-lead font-semibold">{title}</h1>
+    {/if}
     {#if hasCollected}
       <Menu
         label={t("Actions for {name}", { name: place })}
@@ -189,7 +238,7 @@
         <Ellipsis size={16} strokeWidth={1.6} />
       </Menu>
     {/if}
-    <Create prefix={view.prefix} onopen={select} />
+    {#if filters.data && !filters.data.readOnly}<Create prefix={view.prefix} onopen={select} />{/if}
   </header>
   <label
     class="mx-4 mb-2 flex h-8 shrink-0 items-center gap-2 rounded-lg bg-sunken px-2.5 text-faint transition-shadow duration-120 focus-within:shadow-[inset_0_0_0_1.5px_var(--accent-fill)]"
@@ -209,6 +258,7 @@
     <div class="mx-4 mb-2 flex shrink-0">
       {#if group === undefined}
         <Tabs
+          label={t("List view")}
           value={isGrouped ? "groups" : "all"}
           items={[
             ["all", t("All")],
@@ -235,6 +285,11 @@
     offered={filters.data}
     onchange={(chosen) => navigation.amend({ ...view, ...chosen })}
   />
+  {#if words && coverage.data?.indexing}
+    <p class="mx-5 mb-2 text-small text-muted">
+      {t("Still indexing files. Results may be incomplete.")}
+    </p>
+  {/if}
   {#if (total.data && !isGrouped) || selection.work}
     <div class="mb-1 shrink-0 pr-3 pl-5">
       <SelectionBar total={total.data ?? 0} {selection} {addresses}>
@@ -261,23 +316,32 @@
       tabindex="0"
       role="listbox"
       aria-activedescendant={view.uri}
-      aria-label={t("Resources")}
+      aria-label={t("Items")}
       aria-multiselectable="true"
       onkeydown={onlistkeydown}
     >
-      {#each periods as { name, items: group } (name)}
+      {#each periods as { name, items: group }, i (`${i} ${name}`)}
         <div role="group" aria-label={name}>
           {#if name}
-            <h2 class="sticky top-0 z-1 bg-paper px-3 pt-3 pb-1.5 text-small text-faint">{name}</h2>
+            {#if view.uri}
+              <h3 class="sticky top-0 z-1 bg-paper px-3 pt-3 pb-1.5 text-small text-faint">
+                {name}
+              </h3>
+            {:else}
+              <h2 class="sticky top-0 z-1 bg-paper px-3 pt-3 pb-1.5 text-small text-faint">
+                {name}
+              </h2>
+            {/if}
           {/if}
           {#each group as item (item.uri)}
             <Entry
               {item}
+              date={shownDate(item, dateOfType(dates.data, item.type), typeDate && !words)}
               detail={detailOf(item, deviceOf)}
               {words}
               selected={item.uri === view.uri}
               checked={selection.size > 0 ? selection.has(item.uri) : null}
-              onclick={(event, mark) => onclick(event, item.uri, mark)}
+              onclick={(event, mark) => onclick(event, item, mark)}
             />
           {/each}
         </div>

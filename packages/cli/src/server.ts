@@ -1,7 +1,6 @@
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { Command } from "commander";
-import { DiskStorage, listen, S3Storage, SyncServer } from "@sowuu/server";
 
 export const serverCommand = new Command("server")
   .description("Run a sync server. It stores only encrypted content")
@@ -24,6 +23,7 @@ interface ServerFlags {
 
 /** Runs the sync server. Object storage is configured through the environment, like other secrets. */
 async function runServer({ data, port, host, printToken }: ServerFlags): Promise<void> {
+  const { DiskStorage, listen, S3Storage, SyncServer } = await import("@sowuu/server");
   const env = process.env;
   const url = env.SOWUU_S3_URL;
   if (url && !(env.SOWUU_S3_ACCESS_KEY_ID && env.SOWUU_S3_SECRET_ACCESS_KEY)) {

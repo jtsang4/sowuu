@@ -38,9 +38,9 @@
   const FINISHED = ["done", "canceled", "archived"];
   const groups = $derived.by(() => {
     const namesakes = Map.groupBy(found ?? [], ({ title }) => title);
-    const options = (found ?? []).map(({ uri, title, meta: { status } }) => ({
+    const options = (found ?? []).map(({ uri, dir, title, meta: { status } }) => ({
       uri,
-      label: namesakes.get(title)!.length > 1 ? `${title} (${uri.split("/").at(-1)})` : title,
+      label: namesakes.get(title)!.length > 1 ? `${title} (${dir.split("/").at(-1)})` : title,
       finished: FINISHED.find((name) => name === status),
     }));
     options.sort((a, b) => a.label.localeCompare(b.label, locale));

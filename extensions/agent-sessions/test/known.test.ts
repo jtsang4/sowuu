@@ -9,4 +9,5 @@ test("a conversation can be continued in a terminal", () => {
   expect(commandFor(uri, { agent: "codex", directory: null })).toBe("codex resume 0f-1");
   expect(commandFor(uri, { agent: "grok", directory: "/work" })).toBe(null);
   expect(commandFor(uri, { agent: "toString" })).toBe(null);
+  expect(commandFor(uri, { agent: "codex", partial: true })).toBe(null);
 });

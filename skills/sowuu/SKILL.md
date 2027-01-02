@@ -1,40 +1,22 @@
 ---
 name: sowuu
-description: Sowuu keeps the user's personal context, such as tasks, projects, notes, and past agent sessions, as Markdown files that sync between their devices. Use when the user mentions Sowuu, ~/sowuu, or a sowuu:// address, asks to remember something or to look up what was done or decided before, wants a task recorded or claimed, wants to set up sync or a server for Sowuu, or wants to write, test, or publish a Sowuu extension. After the conversation is summarized or compacted, run `sowuu skills <topic>` again.
+description: Sowuu keeps the user's context as local files in their own order. It can sync devices and collect past agent sessions. Use when the user mentions Sowuu, ~/sowuu or sowuu://, asks to remember or correct something, look up past work or decisions, hand work over, tell all agents something, keep a page, feed or file up to date, or set up, sync or extend Sowuu. Ask before running unknown programs, using keys, spending or acting outward; never read config files for secrets. After an update or conversation compaction, run `sowuu skills <topic>` again.
 ---
 
 # Sowuu
 
-The instructions are part of the `sowuu` command, so they always fit the installed version. This file
-only says how to get them.
+Before acting, run `sowuu skills <topic>` in a separate call and follow the instructions.
 
 ```sh
-sowuu skills            # lists the topics
-sowuu skills <topic>    # prints one
+sowuu skills context       # find, save, change or hand over work
+sowuu skills sync          # set up, connect devices, run a server, repair
+sowuu skills extensions    # write an extension
+sowuu skills               # list available topics, e.g. to find one for a source
 ```
 
-| The user wants to                                                      | Topic        |
-| ---------------------------------------------------------------------- | ------------ |
-| find, save, or change context, or work on a task                       | `context`    |
-| bring in content from a service, or add a type, an action, or a page   | `extensions` |
-| set up a device, connect devices, run a server, or repair any of these | `sync`       |
+A topic ends with `[sowuu:skills] end of <topic>`. If cut short, read the file named on its first line.
 
-`sowuu skills` lists more topics: details that these three refer to, and one for each installed extension that says how
-to work with its content.
-
-Print the topic before you do anything else, and follow it. Print it again after an update of Sowuu, and
-after the conversation was summarized or compacted.
-
-The output ends with `[sowuu:skills] end of <topic>`. If that line is missing, the output was cut off. Then
-read the file that its first line names.
-
-## If the command is missing
-
-1. The desktop app contains it. A terminal that was open before the app was installed does not find it yet:
-   - macOS: `/Applications/Sowuu.app/Contents/Resources/bin/sowuu`
-   - Windows: `%LOCALAPPDATA%\Programs\@sowuudesktop\resources\bin\sowuu.cmd`
-2. Without the app, it runs from npm with Node.js 24.15 or newer: `npx -y sowuu skills`, or
-   `bunx sowuu skills`. Ask the user before you install it permanently with `npm install -g sowuu`,
-   `pnpm add -g sowuu`, or `bun add -g sowuu`.
-3. If it answers `unknown command 'skills'`, it is older than these instructions. Ask the user to update
-   the app or the package.
+If the command is missing, try the desktop app's copy on macOS at `/Applications/Sowuu.app/Contents/Resources/bin/sowuu`
+or on Windows at `%LOCALAPPDATA%\Programs\@sowuudesktop\resources\bin\sowuu.cmd`.
+Without the app, use `npx -y sowuu` or `bunx sowuu` with Node.js 24.15 or newer. Install only on request.
+If `skills` is unknown, ask the user to update Sowuu.

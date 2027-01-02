@@ -1,3 +1,6 @@
+import { createSubscriber } from "svelte/reactivity";
+import { parseDate, relativeTime } from "./dates.ts";
+
 /** What the user chose, or the language of the system. It stays the same while the page is there. */
 export const locale: string =
   globalThis.document?.documentElement.lang || globalThis.navigator.language;
@@ -16,9 +19,11 @@ let dictionary = $state.raw<Record<string, string>>(
         Done: "已完成",
         "In progress": "进行中",
         Open: "待办",
+        Overdue: "已逾期",
         "Show the rest ({n} characters)": "显示其余 {n} 个字符",
         Undo: "撤销",
         "just now": "刚刚",
+        "not found": "找不到",
       }
     : {},
 );
@@ -34,28 +39,82 @@ export function t(text: string, values: Record<string, string | number> = {}): s
   return template.replace(/\{(\w+)\}/g, (_, name: string) => String(values[name] ?? ""));
 }
 
-const format = (options: Intl.DateTimeFormatOptions) => new Intl.DateTimeFormat(locale, options);
-const day = format({ month: "short", day: "numeric" });
-const dayOfYear = format({ year: "numeric", month: "short", day: "numeric" });
-const clock = format({ hour: "2-digit", minute: "2-digit", hour12: false });
-const second = format({
-  hour: "2-digit",
-  minute: "2-digit",
-  second: "2-digit",
-  hour12: false,
+const watchZone = createSubscriber((update) => {
+  const zone = () => Intl.DateTimeFormat().resolvedOptions().timeZone;
+  let last = zone();
+  const check = () => {
+    const next = zone();
+    if (next === last) return;
+    last = next;
+    update();
+  };
+  const events = ["focus", "pointerdown", "keydown"];
+  for (const event of events) window.addEventListener(event, check);
+  return () => {
+    for (const event of events) window.removeEventListener(event, check);
+  };
 });
-const full = format({ dateStyle: "medium", timeStyle: "short" });
-const month = format({ month: "long" });
-const monthOfYear = format({ year: "numeric", month: "long" });
+
+/** Intl remembers the zone at creation. Keep a formatter until the person travels. */
+export function localDateFormat(options: Intl.DateTimeFormatOptions) {
+  const formatter = $derived.by(() => {
+    watchZone();
+    return new Intl.DateTimeFormat(locale, options);
+  });
+  return { format: (date: Date | number) => formatter.format(date) };
+}
+
+const day = localDateFormat({ month: "short", day: "numeric" });
+const dayOfYear = localDateFormat({ year: "numeric", month: "short", day: "numeric" });
+const clock = localDateFormat({ timeStyle: "short" });
+const second = localDateFormat({ timeStyle: "medium" });
+const full = localDateFormat({ dateStyle: "medium", timeStyle: "short" });
+const month = localDateFormat({ month: "long" });
+const monthOfYear = localDateFormat({ year: "numeric", month: "long" });
+const yearOnly = localDateFormat({ year: "numeric" });
 const relative = new Intl.RelativeTimeFormat(locale, { numeric: "auto" });
 
-const thisYear = (date: Date) => date.getFullYear() === new Date().getFullYear();
-const today = (date: Date) => date.toDateString() === new Date().toDateString();
+const everyMinute = createSubscriber((update) => {
+  const timer = setInterval(update, 60_000);
+  return () => clearInterval(timer);
+});
+/** The present time. What shows it is shown again each minute, so that "today" is right after midnight too. */
+export function now(): number {
+  watchZone();
+  everyMinute();
+  return Date.now();
+}
+const thisYear = (date: Date) => date.getFullYear() === new Date(now()).getFullYear();
+const today = (date: Date) => date.toDateString() === new Date(now()).toDateString();
+const isLocalMidnight = (date: Date) =>
+  date.getHours() === 0 &&
+  date.getMinutes() === 0 &&
+  date.getSeconds() === 0 &&
+  date.getMilliseconds() === 0;
 
-/** Time for today, date for anything older. */
-export function shortDate(ms: number): string {
-  const date = new Date(ms);
-  if (today(date)) return clock.format(date);
+/**
+ * Time for today, date for anything older. A date from frontmatter, such as `2027-01-31`, can also be "today",
+ * "tomorrow", or "yesterday". Text that is no date stays as it is.
+ */
+export function shortDate(value: number | string): string {
+  const read =
+    typeof value === "string"
+      ? parseDate(value)
+      : { start: value, hasTime: true, precision: "time" as const };
+  if (!read) return String(value);
+  const date = new Date(read.start);
+  if (typeof value === "number" && today(date) && isLocalMidnight(date))
+    return relative.format(0, "day");
+  if (read.precision === "year") return yearOnly.format(date);
+  if (read.precision === "month") return monthName(read.start);
+  if (read.hasTime && today(date)) return clock.format(date);
+  if (typeof value === "string") {
+    const midnight = (time: number) => new Date(time).setHours(0, 0, 0, 0);
+    const days = Math.round((midnight(read.start) - midnight(now())) / 86_400_000);
+    if (Math.abs(days) <= 1) return relative.format(days, "day");
+    // Last December is clear without its year in January.
+    if (Math.abs(days) < 180) return day.format(date);
+  }
   return (thisYear(date) ? day : dayOfYear).format(date);
 }
 
@@ -65,18 +124,16 @@ export function exactTime(ms: number): string {
   return (today(date) ? second : full).format(date);
 }
 
+export const clockTime = (ms: number): string => clock.format(ms);
 export const fullDate = (ms: number): string => full.format(ms);
 export const longDay = (ms: number): string => dayOfYear.format(ms);
+export const fullMonth = (ms: number): string => monthOfYear.format(ms);
+export const yearName = (ms: number): string => yearOnly.format(ms);
 export const monthName = (ms: number): string =>
   (thisYear(new Date(ms)) ? month : monthOfYear).format(ms);
 
 export function ago(ms: number): string {
-  const minutes = Math.round((ms - Date.now()) / 60_000);
-  if (minutes > -1) return t("just now");
-  if (minutes > -60) return relative.format(minutes, "minute");
-  if (minutes > -60 * 36) return relative.format(Math.round(minutes / 60), "hour");
-  if (minutes > -1440 * 30) return relative.format(Math.round(minutes / 1440), "day");
-  return shortDate(ms);
+  return relativeTime(ms, now(), relative, t("just now"), shortDate);
 }
 
 export const count = (n: number): string => n.toLocaleString(locale);

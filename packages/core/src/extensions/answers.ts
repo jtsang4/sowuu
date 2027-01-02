@@ -1,11 +1,13 @@
 import type {
   ActionResult,
   Changes,
+  ExtractionResult,
   ProcessorOutput,
   ResourceContent,
   SourceContent,
 } from "@sowuu/sdk";
 import { z } from "zod";
+import { saidSchema } from "../said.ts";
 
 /** What extensions return comes from code that nobody type-checked, so say precisely what is wrong. */
 
@@ -19,7 +21,11 @@ const content = {
 };
 
 const contentSchema = z.strictObject(content);
-const sourceContentSchema = z.strictObject({ ...content, keepsFiles: z.boolean().optional() });
+const sourceContentSchema = z.strictObject({
+  ...content,
+  said: saidSchema.optional(),
+  keepsFiles: z.boolean().optional(),
+});
 const changesSchema = z.object({
   items: z.array(z.object({ id: z.string(), version: z.string() })),
   deleted: z.array(z.string()).optional(),
@@ -41,6 +47,25 @@ const outputsSchema = z.array(
     z.strictObject({ path: z.string(), deleted: z.literal(false).optional(), ...content }),
   ]),
 );
+const pageSchema = z.strictObject({
+  page: z.number().int().positive(),
+  label: z.string().optional(),
+  method: z.enum(["text", "recognised"]),
+  text: z.string(),
+});
+const extractionSchema = z.discriminatedUnion("status", [
+  z.strictObject({
+    status: z.literal("ok"),
+    pages: z.array(pageSchema),
+    truncated: z.boolean().optional(),
+  }),
+  z.strictObject({ status: z.literal("empty") }),
+  z.strictObject({ status: z.literal("unavailable"), reason: z.string().min(1) }),
+  z.strictObject({
+    status: z.enum(["password-protected", "unreadable", "too-large"]),
+    reason: z.string().optional(),
+  }),
+]);
 
 function check<T>(schema: z.ZodType, value: unknown, what: string): T {
   const { error } = schema.safeParse(value);
@@ -64,3 +89,5 @@ export const checkResult = (value: unknown, what: string): ActionResult =>
   check(actionSchema, value, what);
 export const checkOutputs = (value: unknown): ProcessorOutput[] =>
   check(outputsSchema, value, "`run` of the processor");
+export const checkExtraction = (value: unknown): ExtractionResult =>
+  check(extractionSchema, value, "`extract` of the extractor");

@@ -1,5 +1,5 @@
 import type { Field, Fields, Json, Values } from "@sowuu/sdk";
-import { isResourcePath, isWithin, uriOf } from "../names.ts";
+import { isResourcePath, isWithin, linkPath, URI_PREFIX, uriOf } from "../names.ts";
 
 /** Checks input against its description, fills in defaults and rejects unknown names. */
 export function validate(fields: Fields, input: Values): Values {
@@ -23,7 +23,15 @@ export function validate(fields: Fields, input: Values): Values {
  * extension are left out, and an empty value goes back to its default.
  */
 export function amend(fields: Fields, present: Values, change: Values): Values {
-  const kept = Object.entries(present).filter(([name]) => Object.hasOwn(fields, name));
+  const kept = Object.entries(present).filter(([name, value]) => {
+    if (!Object.hasOwn(fields, name) || value === null || value === "") return false;
+    try {
+      check(name, fields[name]!, value);
+      return true;
+    } catch {
+      return false;
+    }
+  });
   const given = Object.entries(change).map(([name, value]) => [name, value === "" ? null : value]);
   const all = validate(fields, { ...Object.fromEntries(kept), ...Object.fromEntries(given) });
   return Object.fromEntries(Object.entries(all).filter(([, value]) => value !== null));
@@ -74,14 +82,20 @@ export function check(name: string, field: Field, value: Json): Json {
         : fail(`one of ${field.options?.join(", ")}`);
     case "list": {
       const list = typeof value === "string" ? value.split(",").map((v) => v.trim()) : value;
-      return Array.isArray(list) && list.every((v) => typeof v === "string")
-        ? list
-        : fail("a list of texts");
+      if (!Array.isArray(list) || !list.every((v) => typeof v === "string"))
+        return fail("a list of texts");
+      if (!field.options?.length) return list;
+      const byLower = new Map(field.options.map((option) => [option.toLowerCase(), option]));
+      const chosen = list.map((item) => byLower.get(item.toLowerCase()));
+      return chosen.every((item) => item !== undefined)
+        ? chosen
+        : fail(`a list of ${field.options.join(", ")}`);
     }
     case "resource": {
       const { of = "" } = field;
-      const example = uriOf(`personal/${of || "todo"}/k3f9x2`);
-      const path = typeof value === "string" ? value.trim().replace(/^sowuu:\/\//, "") : "";
+      const example = uriOf(`personal/${of || "note"}/k3f9x2`);
+      const raw = typeof value === "string" ? value.trim() : "";
+      const path = raw.startsWith(URI_PREFIX) ? (linkPath(raw) ?? "") : raw.normalize();
       const isRight = isResourcePath(path) && isWithin(path.split("/").slice(1).join("/"), of);
       return isRight ? uriOf(path) : fail(`an address, such as ${example}`);
     }

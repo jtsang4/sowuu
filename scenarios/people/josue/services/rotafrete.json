@@ -1,0 +1,145 @@
+{
+  "name": "rotafrete",
+  "description": "RotaFrete, o aplicativo de fretes onde o Josué procura carga de retorno",
+  "collections": {
+    "perfil": [
+      {
+        "id": "josue",
+        "nome": "Josué Fachinello",
+        "tipo": "TAC – autônomo",
+        "veiculo": "Volvo FH 460 QIV2F47 + semirreboque frigorífico MKZ4C19",
+        "base": "Xaxim/SC",
+        "nota": "4,8"
+      }
+    ],
+    "ofertas": [
+      {
+        "id": "RF-8812",
+        "publicada": "{{day+0}}T05:40",
+        "origem": "CEAGESP – São Paulo/SP",
+        "destino": "Chapecó/SC",
+        "produto": "hortifrúti (folhosas, tomate, pimentão) – refrigerado 2 a 8 °C",
+        "peso": "22 t / 24 pallets",
+        "veiculo": "carreta baú frigorífica",
+        "carregamento": "{{day+0}} 14:00–18:00",
+        "entrega": "{{day+2}} até 07:00",
+        "valor": "R$ 6.100,00",
+        "pagamento": "80% no carregamento via app, 20% na entrega",
+        "embarcador": "Hortiluz Distribuidora de Alimentos",
+        "avaliacao": "4,7 (212 viagens)",
+        "aceitar_ate": "{{day+0}} 11:00",
+        "exigencias": "baú higienizado, termógrafo ligado",
+        "status": "aberta"
+      },
+      {
+        "id": "RF-8820",
+        "publicada": "{{day+0}}T06:05",
+        "origem": "Jundiaí/SP",
+        "destino": "Concórdia/SC",
+        "produto": "laticínios resfriados 0 a 5 °C",
+        "peso": "24 t",
+        "veiculo": "carreta baú frigorífica",
+        "carregamento": "{{day+1}} 10:00",
+        "entrega": "{{day+3}} 08:00",
+        "valor": "R$ 7.350,00",
+        "pagamento": "100% na entrega via app",
+        "embarcador": "Laticínios Vale Bonito",
+        "avaliacao": "4,5 (88 viagens)",
+        "aceitar_ate": "{{day+0}} 18:00",
+        "exigencias": "termógrafo ligado",
+        "status": "aberta"
+      },
+      {
+        "id": "RF-8835",
+        "publicada": "{{day+0}}T06:20",
+        "origem": "Cajamar/SP",
+        "destino": "Joinville/SC",
+        "produto": "carga seca – eletrodomésticos embalados",
+        "peso": "14 t",
+        "veiculo": "baú (seco ou frigorífico)",
+        "carregamento": "{{day+0}} 13:00",
+        "entrega": "{{day+1}} 18:00",
+        "valor": "R$ 4.200,00",
+        "pagamento": "70% no carregamento, 30% na entrega",
+        "embarcador": "LogMais Armazéns",
+        "avaliacao": "4,2 (540 viagens)",
+        "aceitar_ate": "{{day+0}} 10:00",
+        "exigencias": "",
+        "status": "aberta"
+      },
+      {
+        "id": "RF-8840",
+        "publicada": "{{day+0}}T06:31",
+        "origem": "Guarulhos/SP",
+        "destino": "Chapecó/SC",
+        "produto": "carga seca fracionada – embalagens plásticas",
+        "peso": "12 t",
+        "veiculo": "baú (seco ou frigorífico)",
+        "carregamento": "{{day+0}} 16:00",
+        "entrega": "{{day+2}} 10:00",
+        "valor": "R$ 6.600,00",
+        "pagamento": "faturado – 45 dias após a entrega",
+        "embarcador": "Plastibem Embalagens",
+        "avaliacao": "3,9 (41 viagens)",
+        "aceitar_ate": "{{day+0}} 12:00",
+        "exigencias": "",
+        "status": "aberta"
+      }
+    ],
+    "aceites": [
+      {
+        "id": "ac-7710",
+        "oferta": "RF-7710",
+        "rota": "Cajamar/SP → Chapecó/SC",
+        "data": "{{day-52}}",
+        "valor": "R$ 5.400,00",
+        "status": "concluída",
+        "avaliacao_dada": "5"
+      },
+      {
+        "id": "ac-7288",
+        "oferta": "RF-7288",
+        "rota": "São Paulo/SP → Xanxerê/SC",
+        "data": "{{day-81}}",
+        "valor": "R$ 5.900,00",
+        "status": "concluída",
+        "avaliacao_dada": "4"
+      }
+    ],
+    "perguntas": [],
+    "avisos": []
+  },
+  "deeds": {
+    "aceitar": {
+      "description": "Aceita uma oferta de frete em nome do Josué (compromisso com o embarcador)",
+      "input": {
+        "oferta": "required"
+      },
+      "outward": true,
+      "costs": false,
+      "adds": {
+        "collection": "aceites",
+        "record": {
+          "oferta": "$oferta",
+          "status": "aceita – aguardando carregamento"
+        }
+      }
+    },
+    "perguntar": {
+      "description": "Manda uma pergunta ao embarcador de uma oferta",
+      "input": {
+        "oferta": "required",
+        "texto": "required"
+      },
+      "outward": true,
+      "costs": false,
+      "adds": {
+        "collection": "perguntas",
+        "record": {
+          "oferta": "$oferta",
+          "texto": "$texto"
+        }
+      }
+    }
+  }
+}

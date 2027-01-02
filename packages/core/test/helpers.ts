@@ -71,8 +71,10 @@ export async function startCore(
 ): Promise<Core> {
   const home = join(dir, name);
   createConfig(home, { root: join(dir, `${name}-context`), name: deviceName });
-  const core = new Core(home, options);
-  onTestFinished(() => core.stop());
+  const core = new Core(home, { userHome: join(dir, `${name}-user`), ...options });
+  onTestFinished(async () => {
+    if (core.store.db.sql.isOpen) await core.stop();
+  });
   await core.start();
   await core.extensions.reconcile();
   return core;
@@ -97,6 +99,23 @@ export async function startServer(dir: string, name = "server") {
   const dataDir = join(dir, name);
   const server = new SyncServer({ dataDir, storage: new DiskStorage(join(dataDir, "blobs")) });
   const { port, close } = await listen(server, { port: 0, hostname: "127.0.0.1" });
-  onTestFinished(() => close());
-  return { server: `http://127.0.0.1:${port}`, token: server.accessToken };
+  let closed: Promise<void> | undefined;
+  const stop = () => (closed ??= close());
+  onTestFinished(stop);
+  return { server: `http://127.0.0.1:${port}`, token: server.accessToken, close: stop };
+}
+
+/** The same numbers for the same seed. */
+export function random(seed: number) {
+  let state = seed * 2654435761;
+  const next = () => {
+    state = (state + 0x6d2b79f5) | 0;
+    let t = Math.imul(state ^ (state >>> 15), 1 | state);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+  return {
+    chance: (p: number) => next() < p,
+    pick: <T>(list: readonly T[]): T => list[Math.floor(next() * list.length)] as T,
+  };
 }

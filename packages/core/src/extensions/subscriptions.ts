@@ -1,15 +1,19 @@
-import { Unavailable } from "@sowuu/sdk";
+import { SourceError, Unavailable } from "@sowuu/sdk";
 import type { Changes, FileContent, Json, Values } from "@sowuu/sdk";
 import { z } from "zod";
-import { format, sameJson } from "../document.ts";
+import { sha256 } from "../blobs.ts";
+import { canonical, format, sameJson } from "../document.ts";
+import { isSaidOnly, isWanted } from "../model.ts";
 import type { FileEntry } from "../model.ts";
-import { INDEX, isResourcePath, isWithin, NameSet, randomId, safeId } from "../names.ts";
+import { INDEX, isResourcePath, isWithin, NameSet, randomId, SAID, safeId } from "../names.ts";
+import type { Notification } from "../notifications.ts";
+import { writeSaid } from "../said.ts";
 import { Settings } from "../settings.ts";
 import type { Store } from "../store.ts";
 import { checkChanges, checkSourceContent } from "./answers.ts";
 import { checkOwn, DeviceParams, ownValues, sharedFields, split } from "./device-params.ts";
 import type { SourceFields } from "./device-params.ts";
-import { amend, rejectUnknown, validate } from "./fields.ts";
+import { amend, checkChange, rejectUnknown, validate } from "./fields.ts";
 import type { Extension } from "./extension.ts";
 import type { ExtensionManager, NotReady } from "./manager.ts";
 import type { ExtensionProcess } from "./process.ts";
@@ -48,23 +52,43 @@ function upgrade(row: unknown): unknown {
 
 export interface SubscriptionState {
   running: boolean;
+  /** When it was tried the last time, also if that failed. */
   lastRun: number | null;
+  /** When everything that the source had was here, or null for never. Absent if it was, and this device does not know when. */
+  lastSuccess?: number | null;
   lastChange: number | null;
   /** Resources stored since this device first ran it. */
   stored: number;
   error: string | null;
+  hint?: string;
+  /** Parameters with which the source could go on, if the user approves them. */
+  offer?: Values;
   /** The error is not a failure: this device cannot do it, for example because nobody is logged in. */
   unavailable: boolean;
+  /** Only an agent can repair it (`SourceError`). */
+  forAgent?: boolean;
+  /** When the current unbroken run of failures began. */
+  failedSince?: number;
   /** Attempts that failed since the last one that worked. */
   failures: number;
 }
+
+/** Whether the last check failed. An `error` can also mean that only `watch` did. */
+export const hasFailed = ({ failures, unavailable }: SubscriptionState): boolean =>
+  unavailable || failures > 0;
+
 export interface SubscriptionInfo extends Subscription {
   id: string;
+  /** Earlier entries that count as this one. Items can still name them. */
+  twins: string[];
   title: string;
   /** Those that are the same on all devices. `ownParams` has the others. */
   params: Values;
   /** Whether this device collects it. */
   here: boolean;
+  /** It sends messages to the person and collects nothing. */
+  notifies: boolean;
+  startsAgent: boolean;
   /** Why this device does not collect it although it should. */
   blocked: Exclude<NotReady, "starting"> | "no-source" | null;
   state: SubscriptionState;
@@ -72,11 +96,19 @@ export interface SubscriptionInfo extends Subscription {
 
 const SPACE = "personal";
 const NO_DEVICE = "Choose at least one device, or pause it";
+/** The ID survives edits by older devices, including ones that do not know about confirmation. */
+const destination = (extension: string, source: string, params: Values) =>
+  "notify-" + sha256(canonical([extension, source, params])).slice(0, 24);
 const PARALLEL = 4;
 const MAX_BACKOFF = 6 * 3600;
 
+/** Scheduled checks need neither an explicit request nor a message. */
+type Run = "manual" | { message: Notification; signal: AbortSignal };
+
 interface Job {
   key: string;
+  notifies: boolean;
+  startsAgent: boolean;
   subscription: Subscription;
   /** All that apply on this device. */
   params: Values;
@@ -85,6 +117,7 @@ interface Job {
   /** When the timer fires, on the clock of `performance`. */
   due: number;
   run: Promise<void> | null;
+  manual: Promise<void> | null;
   again: boolean;
   /** The source has to list everything once more, so the position of the present run is worth nothing. */
   startsOver: boolean;
@@ -100,6 +133,9 @@ export class Subscriptions {
   readonly #own: DeviceParams;
   readonly #jobs = new Map<string, Job>();
   readonly #onChange: () => void;
+  #automatic = new AbortController();
+  /** The program ends. Changes still arrive, and what they start would outlive the database. */
+  #ended = false;
 
   constructor(store: Store, manager: ExtensionManager, onChange: () => void) {
     this.#store = store;
@@ -128,12 +164,15 @@ export class Subscriptions {
   }
 
   list(): SubscriptionInfo[] {
-    const list = this.#all().map(([id, s]) => ({
+    const list = this.#all().map(({ id, row: s, twins }) => ({
       ...s,
       id,
-      params: split(this.#fieldsOf(s), s.params).shared,
-      title: this.#find(s)?.source.title ?? `${s.extension}/${s.source}`,
+      twins,
+      params: split(this.fieldsOf(s), s.params).shared,
+      title: this.titleOf(s),
       here: this.#isHere(s),
+      notifies: id.startsWith("notify-") || !!this.#find(s)?.source.notifies,
+      startsAgent: !!this.#find(s)?.source.startsAgent,
       blocked: this.#blocked(s),
       state: this.#state(id),
     }));
@@ -142,28 +181,110 @@ export class Subscriptions {
   }
 
   /**
-   * Two devices that subscribed to their own data before they were connected have two entries for the
-   * same thing. Every device then uses the same one of them.
+   * The title of a source that writes for the user. Only the extension on this device says so, and not the content, so
+   * everything that it wrote before counts too, and a device without it counts that as any other import. Content marked
+   * `followed` never counts as written for the user.
    */
-  #all(): [string, Subscription][] {
-    const all = [...this.#settings.all()];
-    return all.filter(
-      ([id, s]) =>
-        s.devices !== "all" || !all.some(([other, o]) => other < id && this.#isSame(s, o)),
+  authoredBy({
+    extension,
+    source,
+    relation,
+  }: {
+    extension: string;
+    source?: string;
+    relation?: "own" | "followed";
+  }): string | null {
+    if (relation === "followed") return null;
+    const found = source && this.#find({ extension, source })?.source;
+    return found && found.authored && found.relation !== "followed" ? found.title : null;
+  }
+
+  isSelective(of: Pick<Subscription, "extension" | "source">): boolean {
+    return this.#find(of)?.source.selective === true;
+  }
+
+  hasLocal(of: Pick<Subscription, "extension" | "source">): boolean {
+    return this.#find(of)?.source.hasLocal === true;
+  }
+
+  /** What only this device holds for a subscription, if its source declares `local`. */
+  async describeLocal(id: string): Promise<string[]> {
+    const entry = this.#entry(id);
+    if (!entry || !this.#isHere(entry.row)) return [];
+    const found = this.#find(entry.row);
+    if (!found?.source.hasLocal) return [];
+    const params = {
+      ...split(found.source.params ?? {}, entry.row.params).shared,
+      ...this.ownParams(entry.id, this.#store.device.id),
+    };
+    return found.extension.call(
+      "collector",
+      "describeLocal",
+      { source: entry.row.source, params },
+      { timeout: 10_000 },
     );
+  }
+
+  /** Takes back what only this device holds for a subscription. Works while paused too. */
+  async forgetLocal(id: string): Promise<void> {
+    const entry = this.#entry(id);
+    if (!entry) throw new Error("No such entry");
+    if (!this.#isHere(entry.row)) return;
+    const found = this.#find(entry.row);
+    if (!found) throw new Error(`The extension "${entry.row.extension}" is not ready`);
+    if (!found.source.hasLocal) return;
+    const params = {
+      ...split(found.source.params ?? {}, entry.row.params).shared,
+      ...this.ownParams(entry.id, this.#store.device.id),
+    };
+    await found.extension.call(
+      "collector",
+      "forgetLocal",
+      { source: entry.row.source, params },
+      { timeout: 15_000 },
+    );
+  }
+
+  titleOf(of: Pick<Subscription, "extension" | "source">): string {
+    return this.#find(of)?.source.title ?? `${of.extension}/${of.source}`;
+  }
+
+  /**
+   * Two devices that subscribed to their own data before they were connected have two entries for the
+   * same thing. Every device uses the lowest ID, but a pause on either entry still holds.
+   */
+  #all() {
+    const groups: { id: string; row: Subscription; twins: string[] }[] = [];
+    const entries = [...this.#settings.all()].sort(([a], [b]) => (a < b ? -1 : 1));
+    for (const [id, row] of entries) {
+      const same = row.devices === "all" && groups.find((g) => this.#isSame(g.row, row));
+      if (same) {
+        same.twins.push(id);
+        same.row.enabled &&= row.enabled;
+      } else groups.push({ id, row, twins: [] });
+    }
+    return groups;
+  }
+
+  #entry(id: string) {
+    return this.#all().find((s) => s.id === id || s.twins.includes(id));
+  }
+
+  /** A pause belongs to these settings, including what each device collects. */
+  #revision(id: string, row: Subscription, twins: string[]): string {
+    const own = this.#store.list(`${SPACE}/system/subscription-device/${ownerOf(id, row)}`, {
+      system: true,
+    });
+    const shared = [id, ...twins].map(
+      (key) => this.#store.row(`${SPACE}/system/subscription/${key}`)!.head,
+    );
+    return [...shared, ...own.map((item) => item.revision)].sort().join(" ");
   }
 
   /** The `perDevice` parameters that apply on a device. */
   ownParams(id: string, device: string): Values {
     const row = this.#row(id);
-    return ownValues(this.#fieldsOf(row), this.#own.get(ownerOf(id, row), device), row.params);
-  }
-
-  /** IDs of the other entries that count as the same. */
-  #twins(id: string, row: Subscription): string[] {
-    return [...this.#settings.all()].flatMap(([other, s]) =>
-      other !== id && this.#isSame(s, row) ? [other] : [],
-    );
+    return ownValues(this.fieldsOf(row), this.#own.get(ownerOf(id, row), device), row.params);
   }
 
   #isSame(a: Subscription, b: Subscription): boolean {
@@ -173,7 +294,7 @@ export class Subscriptions {
   /** Versions until 0.6.0 stored the default of a parameter that is `perDevice` now, and others do not. */
   #isSameSource(a: Subscription, b: Subscription): boolean {
     if (a.extension !== b.extension || a.source !== b.source) return false;
-    const fields = this.#fieldsOf(a);
+    const fields = this.fieldsOf(a);
     const comparable = ({ params }: Subscription) => ({
       ...split(fields, params).shared,
       ...ownValues(fields, {}, params),
@@ -185,7 +306,13 @@ export class Subscriptions {
     return [...this.#settings.all()].some(([id, row]) => ownerOf(id, row) === owner);
   }
 
-  #fieldsOf(subscription: Subscription): SourceFields {
+  /** The sentences that say what it does, if its extension is ready. */
+  sentencesOf(subscription: Pick<Subscription, "extension" | "source">) {
+    return this.#find(subscription)?.source.summary;
+  }
+
+  /** What is known of its parameters, which is nothing while the extension is not ready. */
+  fieldsOf(subscription: Pick<Subscription, "extension" | "source">): SourceFields {
     return this.#find(subscription)?.source.params ?? {};
   }
 
@@ -193,14 +320,16 @@ export class Subscriptions {
    * What has no value here and needs one, as a person can repair it. All devices show it, so it names
    * this one.
    */
-  #missing(id: string, { source }: Found, params: Values): string | null {
+  #missing(id: string, { source, extension }: Found, params: Values): string | null {
+    if (source.notifies && destination(extension.id, source.id, params) !== id)
+      return "The message settings changed. Confirm them again with `sowuu auto add`.";
     const lacking = Object.entries(source.params ?? {}).find(
       ([name, { required, perDevice }]) => required && perDevice && params[name] === undefined,
     );
     if (!lacking) return null;
     const [name, { label = name }] = lacking;
     const device = this.#store.device.name;
-    const repair = command(`sub set ${id} ${name}=… --for "${device}"`);
+    const repair = command(`auto set ${id} ${name}=… --for "${device}"`);
     return `"${label}" is not set for ${device}. Enter it in the settings, or run \`${repair}\``;
   }
 
@@ -211,18 +340,21 @@ export class Subscriptions {
     return reason ?? (this.#find(subscription) ? null : "no-source");
   }
 
-  add(request: {
-    extension: string;
-    source: string;
-    /** `perDevice` ones apply on each device that is chosen here. */
-    params?: Values;
-    /** `perDevice` values by the ID of the device. */
-    deviceParams?: Record<string, Values>;
-    interval?: number;
-    relation?: "own" | "followed";
-    /** IDs of the devices that collect it. This one unless said otherwise. */
-    devices?: string[];
-  }): SubscriptionInfo {
+  add(
+    request: {
+      extension: string;
+      source: string;
+      /** `perDevice` ones apply on each device that is chosen here. */
+      params?: Values;
+      /** `perDevice` values by the ID of the device. */
+      deviceParams?: Record<string, Values>;
+      interval?: number;
+      relation?: "own" | "followed";
+      /** IDs of the devices that collect it. This one unless said otherwise. */
+      devices?: string[];
+    },
+    tried?: string,
+  ): SubscriptionInfo {
     const { extension, source: name, params = {} } = request;
     const found = this.#find({ extension, source: name });
     if (!found) {
@@ -231,13 +363,23 @@ export class Subscriptions {
       throw new Error(`No source "${extension}/${name}"${why}`);
     }
     const { source } = found;
+    if (source.notifies && !tried) {
+      const add = command(`auto add ${extension}/${name}`);
+      throw new Error(`It sends messages to the user, so add it with \`${add}\``);
+    }
     const fields = source.params ?? {};
     const devices = request.devices ?? [this.#store.device.id];
     if (devices.length === 0) throw new Error(NO_DEVICE);
     const { shared, own } = sort(fields, params, devices, request.deviceParams);
     const valid = validate(sharedFields(fields), shared);
+    if (tried && (!source.notifies || tried !== destination(extension, name, valid)))
+      throw new Error("The message settings changed. Run `sowuu auto add` again.");
     const same = this.list().find(
-      (s) => s.extension === extension && s.source === name && sameJson(s.params, valid),
+      (s) =>
+        (!tried || s.id === tried) &&
+        s.extension === extension &&
+        s.source === name &&
+        sameJson(s.params, valid),
     );
     if (same) {
       for (const [device, values] of own) {
@@ -248,12 +390,13 @@ export class Subscriptions {
         const isOther = Object.keys(present).some((n) => !sameJson(after[n], present[n]));
         if (collects && isOther) {
           throw new Error(
-            `It is collected there already, with other values. Change them with \`${command(`sub set ${same.id}`)}\``,
+            `It is collected there already, with other values. Change them with \`${command(`auto set ${same.id}`)}\``,
           );
         }
         this.#own.set(ownerOf(same.id, same), device, values);
       }
       this.#change(same.id, {
+        ...(tried && { enabled: true }),
         except: same.except.filter((device) => !devices.includes(device)),
         ...(same.devices !== "all" && {
           devices: [...new Set([...same.devices, ...devices])],
@@ -263,7 +406,7 @@ export class Subscriptions {
       this.reconcile();
       return this.list().find((s) => s.id === same.id) as SubscriptionInfo;
     }
-    const id = randomId(8);
+    const id = tried ?? randomId(8);
     const row: Subscription = {
       extension,
       source: name,
@@ -294,17 +437,36 @@ export class Subscriptions {
       params = {},
       deviceParams = {},
       devices,
-      ...change
+      undo,
+      enabled,
+      interval,
     }: {
       enabled?: boolean;
+      undo?: string;
       interval?: number;
       params?: Values;
       deviceParams?: Record<string, Values>;
       devices?: string[];
     },
-  ): void {
-    if (Object.keys({ ...params, ...deviceParams }).length === 0) return this.#change(id, change);
-    const row = this.#row(id);
+  ): string | null {
+    const entry = this.#entry(id);
+    if (undo !== undefined && (!entry || undo !== this.#revision(id, entry.row, entry.twins)))
+      throw new Error("The source changed. Check its settings before resuming.");
+    if (!entry || entry.id !== id) throw new Error("No such entry");
+    const { row, twins } = entry;
+    const change = {
+      ...(enabled !== undefined && { enabled }),
+      ...(interval !== undefined && { interval }),
+    };
+    const edits = Object.keys({ ...params, ...deviceParams }).length > 0;
+    if ((edits || interval !== undefined) && this.#find(row)?.source.notifies)
+      throw new Error(
+        "To change what is sent or where, use `sowuu auto set` and confirm the new message.",
+      );
+    if (!edits) {
+      this.#change(id, change, twins);
+      return row.enabled && change.enabled === false ? this.#revision(id, row, twins) : null;
+    }
     const found = this.#find(row);
     if (!found) throw new Error(`The extension "${row.extension}" is not ready`);
     const fields = found.source.params ?? {};
@@ -318,18 +480,19 @@ export class Subscriptions {
       const before = split(fields, row.params);
       next.params = { ...before.own, ...amend(sharedFields(fields), before.shared, shared) };
     }
-    if (!sameJson(next.params, row.params)) {
-      const twins = this.#twins(id, row);
+    const changed = !sameJson(next.params, row.params);
+    if (changed) {
       const isTaken = [...this.#settings.all()].some(
         ([other, s]) => other !== id && !twins.includes(other) && this.#isSameSource(s, next),
       );
-      if (isTaken) throw new Error("There is already a subscription with these values");
+      if (isTaken) throw new Error("This is already added with these values");
       // Otherwise the second entry for the same thing would come to light with the old values.
       for (const twin of twins) this.#settings.delete(twin);
     }
     for (const [device, values] of own) this.#own.set(ownerOf(id, row), device, values);
-    this.#change(id, next);
+    this.#change(id, next, changed ? [] : twins);
     this.reconcile();
+    return null;
   }
 
   /**
@@ -345,6 +508,7 @@ export class Subscriptions {
       this.#change(id, { except: [...unseen, ...left] });
       return;
     }
+    if (this.#find(row)?.source.notifies) return this.#change(id, { devices: chosen, leaving: [] });
     // During a change these are the ones that have shown that they can do it.
     const proven = (row.leaving.length > 0 ? row.leaving : row.devices).filter((d) =>
       known.includes(d),
@@ -355,15 +519,16 @@ export class Subscriptions {
 
   #row(id: string): Subscription {
     const row = this.#settings.get(id);
-    if (!row) throw new Error("No such subscription");
+    if (!row) throw new Error("No such entry");
     return row;
   }
 
-  #change(id: string, change: Partial<Subscription>): void {
+  #change(id: string, change: Partial<Subscription>, twins: string[] = []): void {
     const row = this.#row(id);
-    const next = { ...row, ...change };
+    const next = subscriptionSchema.parse({ ...row, ...change });
+    if (change.enabled) for (const twin of twins) this.#change(twin, { enabled: true });
     if (sameJson(next, row)) return;
-    this.#settings.set(id, subscriptionSchema.parse(next));
+    this.#settings.set(id, next);
     this.reconcile();
   }
 
@@ -382,16 +547,47 @@ export class Subscriptions {
 
   /** What was already pulled stays. */
   remove(id: string): void {
-    const removed = this.#settings.get(id);
+    const removed = this.#entry(id);
     if (removed) {
-      for (const entry of [...this.#twins(id, removed), id]) this.#settings.delete(entry);
-      const owner = ownerOf(id, removed);
+      for (const entry of [...removed.twins, removed.id]) this.#settings.delete(entry);
+      const owner = ownerOf(id, removed.row);
       if (!this.#hasOwner(owner)) this.#own.forget({ owner });
     }
     this.#store.db.setKv(`cursor:${id}`, undefined);
     this.#store.db.setKv(`subscription:${id}`, undefined);
     this.#store.db.setKv(`params:${id}`, undefined);
     this.reconcile();
+  }
+
+  /** Sends a first message, before anything is stored. Returns who can read it. */
+  async try(
+    { extension: id, source, params = {} }: Parameters<Subscriptions["add"]>[0],
+    compose: (params: Values, readers: string) => Notification,
+  ) {
+    if (this.isPaused) throw new Error("Notifications are paused.");
+    const options = { signal: this.#automatic.signal, automatic: true };
+    const found = this.#find({ extension: id, source });
+    if (!found?.source.notifies) throw new Error(`There is no notifier "${id}/${source}"`);
+    const about = { notifier: source, params: validate(found.source.params ?? {}, params) };
+    const readers = await found.extension.call("collector", "readers", about, options);
+    const message = compose(about.params, readers);
+    await found.extension.call("collector", "send", { ...about, message }, options);
+    return { readers, tried: destination(id, source, about.params) };
+  }
+
+  /** Gives a notifier a message. Returns null if it was sent, or why not, or nothing if it could not try. */
+  async send(id: string, message: Notification, signal: AbortSignal) {
+    this.reconcile();
+    const job = this.#jobs.get(id);
+    if (!job?.notifies || job.run || this.isPaused) return undefined;
+    try {
+      await this.#execute(id, job, { message, signal });
+      return null;
+    } catch (error) {
+      return signal.aborted || this.isPaused || job.abort.signal.aborted
+        ? undefined
+        : (error as Error).message;
+    }
   }
 
   /** Checks now and waits for the result. */
@@ -401,29 +597,45 @@ export class Subscriptions {
     const job = this.#jobs.get(id);
     if (!job) {
       const info = this.list().find((s) => s.id === id);
-      if (!info) throw new Error("No such subscription");
-      if (!info.enabled) throw new Error("This subscription is paused");
+      if (!info) throw new Error("No such entry");
+      if (!info.enabled) throw new Error("This is paused");
       if (!info.here) throw new Error("This device does not collect it");
       if (!this.#manager.get(info.extension)) {
         const why = this.#manager.explain(info.extension);
         throw new Error(`The extension "${info.extension}" is not ready: ${why}`);
       }
       throw new Error(
-        `The extension "${info.extension}" has no source "${info.source}" any more. Remove the subscription with \`${command(`sub rm ${id}`)}\``,
+        `The extension "${info.extension}" has no source "${info.source}" any more. Remove it with \`${command(`auto rm ${id}`)}\``,
       );
     }
-    await this.#execute(id, job);
+    if (job.notifies)
+      throw new Error("It has nothing to send. Sowuu gives it each message in time");
+    // Two manual runs at once share the in-flight run so an agent is started only once,
+    // even when both arrived while a scheduled check was already in progress.
+    for (;;) {
+      if (job.manual) {
+        await job.manual;
+        return this.#state(id);
+      }
+      if (!job.run) break;
+      await job.run.catch(() => {});
+    }
+    job.abort.signal.throwIfAborted();
+    if (job.startsAgent && this.isPaused)
+      throw new Error("Automatic runs are paused. Run `sowuu auto resume` first.");
+    await this.#execute(id, job, "manual");
     return this.#state(id);
   }
 
   /** Starts and stops jobs after a change of subscriptions or extensions. */
   reconcile(): void {
+    if (this.#ended) return;
     this.offerAgain();
     const wanted = new Map<
       string,
       Pick<Job, "key" | "subscription" | "params"> & { found: Found }
     >();
-    for (const [id, subscription] of this.#all()) {
+    for (const { id, row: subscription } of this.#all()) {
       const found = this.#find(subscription);
       if (!subscription.enabled || !this.#isHere(subscription) || !found) continue;
       // Who else collects it changes nothing here.
@@ -443,45 +655,93 @@ export class Subscriptions {
       const abort = new AbortController();
       const job: Job = {
         key,
+        notifies: found.source.notifies ?? false,
+        startsAgent: Boolean(found.source.startsAgent),
         subscription,
         params,
         abort,
         timer: undefined,
         due: Infinity,
         run: null,
+        manual: null,
         again: false,
         startsOver: false,
         watching: false,
         failures: 0,
       };
       this.#jobs.set(id, job);
-      this.#startOver(id, params);
-      const { lastRun, error } = this.#state(id);
-      const now = Date.now();
-      // Whatever made it start again may have repaired it, or another device waits for it. A last run in
-      // the future means that the clock was wrong then.
-      const due =
-        lastRun && lastRun <= now && !error && !subscription.leaving.length
-          ? lastRun + subscription.interval * 1000 - now
-          : 0;
-      this.#schedule(id, job, found.source.watches ? 0 : Math.max(0, due));
-      if (found.source.watches) this.#watch(id, job, found);
+      this.#startOver(id, params, found.source.params ?? {});
+      job.failures = this.#state(id).failures;
+      if (!this.#automatic.signal.aborted) this.#start(id, job, found);
     }
     this.#onChange();
   }
 
-  /** With other parameters a source offers something else, so its position means nothing any more. */
-  #startOver(id: string, params: Values): void {
+  /** Nothing runs by itself now. */
+  get isPaused(): boolean {
+    return this.#automatic.signal.aborted;
+  }
+
+  pause(): void {
+    this.#automatic.abort();
+    for (const [id, job] of this.#jobs) {
+      // It was about to list everything again, which cannot wait for the next interval afterwards.
+      const isNew = this.#store.db.kv(`cursor:${id}`) === undefined;
+      if (job.startsOver || (job.run && isNew)) this.#save(id, { lastRun: null });
+      clearTimeout(job.timer);
+      job.due = Infinity;
+      job.again = false;
+      job.watching = false;
+    }
+  }
+
+  resume(): void {
+    this.#automatic = new AbortController();
+    for (const [id, job] of this.#jobs) {
+      const found = this.#find(job.subscription);
+      if (found) this.#start(id, job, found);
+    }
+  }
+
+  #start(id: string, job: Job, found: Found): void {
+    const { lastRun, error } = this.#state(id);
+    const now = Date.now();
+    // Whatever made it start again may have repaired it, or another device waits for it. A last run in
+    // the future means that the clock was wrong then.
+    const due =
+      lastRun && lastRun <= now && !error && !job.subscription.leaving.length
+        ? lastRun + job.subscription.interval * 1000 - now
+        : 0;
+    this.#schedule(id, job, found.source.watches ? 0 : Math.max(0, due));
+    if (found.source.watches) this.#watch(id, job, found);
+  }
+
+  /**
+   * With other parameters a source offers something else, so its position means nothing any more. Those that
+   * are `keepsCursor` only end an error of the past.
+   */
+  #startOver(id: string, params: Values, fields: SourceFields): void {
     const { db } = this.#store;
     const before = db.kv<Values>(`params:${id}`);
     if (before && sameJson(before, params)) return;
+    const offer = (values: Values) =>
+      Object.fromEntries(Object.entries(values).filter(([name]) => !fields[name]?.keepsCursor));
     db.transaction(() => {
       db.setKv(`params:${id}`, params);
       // Versions until 0.6.0 noted no parameters, and another device can have changed them since. To list
       // once more costs little, because items that are stored already are not fetched.
-      db.setKv(`cursor:${id}`, undefined);
+      if (!before || !sameJson(offer(before), offer(params))) db.setKv(`cursor:${id}`, undefined);
       if (!before) return;
-      db.setKv(`subscription:${id}`, { ...this.#state(id), lastRun: null, error: null });
+      db.setKv(`subscription:${id}`, {
+        ...this.#state(id),
+        lastRun: null,
+        lastSuccess: this.#state(id).lastSuccess === null ? null : undefined,
+        error: null,
+        hint: undefined,
+        offer: undefined,
+        failures: 0,
+        unavailable: false,
+      });
     });
   }
 
@@ -503,7 +763,7 @@ export class Subscriptions {
     });
     for (const id of again) {
       const job = this.#jobs.get(id);
-      if (!job) {
+      if (!job || this.#automatic.signal.aborted) {
         // Then it begins at once when it goes on.
         if (db.kv(`subscription:${id}`)) this.#save(id, { lastRun: null });
         continue;
@@ -520,6 +780,7 @@ export class Subscriptions {
   }
 
   async stop(): Promise<void> {
+    this.#ended = true;
     const running = [...this.#jobs.values()].flatMap((job) => (job.run ? [job.run] : []));
     for (const [id, job] of this.#jobs) this.#stop(id, job);
     await Promise.allSettled(running);
@@ -527,7 +788,7 @@ export class Subscriptions {
 
   #stop(id: string, job: Job): void {
     clearTimeout(job.timer);
-    job.abort.abort(new Error("The subscription changed"));
+    job.abort.abort(new Error("The source changed"));
     this.#jobs.delete(id);
   }
 
@@ -555,7 +816,18 @@ export class Subscriptions {
     const stored = this.#store.db.kv<SubscriptionState>(`subscription:${id}`);
     const running = Boolean(this.#jobs.get(id)?.run);
     const never = { lastRun: null, lastChange: null, stored: 0, error: null };
-    return { ...never, unavailable: false, failures: 0, ...stored, running };
+    const failed = stored !== undefined && (stored.error !== null || hasFailed(stored));
+    // Versions until 0.9.1 updated only lastRun, even if another version had set lastSuccess.
+    const lastSuccess =
+      stored && !failed ? (stored.lastRun ?? stored.lastSuccess ?? null) : stored?.lastSuccess;
+    return {
+      ...never,
+      unavailable: false,
+      failures: 0,
+      ...stored,
+      lastSuccess: stored ? lastSuccess : null,
+      running,
+    };
   }
 
   #save(id: string, change: Partial<SubscriptionState>): void {
@@ -564,7 +836,9 @@ export class Subscriptions {
   }
 
   #schedule(id: string, job: Job, delay: number): void {
-    if (job.abort.signal.aborted) return;
+    // Only the time says when there is a message.
+    if (job.notifies) return;
+    if (job.abort.signal.aborted || this.#automatic.signal.aborted) return;
     clearTimeout(job.timer);
     // setTimeout cannot count beyond 24 days.
     const wait = Math.min(delay, 24 * 3600_000);
@@ -581,48 +855,86 @@ export class Subscriptions {
     if (this.#missing(id, found, job.params)) return;
     job.watching = true;
     const params = { source: source.id, params: job.params, token: id };
-    const options = { timeout: Infinity, signal: job.abort.signal };
+    const signal = AbortSignal.any([job.abort.signal, this.#automatic.signal]);
+    const options = { timeout: Infinity, signal, automatic: true };
     extension.call("collector", "watch", params, options).catch((error: Error) => {
+      if (signal.aborted) return;
       job.watching = false;
       // `changes` says the same.
-      if (job.abort.signal.aborted || error instanceof Unavailable) return;
+      if (error instanceof Unavailable) return;
+      if (hasFailed(this.#state(id))) return;
       this.#save(id, { error: `Watching failed: ${error.message}` });
     });
   }
 
-  #execute(id: string, job: Job): Promise<void> {
+  #execute(id: string, job: Job, run?: Run): Promise<void> {
     if (job.run) {
       job.again = true;
       return job.run;
     }
+    const manual = run === "manual";
+    const signals = [job.abort.signal];
+    if (!manual || job.startsAgent) signals.push(this.#automatic.signal);
+    if (run && !manual) signals.push(run.signal);
+    const signal = AbortSignal.any(signals);
+    let pending: Promise<void>;
     const attempt = async () => {
       try {
         do {
           job.again = false;
-          await this.#pull(id, job);
-        } while (job.again && !job.abort.signal.aborted);
+          signal.throwIfAborted();
+          await this.#pull(id, job, signal, run);
+          signal.throwIfAborted();
+        } while (job.again && !manual);
         job.failures = 0;
-        this.#save(id, { lastRun: Date.now(), error: null, unavailable: false, failures: 0 });
+        const now = Date.now();
+        const fine = {
+          error: null,
+          hint: undefined,
+          offer: undefined,
+          unavailable: false,
+          forAgent: false,
+          failedSince: undefined,
+          failures: 0,
+        };
+        this.#save(id, { lastRun: now, lastSuccess: now, ...fine });
         this.#takeOver(id);
         // The process may have ended in between.
         const found = this.#find(job.subscription);
-        if (found?.source.watches && !job.watching && !job.abort.signal.aborted) {
+        if (found?.source.watches && !job.watching && !this.#automatic.signal.aborted) {
           this.#watch(id, job, found);
         }
       } catch (error) {
-        if (job.abort.signal.aborted) throw error;
+        if (signal.aborted) {
+          if (manual && job.startsAgent && this.isPaused)
+            throw new Error("Automatic runs are paused");
+          throw error;
+        }
         const unavailable = error instanceof Unavailable;
+        const forAgent = error instanceof SourceError;
         // It costs little to ask again, and the user may log in at any time.
         job.failures = unavailable ? 0 : job.failures + 1;
+        const fields = this.fieldsOf(job.subscription);
+        const { lastSuccess, stored, error: prevError, failedSince } = this.#state(id);
+        // Another device collected it before.
+        const workedElsewhere = lastSuccess === null && !stored && this.#store.hasContentOf(id);
+        const now = Date.now();
         this.#save(id, {
-          lastRun: Date.now(),
+          lastRun: now,
+          ...(workedElsewhere && { lastSuccess: undefined }),
           error: (error as Error).message,
+          hint: unavailable || forAgent ? error.hint : undefined,
+          offer: unavailable ? validOffer(fields, error.offer) : undefined,
           unavailable,
+          forAgent,
+          failedSince: prevError !== null ? (failedSince ?? now) : now,
           failures: job.failures,
         });
         throw error;
       } finally {
         job.run = null;
+        if (job.manual === pending) job.manual = null;
+        if (manual && job.again) this.#schedule(id, job, 0);
         const { interval } = job.subscription;
         const backoff = Math.min(interval * 2 ** job.failures, Math.max(interval, MAX_BACKOFF));
         // What the source noticed during this run comes sooner.
@@ -630,28 +942,58 @@ export class Subscriptions {
         this.#onChange();
       }
     };
-    job.run = Promise.resolve().then(attempt);
+    pending = Promise.resolve().then(attempt);
+    job.run = pending;
+    if (manual) job.manual = pending;
     this.#onChange();
-    return job.run;
+    return pending;
   }
 
-  async #pull(id: string, job: Job): Promise<void> {
+  async #pull(id: string, job: Job, signal: AbortSignal, run?: Run): Promise<void> {
     const found = this.#find(job.subscription);
     if (!found) throw new Error("The extension is not ready");
     const missing = this.#missing(id, found, job.params);
     if (missing) throw new Unavailable(missing);
-    await found.extension.with("collector", (process) => this.#pullFrom(process, found, id, job));
+    if (run && run !== "manual") {
+      const call = { notifier: found.source.id, params: job.params, message: run.message };
+      try {
+        await found.extension.call("collector", "send", call, { signal, automatic: true });
+      } catch (error) {
+        // Extension errors, including their causes and hints, can contain the address or the message.
+        const reason = (error as Error).message;
+        throw new Error(
+          /^HTTP [45]\d\d$/.test(reason) ? reason : "The service did not accept the message.",
+        );
+      }
+      return;
+    }
+    await this.#manager.collect(() =>
+      found.extension.with(
+        "collector",
+        (process) => this.#pullFrom(process, found, id, job, signal, run === "manual"),
+        run !== "manual",
+      ),
+    );
   }
 
-  async #pullFrom(process: ExtensionProcess, found: Found, id: string, job: Job): Promise<void> {
-    const { params, abort } = job;
-    const { signal } = abort;
+  async #pullFrom(
+    process: ExtensionProcess,
+    found: Found,
+    id: string,
+    job: Job,
+    signal: AbortSignal,
+    manual = false,
+  ): Promise<void> {
+    const { params } = job;
     const { extension, source } = found;
     const call = { source: source.id, params };
     for (;;) {
       job.startsOver = false;
       const cursor = this.#store.db.kv<Json>(`cursor:${id}`);
-      const changes = checkChanges(await process.call("changes", { ...call, cursor }, { signal }));
+      const options = { signal, ...(manual && source.startsAgent && { timeout: Infinity }) };
+      const changes = checkChanges(
+        await process.call("changes", { ...call, cursor, manual }, options),
+      );
       const pathFor = (item: string) => {
         const path = `${SPACE}/${source.writes}/${item}`;
         const owned = extension.package.manifest.owns.some((o) => isWithin(path, `${SPACE}/${o}`));
@@ -661,22 +1003,29 @@ export class Subscriptions {
       };
       const queue = changes.items.values();
       const errors: string[] = [];
+      let hint: string | undefined;
       const failed = new Set<string>();
       let unavailable: Unavailable | undefined;
       const worker = async () => {
         for (const item of queue) {
           signal.throwIfAborted();
+          let path: string | undefined;
           try {
-            await this.#storeItem(process, id, job, found, pathFor(item.id), item, signal);
+            path = pathFor(item.id);
+            await this.#storeItem(process, id, job, found, path, item, signal);
           } catch (error) {
             signal.throwIfAborted();
+            // The list says it is back even when the new content could not be fetched.
+            if (path) this.#store.markGone(path, false);
             if (error instanceof Unavailable) unavailable = error;
             failed.add(item.id);
+            if (!errors.length && error instanceof SourceError) hint = error.hint;
             errors.push(`${item.id}: ${(error as Error).message}`);
           }
         }
       };
       await Promise.all(Array.from({ length: PARALLEL }, worker));
+      signal.throwIfAborted();
       for (const gone of changes.deleted ?? []) this.#store.markGone(pathFor(gone));
       if (!unavailable) {
         const absorbed = changes.absorbed?.filter(({ into }) => !failed.has(into));
@@ -687,7 +1036,8 @@ export class Subscriptions {
       if (unavailable) throw unavailable;
       if (errors.length > 0) {
         const more = errors.length > 1 ? ` (and ${errors.length - 1} more)` : "";
-        throw new Error(`${errors[0]}${more}`);
+        const message = `${errors[0]}${more}`;
+        throw hint ? new SourceError(message, hint) : new Error(message);
       }
       if (job.startsOver) continue;
       if (changes.cursor !== undefined) this.#store.db.setKv(`cursor:${id}`, changes.cursor);
@@ -724,16 +1074,31 @@ export class Subscriptions {
   ): Promise<void> {
     const { db } = this.#store;
     const known = db.get<{ version: string }>("SELECT version FROM upstream WHERE path = ?", path);
-    if (known?.version === item.version) return this.#store.markGone(path, false);
+    if (known?.version === item.version) {
+      const origin = this.#store.head(path)?.origin;
+      const previous = origin?.subscription;
+      // Two subscriptions can share an item. Its owner stays the same until somebody stops that one.
+      if (!previous || previous === id || this.#entry(previous)?.row.enabled) {
+        if (origin?.goneUpstream) this.#store.markGone(path, false);
+        return;
+      }
+      if (origin.extension === extension.id && origin.source === source.id) {
+        this.#store.markGone(path, false, id);
+        return;
+      }
+      // A different source has its own versions and must supply its own content and origin.
+    }
     // The user deleted it. New upstream activity does not bring it back.
     if (this.#store.isHeld(path)) return;
     // Somebody has written something of their own there.
     const row = this.#store.row(path);
     if (row && !row.deleted && row.kind !== "synced") return;
-    const stored = this.#store.read(path);
+    const cleared = row?.deleted === 1 && !isWanted(this.#store.head(path)!);
+    const resource = this.#store.read(path);
+    const stored = resource && { ...resource, said: this.#store.saidIn(path) };
     const content = await process.call(
       "fetch",
-      { source: source.id, params, id: item.id, version: item.version, stored },
+      { source: source.id, params, id: item.id, version: item.version, stored, cleared },
       { signal },
     );
     signal.throwIfAborted();
@@ -747,15 +1112,27 @@ export class Subscriptions {
         ...(source.perDevice && { device: this.#store.device.slug }),
         ...content.meta,
       };
-      const files = { ...content.files, [INDEX]: format(meta, content.body) };
-      this.#store.put(
+      if (content.files && Object.hasOwn(content.files, SAID))
+        throw new Error(`Return \`said\` instead of a file ${SAID}, which Sowuu writes itself`);
+      const files = {
+        ...content.files,
+        ...(content.said?.length && { [SAID]: writeSaid(content.said, content.body) }),
+        [INDEX]: format(meta, content.body),
+      };
+      const before = this.#store.head(path);
+      const after = this.#store.put(
         path,
         (head) =>
           content.keepsFiles && head && !head.deleted ? withKept(files, head.files) : files,
-        { kind: "synced", origin: { extension: extension.id, source: source.id, relation } },
+        {
+          kind: "synced",
+          origin: { extension: extension.id, source: source.id, relation, subscription: id },
+        },
       );
-      this.#save(id, { stored: this.#state(id).stored + 1, lastChange: Date.now() });
-    }
+      if (!before || (after.id !== before.id && !isSaidOnly(before, after))) {
+        this.#save(id, { stored: this.#state(id).stored + 1, lastChange: Date.now() });
+      }
+    } else if (stored?.gone) this.#store.markGone(path, false);
     db.run("INSERT OR REPLACE INTO upstream VALUES (?, ?)", path, item.version);
   }
 }
@@ -764,11 +1141,27 @@ export class Subscriptions {
 function withKept(files: Record<string, FileContent>, stored: FileEntry[]) {
   const names = new NameSet();
   for (const path of Object.keys(files)) names.add(path);
-  const kept = stored.filter(({ path }) => !Object.hasOwn(files, path) && !names.add(path));
+  // What was said stood in the page of that time.
+  const kept = stored.filter(
+    ({ path }) => path !== SAID && !Object.hasOwn(files, path) && !names.add(path),
+  );
   return { ...Object.fromEntries(kept.map((f) => [f.path, f])), ...files };
 }
 
 const command = (rest: string) => `sowuu ${process.env.SOWUU_DEV ? "dev " : ""}${rest}`;
+
+/** Only declared parameters that apply to all devices can be offered for one-click approval. */
+function validOffer(fields: SourceFields, offer: unknown): Values | undefined {
+  if (!offer || typeof offer !== "object" || Array.isArray(offer)) return undefined;
+  const entries = Object.entries(offer as Values);
+  if (entries.length === 0) return undefined;
+  try {
+    const checked = checkChange(sharedFields(fields), offer as Values);
+    return Object.values(checked).some((v) => v === null) ? undefined : checked;
+  } catch {
+    return undefined;
+  }
+}
 
 /** Which values count for all devices and which for single ones. It checks the latter. */
 function sort(

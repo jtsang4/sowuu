@@ -1,21 +1,42 @@
 <script lang="ts">
   import type { ExtensionInfo, InstallPlan } from "@sowuu/core/extensions/manager";
-  import { Button, ConfirmButton, Dialog, Problem, Row, Rows, Section, Switch, t } from "@sowuu/ui";
-  import { call, live, Task } from "./core.svelte.ts";
+  import {
+    Button,
+    ConfirmButton,
+    count,
+    Dialog,
+    Problem,
+    Row,
+    Rows,
+    Section,
+    Switch,
+    t,
+  } from "@sowuu/ui";
+  import { call, live, sayError, Task } from "./core.svelte.ts";
   import Configure from "./Configure.svelte";
-  import { isIncomplete } from "./configure.ts";
+  import { hasSettings, isIncomplete } from "./configure.ts";
   import CopyBox from "./CopyBox.svelte";
   import DeviceChoice from "./DeviceChoice.svelte";
   import Elsewhere from "./Elsewhere.svelte";
+  import { extensionUi, isPageUseful } from "./extensions.svelte.ts";
   import InstallQuestion from "./InstallQuestion.svelte";
+  import { navigation } from "./navigation.svelte.ts";
   import { toast } from "./toasts.svelte.ts";
   import { textOf } from "./troubles.ts";
 
   const extensions = live("listExtensions");
+  const groups = live("groups");
+  const status = live("status");
+  const devices = $derived(status.data?.devices ?? []);
+  const all = $derived(extensions.data ?? []);
+  const own = $derived(all.filter((e) => e.origin !== "builtin"));
+  const builtin = $derived(all.filter((e) => e.origin === "builtin"));
+
   let source = $state("");
-  /** The extension whose settings are open. */
   let configuring = $state.raw<ExtensionInfo | null>(null);
   let plan = $state.raw<InstallPlan | null>(null);
+  let moving = $state.raw<ExtensionInfo | null>(null);
+  let chosen = $state.raw<string[]>([]);
 
   const inspect = new Task(
     async () => {
@@ -31,7 +52,7 @@
     const installed = await call("installExtension", { token });
     plan = null;
     source = "";
-    if (installed.error) toast(installed.error, { kind: "error" });
+    if (installed.error) toast(sayError(installed.error), { kind: "error" });
     if (await isIncomplete(installed)) configuring = installed;
   });
   const enable = new Task((id: string, enabled: boolean) =>
@@ -39,11 +60,6 @@
   );
   const remove = new Task((id: string) => call("removeExtension", { id }));
   const reload = new Task((id: string) => call("reloadExtension", { id }));
-  const status = live("status");
-  const devices = $derived(status.data?.devices ?? []);
-  /** The extension whose background work gets another device. */
-  let moving = $state.raw<ExtensionInfo | null>(null);
-  let chosen = $state.raw<string[]>([]);
   const move = new Task(
     async (id: string) => {
       await call("processOn", { id, device: chosen[0] as string });
@@ -51,23 +67,92 @@
     },
     { inForm: true },
   );
-  /** Where the background work happens, if that is not obvious. */
+
   function workOf({ processorsOn: id }: ExtensionInfo): string {
     if (id === "nobody") return textOf({ kind: "nobody" });
     if (!id || id === "each" || devices.length < 2) return "";
     const device = devices.find((d) => d.id === id)?.name ?? t("another device");
     return t("Works in the background on {device}", { device });
   }
-  const hasSettings = ({ permissions, settings }: ExtensionInfo) =>
-    Boolean(permissions.secrets?.length) || Object.keys(settings.fields).length > 0;
   const cancel = () => {
     if (plan && !install.busy) void call("cancelExtension", { token: plan.token });
     plan = null;
   };
 </script>
 
+{#snippet extRow(item: (typeof all)[number])}
+  <Row error={item.state === "failed" && item.error ? sayError(item.error) : null}>
+    {#snippet title()}
+      {t(item.title)} <span class="data font-normal text-faint">{item.version}</span>
+    {/snippet}
+    {#snippet detail()}
+      {t(item.description)}
+      {#if item.origin !== "builtin"}
+        <span class="block truncate font-mono text-micro">{item.source}</span>
+      {/if}
+      {#if item.state !== "disabled"}<Elsewhere items={item.elsewhere} />{/if}
+      {#if workOf(item)}<span class="block">{workOf(item)}</span>{/if}
+    {/snippet}
+    {#each
+      extensionUi.pages.filter(
+        (p) => p.extension === item.id && isPageUseful(p, all, groups.data),
+      ) as page (page.id)
+    }
+      <Button kind="ghost" onclick={() => navigation.go({ name: "page", id: page.id })}>
+        {t("Open {name}", { name: t(page.title) })}
+      </Button>
+    {/each}
+    {#if hasSettings(item)}
+      <Button kind="ghost" onclick={() => (configuring = item)}>{t("Settings")}</Button>
+    {/if}
+    {#if item.origin === "installed"}
+      <Button kind="ghost" disabled={update.busy} onclick={() => update.run(item.id)}>
+        {t("Update")}
+      </Button>
+    {/if}
+    {#if workOf(item)}
+      <Button
+        kind="ghost"
+        onclick={() => {
+          chosen = devices.flatMap(({ id }) => (id === item.processorsOn ? [id] : []));
+          moving = item;
+        }}
+      >
+        {t("Devices")}
+      </Button>
+    {/if}
+    {#if item.origin === "local"}
+      <Button kind="ghost" onclick={() => reload.run(item.id)}>{t("Reload")}</Button>
+    {/if}
+    {#if item.origin !== "builtin"}
+      <ConfirmButton
+        kind="ghost"
+        label={t("Remove")}
+        question={t("Remove {device}?", { device: t(item.title) })}
+        consequence={
+          item.origin === "local"
+            ? t(
+                "Its automatic runs are removed. What it brought in stays. Its directory is not touched.",
+              )
+            : t(
+                "It and its automatic runs are removed on all your devices. What it brought in stays.",
+              )
+        }
+        onconfirm={() => remove.run(item.id)}
+      />
+    {/if}
+    {#if item.origin !== "local"}
+      <Switch
+        checked={item.state !== "disabled"}
+        label={t("Turned on")}
+        onchange={(on) => enable.run(item.id, on)}
+      />
+    {/if}
+  </Row>
+{/snippet}
+
 <Section
-  title={t("Install")}
+  title={t("Extensions")}
   hint={t(
     "From npm, including the private registries in your .npmrc, from Git, or from a directory.",
   )}
@@ -92,82 +177,35 @@
     </Button>
   </form>
   <div class="mt-3 empty:hidden"><Problem text={inspect.error} /></div>
-</Section>
-<Section title={t("Installed")}>
-  <Rows>
-    {#each extensions.data ?? [] as item (item.id)}
-      <Row error={item.state === "failed" ? item.error : null}>
-        {#snippet title()}
-          {t(item.title)} <span class="data font-normal text-faint">{item.version}</span>
-        {/snippet}
-        {#snippet detail()}
-          {t(item.description)}
-          {#if item.origin !== "builtin"}
-            <span class="block truncate font-mono text-micro">{item.source}</span>
-          {/if}
-          {#if item.state !== "disabled"}<Elsewhere items={item.elsewhere} />{/if}
-          {#if workOf(item)}<span class="block">{workOf(item)}</span>{/if}
-        {/snippet}
-        {#if hasSettings(item)}
-          <Button kind="ghost" onclick={() => (configuring = item)}>{t("Settings")}</Button>
-        {/if}
-        {#if item.origin === "installed"}
-          <Button kind="ghost" disabled={update.busy} onclick={() => update.run(item.id)}>
-            {t("Update")}
-          </Button>
-        {/if}
-        {#if workOf(item)}
-          <Button
-            kind="ghost"
-            onclick={() => {
-              chosen = devices.flatMap(({ id }) => (id === item.processorsOn ? [id] : []));
-              moving = item;
-            }}
-          >
-            {t("Devices")}
-          </Button>
-        {/if}
-        {#if item.origin === "local"}
-          <Button kind="ghost" onclick={() => reload.run(item.id)}>{t("Reload")}</Button>
-        {/if}
-        {#if item.origin !== "builtin"}
-          <ConfirmButton
-            kind="ghost"
-            label={t("Remove")}
-            question={t("Remove {device}?", { device: t(item.title) })}
-            consequence={
-              item.origin === "local"
-                ? t("What it brought in stays. Its directory is not touched.")
-                : t("It stops on all your devices. What it brought in stays.")
-            }
-            onconfirm={() => remove.run(item.id)}
-          />
-        {/if}
-        {#if item.origin !== "local"}
-          <Switch
-            checked={item.state !== "disabled"}
-            label={t("Turned on")}
-            onchange={(on) => enable.run(item.id, on)}
-          />
-        {/if}
-      </Row>
-    {/each}
-  </Rows>
-</Section>
-<Section
-  title={t("Write your own")}
-  hint={t(
-    "Give this to your coding agent, and say what you want. It tries everything apart from your own context.",
-  )}
->
-  <CopyBox
-    text={t(
-      "Write a Sowuu extension that … First run `{command} skills extensions` and follow it.",
-      {
-        command: window.sowuu.cli,
-      },
-    )}
-  />
+  {#if own.length > 0}
+    <div class="mt-4">
+      <Rows>{#each own as item (item.id)}{@render extRow(item)}{/each}</Rows>
+    </div>
+  {/if}
+  <details class="mt-4" open={builtin.some((e) => e.state === "failed" || e.elsewhere.length > 0)}>
+    <summary class="cursor-pointer py-1 text-small text-muted hover:text-ink">
+      {t("Built-in extensions ({n})", { n: count(builtin.length) })}
+    </summary>
+    <div class="mt-2">
+      <Rows>{#each builtin as item (item.id)}{@render extRow(item)}{/each}</Rows>
+    </div>
+  </details>
+  <details class="mt-3">
+    <summary class="cursor-pointer py-1 text-small text-muted hover:text-ink">
+      {t("Write your own")}
+    </summary>
+    <p class="mt-2 mb-2 text-small text-muted">
+      {t(
+        "Give this to your coding agent, and say what you want. It tries everything apart from your own context.",
+      )}
+    </p>
+    <CopyBox
+      text={t(
+        "Write a Sowuu extension that … First run `{command} skills extensions` and follow it.",
+        { command: window.sowuu.cli },
+      )}
+    />
+  </details>
 </Section>
 
 {#if configuring}

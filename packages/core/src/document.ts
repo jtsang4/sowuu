@@ -1,5 +1,6 @@
+import { linkPath } from "./names.ts";
 import type { Json, Values } from "@sowuu/sdk";
-import { Document, isMap, isScalar, Lexer, parseDocument as parseYaml } from "yaml";
+import { Document, isMap, isScalar, Lexer, parseDocument as parseYaml, visit } from "yaml";
 
 /** `index.md`: optional YAML frontmatter followed by Markdown. */
 export interface MarkdownDocument {
@@ -47,6 +48,13 @@ export function parse(text: string): MarkdownDocument {
   if (yaml.contents === null) return { meta: {}, body: parts.body };
   if (!isMap(yaml.contents)) return { meta: {}, body: text };
   try {
+    // Leading zeros are significant in phone numbers and references, even without quotes.
+    visit(yaml, {
+      Scalar(_, node) {
+        if (typeof node.value === "number" && node.source && /^0\d+$/.test(node.source))
+          node.value = node.source;
+      },
+    });
     // JSON round trip: YAML dates and other rich values become plain JSON.
     return { meta: JSON.parse(JSON.stringify(yaml.toJS() ?? {})) as Values, body: parts.body };
   } catch {
@@ -100,10 +108,22 @@ export function titleOf(doc: MarkdownDocument, fallback: string): string {
   return heading?.[1] ?? fallback;
 }
 
+/** What `uriOf` writes, and letters of any script that somebody wrote without encoding them. */
+const LINK =
+  /sowuu:\/\/((?:[\w%/.~-]|[^\x00-\x7f\s\p{Ps}\p{Pe}\p{Pi}\p{Pf}、。，．；：？！…—])+)/gu;
+
 /** Every resource address mentioned in the document, without fragments. */
 export function linksIn(text: string): string[] {
-  const found = text.matchAll(/sowuu:\/\/([a-z0-9][a-z0-9/-]*[a-z0-9])/g);
-  return [...new Set(Array.from(found, (m) => m[1] as string))];
+  const found = new Set<string>();
+  for (const [uri, rest = ""] of text.matchAll(LINK)) {
+    const path = linkPath(uri.replace(/\.+$/, ""));
+    if (path) found.add(path);
+    // In "see sowuu://personal/note/plan的内容" or "_sowuu://personal/note/plan_" the address can end earlier.
+    const [, plain] =
+      /^([a-z0-9][a-z0-9/-]*[a-z0-9])(?:[^\x00-\x7f].*|[-_~.]+)$/su.exec(rest) ?? [];
+    if (plain) found.add(plain);
+  }
+  return [...found];
 }
 
 export function sameJson(a: Json | undefined, b: Json | undefined): boolean {

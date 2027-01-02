@@ -4,8 +4,9 @@ import { families, laterPart } from "./adapter.ts";
 import type { Adapter } from "./adapter.ts";
 import { firstRecord, oldestFirst, piecesIn, recordsOf } from "./files.ts";
 import type { Piece } from "./files.ts";
+import { beside, History, READERS } from "./history.ts";
 import { isObject, textOf, Transcript } from "./session.ts";
-import type { AgentRun, Json, Session, Whole } from "./session.ts";
+import type { AgentRun, Json, Session, Whole, Writer } from "./session.ts";
 
 /** Context that Codex sends in the user's name, such as `<environment_context>…`. */
 const INJECTED = /^\s*<([a-z]+(?:_[a-z]+)+)>[\s\S]*?<\/\1>/;
@@ -17,8 +18,37 @@ function readable(text: string): string {
   return INSTRUCTIONS.test(rest) ? "" : rest;
 }
 
+/** In the terminal, somebody types. An app or `codex exec` can also pass on what a program wrote. */
+function writerOf({ originator, source }: Json): Writer {
+  if (isObject(source)) return "program";
+  return originator === "codex-tui" && source === "cli" ? "user" : "unknown";
+}
+
+/** Context that Codex injects in a user message, named by `content_item_kinds` or `provenance`. */
+const INJECTED_KIND = /^(?:agents_md|environments|skills)\./;
+const INJECTED_PROVENANCE = new Set(["agents_md", "skills"]);
+
+function blockOrigin(kind: unknown, meta: unknown): "user" | "injected" | "program" {
+  const provenance =
+    isObject(meta) && isObject(meta.provenance) && typeof meta.provenance.type === "string"
+      ? meta.provenance.type
+      : null;
+  if (
+    (typeof kind === "string" && INJECTED_KIND.test(kind)) ||
+    INJECTED_PROVENANCE.has(provenance ?? "")
+  )
+    return "injected";
+  if (
+    (typeof kind === "string" && !kind.startsWith("user.")) ||
+    (provenance !== null && provenance !== "user")
+  )
+    return "program";
+  return "user";
+}
+
 export function parseCodex(records: Iterable<unknown>): Session {
   const transcript = new Transcript();
+  let sessionWriter: Writer = "unknown";
   for (const record of records) {
     if (!isObject(record) || !isObject(record.payload)) continue;
     const { payload } = record;
@@ -26,14 +56,24 @@ export function parseCodex(records: Iterable<unknown>): Session {
     if (record.type === "session_meta" || record.type === "turn_context") {
       if (typeof payload.cwd === "string") transcript.directory ??= payload.cwd;
       if (typeof payload.model === "string") transcript.model = payload.model;
+      if (record.type === "session_meta") sessionWriter = writerOf(payload);
     }
     if (record.type !== "response_item") continue;
     if (payload.type === "message" && Array.isArray(payload.content)) {
       if (payload.role !== "user" && payload.role !== "assistant") continue;
-      for (const block of payload.content) {
+      const pass = isObject(payload.internal_chat_message_metadata_passthrough)
+        ? payload.internal_chat_message_metadata_passthrough
+        : null;
+      const kinds = Array.isArray(pass?.content_item_kinds) ? pass.content_item_kinds : [];
+      const metas = Array.isArray(pass?.content_item_metadata) ? pass.content_item_metadata : [];
+      for (const [i, block] of payload.content.entries()) {
         if (!isObject(block) || typeof block.text !== "string") continue;
-        if (payload.role === "user") transcript.say("User", readable(block.text));
-        else transcript.say("Assistant", block.text);
+        if (payload.role === "user") {
+          const origin = blockOrigin(kinds[i], metas[i]);
+          if (origin === "injected") continue;
+          transcript.writer = origin === "program" ? "program" : sessionWriter;
+          transcript.say("User", readable(block.text));
+        } else transcript.say("Assistant", block.text);
       }
     } else if (payload.type === "function_call") {
       transcript.tool(String(payload.name), payload.arguments);
@@ -72,6 +112,9 @@ class Codex implements Adapter {
   #absorbed: { id: string; into: string }[] = [];
   absorbed = () => this.#absorbed;
   name = nameOf;
+  readonly #history = new History(READERS.codex);
+  typed = (directories: string[]) =>
+    this.#history.in(beside(directories, ["sessions", "archived_sessions"]));
 
   /** The files of each conversation: its own, the newest first, and then those of its agents. */
   async find(directories: string[]): Promise<Map<string, Piece[]>> {

@@ -1,0 +1,26 @@
+HAUS BAD SCHWARTAU (Lindenstraße 14 — Zweifamilienhaus, 50/50 Nadine & Thorsten)
+EG: Mama Inge Brandt (mietfrei, zahlt Nebenkosten-Anteil)
+OG: Fabian Möller (Kaltmiete 710 € + NK 180 € = 890 €/Monat auf Hauskonto a2)
+
+=== LAUFENDE SACHEN ===
+
+1. Heizkörperventil Bad OG (Fabian Möller)
+{{day-10}} [N] Mail von Herrn Möller: Thermostatventil im Bad tropft dauerhaft, Schüssel steht drunter. Ist Vermietersache (nicht Kleinreparaturklausel, siehe Ablage/mietvertrag_moeller.txt §7). Muss zügig gemacht werden!
+  // Th ({{day-8}}): Ach quatsch, wegen einem tropfenden Ventil rufen wir doch keinen teuren Klempner für 180 €! Ich hab noch Teflonband und eine Rohrzange im Bulli, das zieh ich Samstag selber nach oder dreh ein neues Ventil aus dem Baumarkt drauf.
+  [N] ({{day-8}}) THORSTEN NEIN!! NIE WIEDER SELBST AN HEIZUNG ODER WASSER!!
+  Erinnerst du dich an Oktober 2024?! Du hast im Flur das Gewinde am Vorlauf abgedreht -> 1.400 € Wasserschaden an Mamas Wohnzimmerdecke!
+  Feste Regel fürs Haus: Bei Heizung & Sanitär IMMER Meisterbetrieb Köhler SHK holen (shk@koehler-luebeck.example.com, Tel. 0451 000 3140). Die kennen unsere alte Buderus-Anlage und rechnen sauber ans Hauskonto ab.
+
+2. Anfrage Balkonkraftwerk (Südbalkon OG)
+{{day-14}} [N] Herr Möller hatte am Telefon schon mal vorgefühlt, ob er ein steckerfertiges 800W-Balkonkraftwerk anbringen darf. Habe mich schlau gemacht: Seit der Gesetzesänderung haben Mieter grundsätzlich Anspruch darauf (privilegierte Maßnahme). Wir können nur sachliche Bedingungen stellen:
+  (a) fachgerechte Klemmhalterung ohne Bohren in Fassade oder Geländer,
+  (b) Nachweis über Privathaftpflichtversicherung (die das Modul abdeckt),
+  (c) Anmeldung im Marktstammdatenregister.
+  Finde ich völlig vernünftig.
+  // Th ({{day-13}}): Quatsch! Sowas kommt mir nicht ans Haus, das verschandelt den ganzen Südbalkon und nachher fliegt das Ding beim Sturm runter. Sag dem Möller einfach nein, steht doch sicher im Mietvertrag dass nix ans Geländer darf!
+  [N] ({{day-13}}) Nein, einfach verbieten dürfen wir es rechtlich nicht mehr — und im Mietvertrag (§9) steht ausdrücklich, dass Zustimmung bei fachgerechter, nicht-invasiver Montage nicht grundlos verweigert wird. Müssen wir noch in Ruhe klären, bevor wir Möller antworten!
+
+=== HISTORIE (ERLEDIGT) ===
+2025-11: Schornsteinfeger Abgasmessung o.B., Rechnung 94,20 € von Hauskonto bezahlt.
+2026-04: Dachrinne Rückseite reinigen lassen (Fa. Petersen, 140 € von Hauskonto).
+2026-09: Heizungswartung Buderus durch Fa. Köhler (218 €, alles i.O.).

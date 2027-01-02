@@ -1,9 +1,11 @@
-/** Takes pictures of every screen: `node test/shots.ts <directory> [language] [dark]` */
+/** Takes pictures of every screen: `node apps/desktop/test/shots.ts <directory> [language] [dark]` */
 import * as fs from "node:fs";
 import { join } from "node:path";
+import { writeBees } from "./bees.ts";
 import { Demo } from "./demo.ts";
+import { MILL_URI, writeFolder } from "./folder.ts";
 import { writeMail } from "./mail.ts";
-import { writeSessions } from "./sessions.ts";
+import { WORDS_LINK, writeSessions, writeWords } from "./sessions.ts";
 import { writeWeather } from "./weather.ts";
 
 const [out = "shots", language = "en", dark] = process.argv.slice(2);
@@ -84,7 +86,9 @@ try {
     "personal/note/design/files/flow.svg",
     `<svg xmlns="http://www.w3.org/2000/svg" width="480" height="90"><g fill="none" stroke="#17694c" stroke-width="2"><rect x="5" y="25" width="110" height="40" rx="6"/><rect x="185" y="25" width="110" height="40" rx="6"/><rect x="365" y="25" width="110" height="40" rx="6"/><path d="M115 45h70M295 45h70"/></g></svg>`,
   );
-  const written = writeSessions(demo.sessions("MacBook"), zh);
+  const written =
+    writeSessions(demo.sessions("MacBook"), zh) +
+    writeWords(demo.sessions("MacBook"), "sowuu://personal/note/design", zh);
   const sessions = JSON.parse(
     await cli("--json", "sub", "add", "agent-sessions/claude-code", "keepOriginal=false"),
   ) as { id: string };
@@ -98,10 +102,15 @@ try {
   console.log(`${written} sessions imported in ${Date.now() - started} ms`);
   await page.mouse.move(0, 0);
   await shot("04-home");
-  const lattice = await page.locator("figure svg").boundingBox();
-  if (lattice)
-    await page.mouse.move(lattice.x + lattice.width * 0.7, lattice.y + lattice.height * 0.5);
-  await shot("04-home-hover");
+  await demo.cli("devbox", "daemon", "stop");
+  await page.getByRole("button", { name: zh ? "暂停自动运行" : "Pause automatic runs" }).click();
+  await page.getByText(zh ? /尚未确认/ : /No confirmation yet/).waitFor();
+  await shot("04-paused");
+  await demo.cli("devbox", "sync");
+  await page.getByText(zh ? /均已确认暂停/ : /All known devices have confirmed/).waitFor();
+  await shot("04-confirmed");
+  await page.getByRole("button", { name: zh ? "恢复" : "Resume" }).click();
+  await page.getByRole("button", { name: zh ? "暂停自动运行" : "Pause automatic runs" }).waitFor();
   await page.keyboard.press("ControlOrMeta+k");
   await shot("04-palette");
   await page
@@ -124,6 +133,23 @@ try {
   await page.keyboard.press("Escape");
   await page.getByLabel(zh ? "在“全部”中搜索" : "Search in Everything").fill("");
   await shot("04-reader");
+  const wrote = page.getByRole("heading", { name: zh ? /^你提到/ : /^What you wrote/ });
+  await wrote.scrollIntoViewIfNeeded();
+  await page.locator("main:visible").evaluate((node) => node.scrollTo(0, node.scrollHeight));
+  await shot("04-wrote");
+  await page
+    .getByRole("button", { name: zh ? "显示全文" : "Show all of it" })
+    .first()
+    .click();
+  await wrote.evaluate((node) => node.scrollIntoView({ block: "center" }));
+  await shot("04-wrote-all");
+  await page.keyboard.press("ControlOrMeta+k");
+  await page.getByRole("dialog").getByRole("combobox").fill(WORDS_LINK);
+  await page.getByRole("dialog").getByRole("option").first().waitFor();
+  await shot("04-palette-link");
+  await page.keyboard.press("Enter");
+  await page.getByText(zh ? /只剩下你输入/ : /^Only what you typed/).waitFor();
+  await shot("04-only-typed");
   await page.getByRole("option", { name: zh ? /保留两份/ : /Keep both/ }).click();
   await shot("05-task");
   await page.getByRole("main").getByRole("link", { name: "Sowuu" }).click();
@@ -183,17 +209,41 @@ try {
     .fill(zh ? "设备" : "device");
   await shot("10-search");
   await sidebar.getByRole("button", { name: zh ? "设置" : "Settings" }).click();
-  for (const [i, name] of ["general", "sources", "extensions", "sync", "device"].entries()) {
+  for (const [i, name] of ["automatic", "sync", "device", "general"].entries()) {
     await page.getByRole("tab").nth(i).click();
     await shot(`12-${name}`);
   }
+  await page.getByRole("tab").nth(2).click();
+  fs.mkdirSync(join(demo.dir, "MacBook", "codex"), { recursive: true });
+  await page.getByRole("button", { name: zh ? "选择页面…" : "Choose a page…" }).click();
+  await shot("12-let-know");
+  await page.getByRole("dialog").locator("button[type=submit]").click();
+  await page
+    .getByText(zh ? "下次对话生效" : "Ready for the next conversation", { exact: true })
+    .first()
+    .waitFor();
+  await shot("12-known");
+  demo.write(
+    "MacBook",
+    "personal/note/me/index.md",
+    zh ? "# 关于我\n\n请用中文回答，尽量简短。\n" : "# About me\n\nShort answers, please.\n",
+  );
+  await page.waitForTimeout(1500);
+  await sidebar
+    .getByRole("button", { name: zh ? "概览" : "Overview" })
+    .first()
+    .click();
+  await shot("12-known-change");
+  await page.getByRole("button", { name: zh ? /^忽略/ : /^Dismiss\b/ }).click();
+  await sidebar.getByRole("button", { name: zh ? "设置" : "Settings" }).click();
 
   // The other device has a login that this one lacks, and then loses it.
   const mail = writeMail(demo.dir, zh);
   await cli("ext", "add", mail.source, "--yes");
-  await page.getByRole("tab").nth(1).click();
+  await page.getByRole("tab").nth(0).click();
+  await page.getByText(zh ? "星标邮件" : "Starred messages").waitFor();
   await page
-    .getByRole("button", { name: zh ? "添加" : "Add", exact: true })
+    .getByRole("button", { name: zh ? /^添加/ : /^Add\b/ })
     .last()
     .click();
   await page.getByRole("dialog").getByLabel("Dev Box").check();
@@ -204,20 +254,22 @@ try {
   await shot("14-add-source");
   await page.getByRole("dialog").locator("button[type=submit]").click();
   await page.waitForTimeout(4000);
-  await demo.cli("devbox", "sub", "run");
+  await demo.cli("devbox", "auto", "run");
   await page.waitForTimeout(2500);
   await shot("15-sources-both");
   mail.logOut();
   // It fails, as it should.
-  await demo.cli("devbox", "sub", "run").catch(() => {});
+  await demo.cli("devbox", "auto", "run").catch(() => {});
   await page.waitForTimeout(5000);
   await shot("15-sources-trouble");
-  const change = page.getByRole("button", { name: zh ? "设备" : "Devices", exact: true });
-  await change.first().click();
+  const more = page.getByRole("button", { name: zh ? /^更多操作/ : /^More actions\b/ });
+  await more.last().click();
+  await page.getByRole("menuitem", { name: zh ? "设置…" : "Settings…", exact: true }).click();
   await shot("15-choose-each");
   await page.keyboard.press("Escape");
   await page.getByRole("dialog").waitFor({ state: "detached" });
-  await change.last().click();
+  await more.first().click();
+  await page.getByRole("menuitem", { name: zh ? "设置…" : "Settings…", exact: true }).click();
   await page.getByRole("dialog").getByLabel("Dev Box").uncheck();
   await page
     .getByRole("dialog")
@@ -227,7 +279,7 @@ try {
   await page.getByRole("dialog").locator("button[type=submit]").click();
   await page.waitForTimeout(3000);
   await shot("15-handover");
-  await page.getByRole("tab").nth(2).click();
+  await page.getByRole("tab").nth(3).click();
   await shot("15-extensions");
   await page.getByPlaceholder("@me/sowuu-crm").fill(mail.source);
   await page.locator("form button[type=submit]").first().click();
@@ -235,9 +287,9 @@ try {
   await shot("15-install");
   await page.keyboard.press("Escape");
   await cli("ext", "add", writeWeather(demo.dir, zh).source, "--yes");
-  await cli("sub", "add", "weather/reports", "city=lima");
+  await cli("auto", "add", "weather/reports", "city=lima");
   await page
-    .getByRole("button", { name: zh ? "设置" : "Settings", exact: true })
+    .getByRole("button", { name: zh ? /^设置/ : /^Settings\b/ })
     .last()
     .click();
   await page.getByRole("dialog").waitFor();
@@ -245,23 +297,17 @@ try {
   await page.keyboard.press("Escape");
   await page.getByRole("dialog").waitFor({ state: "detached" });
   await shot("16-extensions");
-  await page.getByRole("tab").nth(1).click();
-  await page
-    .locator("main")
-    .getByRole("button", { name: zh ? "设置" : "Settings", exact: true })
-    .last()
-    .click();
+  await page.getByRole("tab").nth(0).click();
+  await more.last().click();
+  await page.getByRole("menuitem", { name: zh ? "设置…" : "Settings…", exact: true }).click();
   await page.getByRole("dialog").waitFor();
   await shot("16-source-settings");
   await page.keyboard.press("Escape");
   await page.getByRole("dialog").waitFor({ state: "detached" });
   await shot("16-sources");
-  await cli("sub", "set", sessions.id, "directory=/srv/claude/projects", "--for", "Dev Box");
-  await page
-    .locator("main")
-    .getByRole("button", { name: zh ? "设置" : "Settings", exact: true })
-    .first()
-    .click();
+  await cli("auto", "set", sessions.id, "directory=/srv/claude/projects", "--for", "Dev Box");
+  await more.first().click();
+  await page.getByRole("menuitem", { name: zh ? "设置…" : "Settings…", exact: true }).click();
   await page.getByRole("dialog").waitFor();
   await shot("17-each-device");
   await page.keyboard.press("Escape");
@@ -283,13 +329,13 @@ try {
   await page.getByRole("checkbox").first().check();
   await shot("18-deleted");
   await sidebar
-    .getByRole("button", { name: zh ? /对话/ : /Agent sessions/ })
+    .getByRole("button", { name: zh ? /对话/ : /Conversations/ })
     .first()
     .click();
-  await page.getByRole("tab", { name: zh ? "项目" : "Projects", exact: true }).click();
+  await page.getByRole("tab", { name: zh ? "文件夹" : "Folders", exact: true }).click();
   await shot("18-projects");
   await page
-    .getByRole("group", { name: zh ? "项目" : "Projects" })
+    .getByRole("group", { name: zh ? "文件夹" : "Folders" })
     .getByRole("button")
     .nth(1)
     .click();
@@ -311,33 +357,108 @@ try {
   await page.keyboard.press("Escape");
   await page.getByRole("dialog").waitFor({ state: "detached" });
   await sidebar.getByRole("button", { name: zh ? "设置" : "Settings" }).click();
-  await page.getByRole("tab").nth(1).click();
-  await page
-    .locator("main")
-    .getByRole("button", { name: zh ? "移除" : "Remove", exact: true })
-    .first()
-    .click();
+  await page.getByRole("tab").nth(0).click();
+  await more.first().click();
+  await page.getByRole("menuitem", { name: zh ? "移除" : "Remove", exact: true }).click();
   await page.getByRole("checkbox", { name: zh ? /同时删除/ : /Also delete/ }).check();
   await shot("18-remove-source");
   await page
     .getByRole("dialog")
     .getByRole("button", { name: zh ? "取消" : "Cancel" })
     .click();
-  await page.getByRole("tab").nth(4).click();
-  await page.getByText(zh ? "搜索索引和记录" : "Search index and records").scrollIntoViewIfNeeded();
+  await page.getByRole("tab").nth(2).click();
+  await page.getByText(zh ? "搜索与记录" : "Search and records").scrollIntoViewIfNeeded();
   await shot("18-storage");
   await sidebar.getByRole("button", { name: zh ? "设置" : "Settings" }).click();
-  await page.getByRole("tab").nth(3).click();
+  await page.getByRole("tab").nth(1).click();
   await shot("15-devices");
   await sidebar
     .getByRole("button", { name: zh ? "概览" : "Overview" })
     .first()
     .click();
   await shot("15-home-needs");
+
+  // An appointment is cancelled and replaced, and a source fails once and then again.
+  const bees = writeBees(demo.dir, zh);
+  await cli("ext", "add", bees.source, "--yes");
+  await cli("sub", "add", "bees/calendar");
+  await cli("sub", "add", "bees/scale");
+  await cli("sub", "run").catch(() => {});
+  bees.replace();
+  bees.weight(null);
+  await cli("sub", "run").catch(() => {});
+  await sidebar.getByRole("button", { name: /^visit/i }).click();
+  await page.getByRole("option", { name: bees.cancelled }).click();
+  await page.getByRole("heading", { name: bees.cancelled }).waitFor();
+  await shot("19-gone");
+  await page.keyboard.press("ControlOrMeta+k");
+  await page
+    .getByRole("dialog")
+    .getByRole("combobox")
+    .fill(zh ? "巡检" : "inspect");
+  await shot("19-gone-palette");
+  await page.keyboard.press("Escape");
+  await sidebar.getByRole("button", { name: /^hive/i }).click();
+  await page.getByRole("option").first().click();
+  await shot("19-may-be-old");
   await sidebar.getByRole("button", { name: zh ? "设置" : "Settings" }).click();
-  await page.getByRole("tab").nth(3).click();
+  await page.getByRole("tab").nth(0).click();
+  // It is also among the sources to add, further down.
+  await page
+    .getByText(zh ? "蜂箱秤" : "Hive scale", { exact: true })
+    .first()
+    .scrollIntoViewIfNeeded();
+  await shot("19-failed-once");
+  await cli("auto", "run").catch(() => {});
+  await shot("19-failed-twice");
+  await sidebar
+    .getByRole("button", { name: zh ? "概览" : "Overview" })
+    .first()
+    .click();
+  await shot("19-home");
+  await sidebar.getByRole("button", { name: zh ? "设置" : "Settings" }).click();
+  await page.getByRole("tab").nth(1).click();
   await page.getByRole("button", { name: zh ? "添加设备" : "Add a device" }).click();
   await shot("13-invite");
+  await page.keyboard.press("Escape");
+
+  // A resource that holds a whole directory, and one of its files.
+  const folder = await writeFolder(demo, "MacBook", zh);
+  const main = page.locator("main:visible");
+  const versions = zh ? "历史版本" : "Versions";
+  const mill = zh ? "溪边的水磨" : "The mill by the brook";
+  const second = page.getByRole("dialog").getByRole("listitem").nth(1).getByRole("button");
+  await sidebar.getByRole("button", { name: zh ? "全部" : "Everything" }).click();
+  await page.getByRole("option", { name: mill }).click();
+  await main.getByRole("heading", { name: mill }).waitFor();
+  await shot("19-folder");
+  await page.getByRole("button", { name: zh ? "更多" : "More", exact: true }).click();
+  await page.getByRole("menuitem", { name: versions }).click();
+  await shot("19-folder-versions");
+  await page.getByRole("dialog").getByRole("button", { name: folder.gate, exact: true }).click();
+  await shot("19-folder-versions-of-one");
+  await page.keyboard.press("Escape");
+  await main.getByRole("link", { name: folder.gateName }).first().click();
+  await main.getByRole("heading", { name: folder.gateName }).waitFor();
+  await main.getByRole("button", { name: versions }).click();
+  await second.click();
+  await shot("20-file-versions");
+  await page
+    .getByRole("dialog")
+    .getByRole("button", { name: zh ? "只恢复这个文件" : "Restore only this file" })
+    .click();
+  await shot("20-file");
+  await main.getByRole("link", { name: zh ? "水轮图" : "drawing of the wheel" }).click();
+  await shot("20-file-image");
+  await main.getByRole("link", { name: mill }).click();
+  await main.getByRole("link", { name: zh ? "木工" : "the carpenter" }).click();
+  await shot("20-file-not-shown");
+  await main.getByRole("link", { name: mill }).click();
+  await main.getByRole("link", { name: zh ? "引水渠" : "race", exact: true }).click();
+  fs.rmSync(join(demo.root("MacBook"), folder.dir, folder.race));
+  await cli("history", MILL_URI);
+  await main.getByRole("button", { name: zh ? "恢复这个文件" : "Bring back this file" }).waitFor();
+  await shot("20-file-deleted");
 } finally {
   await demo.close();
 }

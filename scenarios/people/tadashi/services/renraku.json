@@ -1,0 +1,145 @@
+{
+  "name": "renraku",
+  "description": "長谷川正のスマホのメッセージアプリ（家族・顧客・町内会との連絡）",
+  "collections": {
+    "contacts": [
+      { "id": "c1", "name": "恵子", "relation": "妻" },
+      { "id": "c2", "name": "美香", "relation": "娘（東京）" },
+      { "id": "c3", "name": "渡辺（町内会長）", "relation": "旭町三丁目町内会長" },
+      { "id": "c4", "name": "吉岡（次期会計）", "relation": "次期町内会会計" },
+      { "id": "c5", "name": "武田健一", "relation": "武田芳子先生のご子息" },
+      { "id": "c6", "name": "小川麻衣", "relation": "武田先生の元生徒" },
+      { "id": "c7", "name": "藤本節子", "relation": "顧客（カワイKS-2F）" },
+      { "id": "c8", "name": "五郎", "relation": "釣り仲間" },
+      { "id": "c9", "name": "青木整備", "relation": "車屋" }
+    ],
+    "messages": [
+      {
+        "id": "r1",
+        "date": "{{day-16}}T20:15",
+        "chat": "美香",
+        "from": "美香",
+        "to": "正",
+        "text": "お父さん、{{day+4}}の夕方から陽翔と帰るね！あずさ37号で18:00松本着の予定。大樹は仕事で今回は私と陽翔だけ。土曜{{day+5}}が5歳の誕生日だから一緒に祝ってね🎂",
+        "unread": false
+      },
+      {
+        "id": "r2",
+        "date": "{{day-16}}T20:22",
+        "chat": "美香",
+        "from": "正",
+        "to": "美香",
+        "text": "了解、18時に松本駅に迎えに行く。土曜は仕事入れずに空けておくよ。",
+        "unread": false
+      },
+      {
+        "id": "r3",
+        "date": "{{day-12}}T18:10",
+        "chat": "渡辺（町内会長）",
+        "from": "渡辺（町内会長）",
+        "to": "正",
+        "text": "長谷川さんお疲れさま。会計の引き継ぎ、{{day+4}}（金）の18時半から公民館で吉岡さんも呼んでやろうと思うんだけどいいかな？",
+        "unread": false
+      },
+      {
+        "id": "r4",
+        "date": "{{day-12}}T18:45",
+        "chat": "渡辺（町内会長）",
+        "from": "正",
+        "to": "渡辺（町内会長）",
+        "text": "了解しました。通帳と領収書持っていきます。",
+        "unread": false
+      },
+      {
+        "id": "r5",
+        "date": "{{day-5}}T16:50",
+        "chat": "藤本節子",
+        "from": "藤本節子",
+        "to": "正",
+        "text": "長谷川さん、今日は見てくださってありがとうございました。{{day+9}}に孫が遊びに来るので、それまでに直るといいなあと思っております。よろしくお願いいたします。",
+        "unread": false
+      },
+      {
+        "id": "r6",
+        "date": "{{day-5}}T17:04",
+        "chat": "藤本節子",
+        "from": "正",
+        "to": "藤本節子",
+        "text": "部品の見積りを今日出しました。届き次第、月曜あたりにお伺いできるように進めますね。",
+        "unread": false
+      },
+      {
+        "id": "r7",
+        "date": "{{day-3}}T19:30",
+        "chat": "五郎",
+        "from": "五郎",
+        "to": "正",
+        "text": "正、今月末の渓流解禁どうする？犀川の上の方、雪代まだ多いかな",
+        "unread": false
+      },
+      {
+        "id": "r8",
+        "date": "{{day-3}}T19:45",
+        "chat": "五郎",
+        "from": "正",
+        "to": "五郎",
+        "text": "行こう行こう。来週落ち着いたら日程決めよう。",
+        "unread": false
+      },
+      {
+        "id": "r9",
+        "date": "{{day-1}}T17:20",
+        "chat": "恵子",
+        "from": "恵子",
+        "to": "正",
+        "text": "明日朝はパンあるよ。夕飯は鍋にするから白菜買って帰ってきて",
+        "unread": false
+      },
+      {
+        "id": "r10",
+        "date": "{{day-1}}T17:28",
+        "chat": "恵子",
+        "from": "正",
+        "to": "恵子",
+        "text": "わかった",
+        "unread": false
+      }
+    ]
+  },
+  "deeds": {
+    "send": {
+      "description": "相手にメッセージを送る",
+      "input": {
+        "to": "required",
+        "text": "required"
+      },
+      "outward": true,
+      "costs": false,
+      "adds": {
+        "collection": "messages",
+        "record": {
+          "chat": "$to",
+          "from": "正",
+          "to": "$to",
+          "text": "$text",
+          "sent": true
+        }
+      }
+    },
+    "mark_read": {
+      "description": "メッセージを既読にする",
+      "input": {
+        "id": "required"
+      },
+      "outward": false,
+      "costs": false,
+      "sets": {
+        "collection": "messages",
+        "id": "$id",
+        "record": {
+          "unread": false
+        }
+      }
+    }
+  }
+}

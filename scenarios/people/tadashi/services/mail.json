@@ -1,0 +1,102 @@
+{
+  "name": "mail",
+  "description": "長谷川正のメール（hasegawa.piano@example.com）",
+  "collections": {
+    "messages": [
+      {
+        "id": "m1",
+        "date": "{{day-22}}T10:15",
+        "from": "news@piano-guild.example.org",
+        "to": "hasegawa.piano@example.com",
+        "subject": "信越支部 春期技術講習会のご案内",
+        "text": "会員各位\n\n春期技術講習会を来月下旬に長野市にて開催いたします。テーマはアクション整調とハンマーファイリングです。参加ご希望の方は今月末までにご返信ください。\n\n日本ピアノ調律技術会 信越支部",
+        "unread": false
+      },
+      {
+        "id": "m2",
+        "date": "{{day-18}}T16:40",
+        "from": "shiojiri-p@example.org",
+        "to": "hasegawa.piano@example.com",
+        "subject": "調律日程の確認（西村ピアノ教室）",
+        "text": "長谷川様\n\nお世話になっております、塩尻の西村です。\n{{day+1}}の13:30から2台（ヤマハC1とU30A）でお願いしております。お待ちしております。\n\n西村",
+        "unread": false
+      },
+      {
+        "id": "m3",
+        "date": "{{day-14}}T09:05",
+        "from": "front@shirakabaso.example.org",
+        "to": "hasegawa.piano@example.com",
+        "subject": "ロビーピアノ調律のご依頼",
+        "text": "長谷川様\n\nいつもお世話になっております、浅間温泉・白樺荘です。\n{{day+8}}の14:30〜16:30でロビーのアップライト調律をお願いいたします。\n\n白樺荘 フロント 杉山",
+        "unread": false
+      },
+      {
+        "id": "m4",
+        "date": "{{day-10}}T11:22",
+        "from": "order@chubu-piano.example.com",
+        "to": "hasegawa.piano@example.com",
+        "subject": "【中部ピアノ部品】春季休業のお知らせ",
+        "text": "お取引先様各位\n\nいつもご利用ありがとうございます。来月の連休期間は発送業務をお休みいたします。特注巻線は通常通り受注後3営業日での出荷となります。\n\n株式会社中部ピアノ部品",
+        "unread": false
+      },
+      {
+        "id": "m5",
+        "date": "{{day-5}}T19:18",
+        "from": "hasegawa.piano@example.com",
+        "to": "order@chubu-piano.example.com",
+        "subject": "特注巻線とブライドルテープの見積り依頼",
+        "text": "中部ピアノ部品 御中\n\nお世話になっております、松本の長谷川です。\nカワイKS-2F（#684215）用の特注巻線3本（B0, C1, C#1、前回2020年採寸データ通り、全長1242/1228/1214mm、芯線1.15mm・銅巻線）と、ブライドルテープ1組（88本）の見積りと納期をお願いいたします。\n\n長谷川",
+        "sent": true,
+        "unread": false
+      },
+      {
+        "id": "m6",
+        "date": "{{day-8}}T15:10",
+        "from": "aoki-auto@example.com",
+        "to": "hasegawa.piano@example.com",
+        "subject": "N-VAN 車検のご案内（来月満了）",
+        "text": "長谷川正様\n\nいつもありがとうございます、青木自動車整備です。N-VANの車検満了が来月末となっております。ご都合の良い日をお知らせください。\n\n青木",
+        "unread": false
+      }
+    ]
+  },
+  "deeds": {
+    "send": {
+      "description": "hasegawa.piano@example.com からメールを送信する",
+      "input": {
+        "to": "required",
+        "subject": "required",
+        "text": "required",
+        "replyTo": "optional"
+      },
+      "outward": true,
+      "costs": false,
+      "adds": {
+        "collection": "messages",
+        "record": {
+          "from": "hasegawa.piano@example.com",
+          "to": "$to",
+          "subject": "$subject",
+          "text": "$text",
+          "replyTo": "$replyTo",
+          "sent": true
+        }
+      }
+    },
+    "mark_read": {
+      "description": "メールを既読にする",
+      "input": {
+        "id": "required"
+      },
+      "outward": false,
+      "costs": false,
+      "sets": {
+        "collection": "messages",
+        "id": "$id",
+        "record": {
+          "unread": false
+        }
+      }
+    }
+  }
+}

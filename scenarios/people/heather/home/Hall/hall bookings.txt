@@ -1,0 +1,6 @@
+HALL BOOKINGS 2027 (key at Nola's)
+Sat {{day+5}}    Fraser 40th - all day, they clean
+Tue weekly       indoor bowls 7pm
+Sat {{day+19}}   CENTENARY DINNER
+Sun {{day+20}}   church (1st Sunday of month? check with Ann)
+Apr              pony club AGM

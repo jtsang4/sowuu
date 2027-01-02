@@ -1,23 +1,38 @@
+import { createHash } from "node:crypto";
 import { defineCollector } from "@sowuu/sdk";
+import type { SourceContent } from "@sowuu/sdk";
+import { rows } from "./rows.ts";
 
-// Gets the content. It runs only on the devices that the user chooses, and can use what they have.
 export default defineCollector((ctx) => {
-  // Replace this source. It shows the two questions that every source answers.
+  const found = new Map<string, SourceContent>();
   ctx.source({
-    id: "example",
+    id: "list",
     title: "{{title}}",
     interval: 3600,
-    relation: "own",
+    relation: "followed",
     writes: "{{id}}",
 
-    /** What exists, each with an ID and a version that changes only with the content. */
-    async changes() {
-      return { items: [{ id: ctx.safeId("Hello"), version: "1" }] };
+    async changes({ signal }) {
+      const list = await rows(ctx, signal);
+      if (!list.length) throw new Error("The list is empty. Check the source format.");
+      found.clear();
+      const items = list.map(({ key, title, date, body }) => {
+        if (!key?.trim() || !title?.trim() || !body?.trim() || !Number.isFinite(Date.parse(date))) {
+          throw new Error("Check each row for a key, title, body and ISO date.");
+        }
+        const id = ctx.safeId(key);
+        if (found.has(id))
+          throw new Error("Duplicate key. Check how the source identifies each row.");
+        const content = { title, meta: { date }, body };
+        found.set(id, content);
+        const version = createHash("sha256").update(JSON.stringify(content)).digest("hex");
+        return { id, version };
+      });
+      return { items };
     },
 
-    /** The content of one item. Sowuu asks only when the version is new. */
     async fetch({ id }) {
-      return { title: "Hello", meta: { date: "2026-01-01" }, body: `This is the item ${id}.` };
+      return found.get(id) ?? null;
     },
   });
 });

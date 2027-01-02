@@ -1,30 +1,21 @@
 import * as fs from "node:fs";
 import { basename, dirname, join, sep } from "node:path";
-import { expect, test } from "vite-plus/test";
+import type { ChangesRequest } from "@sowuu/sdk";
+import { expect, test, vi } from "vite-plus/test";
+import { PROBLEMS } from "../src/messages.ts";
+import { changesSince } from "../src/changes.ts";
+import { pathOf } from "../src/names.ts";
 import { allFiles, isHeld } from "../src/model.ts";
-import { copyName } from "../src/store.ts";
+import { copyName, filesOf } from "../src/store.ts";
+import type { FileEntry } from "../src/model.ts";
 import type { Store } from "../src/store.ts";
-import { read, savedEdits, write } from "./helpers.ts";
+import { random, read, savedEdits, write } from "./helpers.ts";
 import { publish, World } from "./sync-helpers.ts";
 import type { Machine } from "./sync-helpers.ts";
 
 const RUNS = Number(process.env.SIMULATION_RUNS ?? 60);
 const FIRST_SEED = Number(process.env.SIMULATION_SEED ?? 1);
 const STEPS = 60;
-
-function random(seed: number) {
-  let state = seed * 2654435761;
-  const next = () => {
-    state = (state + 0x6d2b79f5) | 0;
-    let t = Math.imul(state ^ (state >>> 15), 1 | state);
-    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
-    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
-  };
-  return {
-    chance: (p: number) => next() < p,
-    pick: <T>(list: readonly T[]): T => list[Math.floor(next() * list.length)] as T,
-  };
-}
 
 class Unplugged extends Error {}
 
@@ -64,6 +55,49 @@ function visible(store: Store): Record<string, string> {
 }
 
 /**
+ * Somebody who comes back to a device with an old mark must hear of everything that is different, and of nothing
+ * else. Returns a check for that, which reads on as long as there is more.
+ */
+function lookAway(machine: Machine): () => void {
+  const prefix = "personal";
+  const ask = (request: ChangesRequest) => changesSince(machine.store, request, (device) => device);
+  const states = () => {
+    const rows = machine.store.db.all<{ path: string; head: string }>(
+      "SELECT path, head FROM resources WHERE kind != 'system'",
+    );
+    return new Map(
+      rows.map(({ path, head }) => {
+        const revision = machine.store.revision(head)!;
+        const files = filesOf(revision).map(([file, { hash }]) => `${file} ${hash}`);
+        return [path, { head, files: revision.deleted ? null : files.toSorted().join("\n") }];
+      }),
+    );
+  };
+  const before = states();
+  const { mark: since } = ask({ since: "now", prefix });
+  return () => {
+    const told = new Map<string, string>();
+    for (let next: ChangesRequest | undefined = { since, prefix }; next;) {
+      const part = ask(next);
+      for (const { uri, change, files } of part.changes) {
+        told.set(pathOf(uri), files || change !== "changed" ? change : "unknown");
+      }
+      next = part.rest[0]?.request;
+    }
+    for (const [path, { head, files }] of states()) {
+      const was = before.get(path);
+      const change = told.get(path);
+      if (files === null) expect(change, path).toBe(was?.files != null ? "deleted" : undefined);
+      else if (!was) expect(change, path).toBe("new");
+      else if (was.files === null) expect(change, path).toBe("back");
+      else if (was.files !== files) expect(["changed", "unknown"], path).toContain(change);
+      // Of pulled content, the version from before may be gone, and then it can only say that there was a change.
+      else if (was.head === head || change !== "unknown") expect(change, path).toBeUndefined();
+    }
+  };
+}
+
+/**
  * Several machines edit, delete, resolve, lose the network and crash at random. Files change while
  * Sowuu writes, cannot be read for a while, change the case of their names, and turn into directories.
  * The app, agents and exclusive actions write at the same time. The disk goes away and comes back, and
@@ -74,7 +108,11 @@ async function simulate(seed: number): Promise<void> {
   const { chance, pick } = random(seed);
   const world = new World();
   for (const name of ["laptop", "desktop", "devbox"]) await world.add(name);
-  const paths = ["personal/todo/a", "personal/todo/b", "personal/note/c"];
+  const paths = [
+    "personal/todo/a",
+    "personal/todo/b",
+    seed % 2 ? "personal/妈妈/降压药" : "personal/note/Café 2019 #2",
+  ];
   const source = world.machines[0]!;
   const marked = paths[0]!;
   source.store.put(marked, { "index.md": "one\n\ntwo\n\nthree\n" });
@@ -85,7 +123,7 @@ async function simulate(seed: number): Promise<void> {
   const leftOut = new Set<Machine>();
   /** Tokens in files that were deleted, and of actions that were taken back. */
   const mayGo = new Set<string>();
-  /** Resolving copies text by hand. Without it, no text may appear twice either. */
+  /** Resolving copies text by hand, and restoring a file repeats it. Without them, no text may appear twice either. */
   const resolves = seed % 2 === 1;
   const tokens = new Map<string, string[]>(paths.map((p) => [p, []]));
   let count = 0;
@@ -140,6 +178,28 @@ async function simulate(seed: number): Promise<void> {
       if (chance(0.3) && start > 0) lines[1] = `status: ${pick(["open", "doing", "done"])}`;
       write(m.store, file, lines.join("\n"));
     }
+    tokens.get(path)!.push(token);
+  };
+  /** Files and directories that can move: not the page, a copy, or what Sowuu is writing now. */
+  const movable = (m: Machine, path: string) => {
+    const root = m.store.dirOf(path);
+    return entriesOf(root).filter((file) => {
+      const rel = relativeTo(root, file);
+      return rel !== "index.md" && !rel.startsWith("conflicts") && !rel.includes(".sowuu-");
+    });
+  };
+  const append = (m: Machine) => {
+    const path = pick(paths);
+    const page = `${path}/index.md`;
+    const others = movable(m, path).filter((f) => isFile(f) && !f.endsWith(".bin"));
+    const file =
+      read(m.store, page) === null || chance(0.5)
+        ? page
+        : others.length > 0 && chance(0.5)
+          ? relativeTo(m.store.root, pick(others))
+          : spelled(m, `${path}/notes/n.md`);
+    const token = `<t${++count}>`;
+    write(m.store, file, (read(m.store, file) ?? "") + token + "\n");
     tokens.get(path)!.push(token);
   };
   const remove = (m: Machine) => {
@@ -207,6 +267,30 @@ async function simulate(seed: number): Promise<void> {
     if (!(await m.sync.sendFirst(path, change.revision))) mayGo.add(change.token);
     world.fault = () => {};
   };
+  const move = (m: Machine) => {
+    const path = pick(paths);
+    const choices = movable(m, path);
+    if (!choices.length) return;
+    const file = pick(choices);
+    const dir = pick([
+      dirname(file),
+      join(m.store.dirOf(path), pick(["notes", "box", "box/inner"])),
+    ]);
+    const target = join(dir, pick(["moved", "another place", basename(file)]));
+    if (fs.existsSync(target) || target.startsWith(file + sep)) return;
+    fs.mkdirSync(dir, { recursive: true });
+    fs.renameSync(file, target);
+  };
+  /** Files with the same text, or none, cannot be told apart when they move. */
+  const addEqual = (m: Machine) => {
+    const path = pick(paths);
+    if (read(m.store, `${path}/index.md`) === null) return;
+    const text = pick(["", "equal\n"]);
+    for (const name of ["box/one", "box/two"]) {
+      const file = spelled(m, `${path}/${name}`);
+      if (read(m.store, file) === null) write(m.store, file, text);
+    }
+  };
   const changeCase = (m: Machine) => {
     const inside = paths.flatMap((path) => entriesOf(m.store.dirOf(path)));
     const files = inside.filter((f) => !/index\.md$|conflicts/.test(f));
@@ -216,6 +300,10 @@ async function simulate(seed: number): Promise<void> {
     const other = name === name.toLowerCase() ? name.toUpperCase() : name.toLowerCase();
     if (process.platform === "linux" && fs.existsSync(join(dirname(file), other))) return;
     fs.renameSync(file, join(dirname(file), other));
+  };
+  /** As after the server was restored from a backup: nobody knows any more what both had. */
+  const forget = (m: Machine) => {
+    if (chance(0.3)) m.store.startOver("personal", m.membership.space);
   };
   const lock = (m: Machine) => {
     const inside = paths.flatMap((path) => entriesOf(m.store.dirOf(path)));
@@ -245,6 +333,38 @@ async function simulate(seed: number): Promise<void> {
       write(m.store, `${path}/index.md`, `${index}\nmerged ${found.join("")}\n`);
       fs.rmSync(dir, { recursive: true });
     }
+  };
+  /** Brings back one file from any version. What was written in it since then is meant to go. */
+  const restoreFile = async ({ store }: Machine) => {
+    const path = pick(paths);
+    store.lookAt(path);
+    await store.versions.complete(path);
+    const head = store.head(path);
+    if (!head || head.deleted) return;
+    const { path: file, hash } = pick(head.files);
+    const steps = store.versions.ofFile(path, file).filter((s) => s.entry !== null);
+    const { entry, id } = pick(steps);
+    if (store.blobs.missing(entry!).length > 0) return;
+    const now = store.blobs.read(head.files.find((f) => f.path === file)!)?.toString() ?? "";
+    const before = visible(store);
+    let next;
+    try {
+      next = store.restoreFile(path, file, entry!, id);
+    } catch (error) {
+      if (!(error instanceof Error && error.message === PROBLEMS.stale)) throw error;
+      expect(store.head(path)).toEqual(head);
+      expect(visible(store)).toEqual(before);
+      expect(
+        !fs.existsSync(store.dirOf(path)) ||
+          store.unfinished.has(path) ||
+          store.problems().some((p) => p.path.startsWith(path)),
+      ).toBe(true);
+      return;
+    }
+    if (entry!.hash !== hash) for (const t of tokensIn(now)) mayGo.add(t);
+    const others = (files: FileEntry[]) => files.filter((f) => f.path !== file);
+    // Somebody can change more while the files are written. This is about the version itself.
+    if (next.parent === head.id) expect(others(next.files)).toEqual(others(head.files));
   };
   /** Leaves out notes or large files, or takes them back. Files that someone puts there meanwhile are kept. */
   const changePolicy = (m: Machine) => {
@@ -304,20 +424,27 @@ async function simulate(seed: number): Promise<void> {
     }
   };
 
+  const readers: (() => void)[] = [];
   for (let step = 0; step < STEPS; step++) {
     const m = pick(world.machines);
+    if (step % 4 === 0) readers.push(lookAway(m));
     const before = process.env.SIMULATION_TRACE ? visible(m.store) : {};
     const action = pick([
       "edit",
       "edit",
       "edit",
+      "append",
       "scan",
       "sync",
       "sync",
       "restart",
       "resolve",
+      "restore",
       "remove",
       "reshape",
+      "move",
+      "equal",
+      "forget",
       "case",
       "lock",
       "unlock",
@@ -329,12 +456,16 @@ async function simulate(seed: number): Promise<void> {
       "api",
       "exclusive",
     ]);
-    if (action === "resolve" && !resolves) continue;
+    if (["resolve", "restore"].includes(action) && !resolves) continue;
     if (action === "disk") swapDisk(m);
     else if (action === "policy") changePolicy(m);
     else if (isAway(m) && !["scan", "sync", "restart"].includes(action)) continue;
     else if (action === "edit") ifPossible(() => edit(m));
+    else if (action === "append") ifPossible(() => append(m));
     else if (action === "reshape") ifPossible(() => reshape(m));
+    else if (action === "move") ifPossible(() => move(m));
+    else if (action === "equal") ifPossible(() => addEqual(m));
+    else if (action === "forget") forget(m);
     else if (action === "case") ifPossible(() => changeCase(m));
     else if (action === "lock") lock(m);
     else if (action === "unlock") unlock(m.store.root);
@@ -344,11 +475,13 @@ async function simulate(seed: number): Promise<void> {
     else if (action === "file") ifPossible(() => removeFile(m));
     else if (action === "api") apiWrite(m);
     else if (action === "exclusive") await exclusive(m);
+    else if (action === "restore") await restoreFile(m);
     else if (action === "resolve") ifPossible(() => resolve(m));
     else if (chance(0.2)) ifPossible(() => remove(m));
     if (step % 10 === 9) {
       m.store.collectGarbage();
       await world.server.collectGarbage(Date.now() + 48 * 3600_000);
+      for (const read of readers) read();
     }
     if (process.env.SIMULATION_TRACE) {
       const after = visible(m.store);
@@ -377,8 +510,14 @@ async function simulate(seed: number): Promise<void> {
     expect(m.sync.status()).toMatchObject({ unsent: 0, rejected: [] });
     expect(m.store.problems()).toEqual([]);
     m.store.collectGarbage();
+    for (const read of readers) read();
     for (const path of paths) {
       const head = m.store.head(path);
+      await m.store.versions.complete(path);
+      for (const { path: file, hash } of head?.files ?? []) {
+        const [last] = m.store.versions.ofFile(path, file);
+        expect(last?.entry?.hash, `history of ${path}/${file} on ${m.name}`).toBe(hash);
+      }
       // Attachments of what passed by while a type was left out were never downloaded.
       const all = m.store.history(path);
       for (const revision of leftOut.has(m) ? all.filter((r) => r.id === head?.id) : all) {
@@ -405,7 +544,105 @@ async function simulate(seed: number): Promise<void> {
       }
     }
   }
+  await differentDisks(world, seed);
   for (const m of world.machines) m.store.close();
+}
+
+// Make a lookup of the other spelling find the resident directory on one disk and miss on another,
+// independent of the system running the simulation. All directory listings and contents are real.
+const lookups = vi.hoisted(() => new Map<string, string>());
+vi.mock("node:fs", async (importOriginal) => {
+  const real = await importOriginal<typeof fs>();
+  return {
+    ...real,
+    lstatSync: (file: fs.PathLike, options: fs.StatSyncOptions) => {
+      const lookup = lookups.get(String(file));
+      return lookup === "" ? undefined : real.lstatSync(lookup ?? file, options);
+    },
+  };
+});
+
+async function differentDisks(world: World, seed: number) {
+  const { pick, chance } = random(seed);
+  const [a, b] = world.machines as [Machine, Machine, ...Machine[]];
+  const [left, right] = pick([
+    ["Mum", "mum"],
+    ["Straße", "STRASSE"],
+  ] as const);
+  const names = [left, right].map((id) => `personal/人物/${id}`);
+  const [first, second] = names as [string, string];
+  const page = (path: string) => path + "/index.md";
+  const raw = "personal/旅行/Cafe\u0301";
+  const invalid = "personal/人物/CON.txt";
+  // What the steps before this had to move aside stays there.
+  const aside = new Map(world.machines.map((m) => [m, savedEdits(m.store)]));
+  write(a.store, page(first), "A");
+  write(b.store, page(second), "B");
+  write(a.store, page(raw), "C");
+  if (process.platform !== "win32") write(b.store, page(invalid), "outside");
+  // The receiving disk has a short alias that folding alone cannot predict.
+  const otherName = "personal/人物/SECOND~1";
+  write(a.store, page(otherName), "D");
+  lookups.set(b.store.dirOf(otherName), b.store.dirOf(second));
+  lookups.set(a.store.dirOf(second), "");
+  lookups.set(b.store.dirOf(first), b.store.dirOf(second));
+  try {
+    await a.store.scan();
+    await b.store.scan();
+    if (chance(0.5)) await b.cycle();
+    await a.cycle();
+    if (chance(0.5)) b.restart();
+    await world.settle();
+    for (const m of world.machines) {
+      expect(m.store.read(first)?.body).toBe("A");
+      expect(m.store.read(second)?.body).toBe("B");
+      expect(m.store.read(otherName)?.body).toBe("D");
+      expect(m.store.read(raw.normalize())?.body).toBe("C");
+      expect(m.store.row(invalid)).toBeUndefined();
+      expect(m.sync.status().rejected).toEqual([]);
+    }
+    expect(b.store.problems().some((p) => p.path === otherName)).toBe(true);
+    expect(fs.readdirSync(b.store.dirOf("personal/人物"))).not.toContain("SECOND~1");
+    for (const [m, own, other] of [
+      [a, first, second],
+      [b, second, first],
+    ] as const) {
+      expect(read(m.store, page(own))).toBe(own === first ? "A" : "B");
+      expect(m.store.problems().find((p) => p.path === other)?.message).toContain("only by case");
+    }
+    if (process.platform !== "win32") expect(read(b.store, page(invalid))).toBe("outside");
+
+    // Somebody follows the advice while the network fails and programs stop. Both pages end up everywhere.
+    lookups.clear();
+    const own = b.store.dirOf(second);
+    const away = pick(["personal/人物/Mother", "personal/人物/母 2"]);
+    const isRenamed = chance(0.7);
+    if (isRenamed) fs.renameSync(own, join(b.store.root, away));
+    else fs.rmSync(own, { recursive: true });
+    for (let round = 0; round < 4; round++) {
+      const m = pick([a, b]);
+      world.fault = () => {
+        if (chance(0.3)) throw new Error("offline");
+      };
+      const { db } = m.store;
+      const run = db.run.bind(db);
+      db.run = (sql, ...params) => (chance(0.03) ? m.kill() : run(sql, ...params));
+      await m.cycle().catch(() => {});
+      world.fault = () => {};
+      m.restart();
+    }
+    await world.settle();
+    for (const m of world.machines) {
+      expect(m.store.row(second)?.deleted).toBe(1);
+      expect(read(m.store, page(first))).toBe("A");
+      expect(read(m.store, page(otherName))).toBe("D");
+      if (isRenamed) expect(read(m.store, page(away))).toBe("B");
+      expect(m.store.problems().filter((p) => p.path !== invalid)).toEqual([]);
+      expect(savedEdits(m.store)).toEqual(aside.get(m));
+    }
+  } finally {
+    lookups.clear();
+  }
 }
 
 /**
@@ -457,7 +694,11 @@ async function simulateCollecting(seed: number): Promise<void> {
   const unreliably = async (m: Machine, work: () => unknown) => {
     const { db } = m.store;
     const run = db.run.bind(db);
-    if (chance(0.3)) db.run = (sql, ...params) => (chance(0.03) ? m.kill() : run(sql, ...params));
+    // Nobody waits for the flush that runs beside the work, so an error there would end the test and not the work.
+    const isBeside = (sql: string) => sql.startsWith("DELETE FROM unflushed");
+    if (chance(0.3))
+      db.run = (sql, ...params) =>
+        !isBeside(sql) && chance(0.03) ? m.kill() : run(sql, ...params);
     const isOffline = chance(0.3);
     world.fault = () => {
       if (isOffline && chance(0.2)) throw new Unplugged();
@@ -476,8 +717,10 @@ async function simulateCollecting(seed: number): Promise<void> {
     }
   };
 
+  const readers: (() => void)[] = [];
   for (let step = 0; step < STEPS; step++) {
     const m = pick(world.machines);
+    if (step % 4 === 0) readers.push(lookAway(m));
     const path = pathOf(pick(ids));
     const action = pick([
       "news",
@@ -505,6 +748,7 @@ async function simulateCollecting(seed: number): Promise<void> {
     if (step % 10 === 9) {
       m.store.collectGarbage();
       await world.server.collectGarbage(Date.now() + 48 * 3600_000);
+      for (const read of readers) read();
     }
     if (process.env.SIMULATION_TRACE) {
       const states = ids.map((id) => {
@@ -542,6 +786,7 @@ async function simulateCollecting(seed: number): Promise<void> {
   };
   await settle();
   check();
+  for (const read of readers) read();
   // Whatever happened before, the last word of the user counts.
   for (const id of ids) pick(world.machines).store.delete(pathOf(id));
   ids.forEach(change);
@@ -553,6 +798,101 @@ async function simulateCollecting(seed: number): Promise<void> {
   check();
   expect(world.machines[0]!.store.list("feed")).toHaveLength(ids.length);
   for (const m of world.machines) m.store.close();
+}
+
+/**
+ * People add lines to the same lists, begin the same pages, and move files and folders, mostly offline.
+ * The other simulation does all of this too, but its trouble leaves few chances to combine anything.
+ * Returns how often additions of two devices were combined.
+ */
+async function simulateFolder(seed: number): Promise<number> {
+  const { chance, pick } = random(seed);
+  const world = new World();
+  for (const name of ["laptop", "desktop", "devbox"]) await world.add(name);
+  const folder = "personal/note/archive";
+  const start = ["list.md", "a/one.md", "a/two.md", "a/b/three.md", "c/four.md"];
+  let count = 0;
+  /** A line of a list, or a paragraph. */
+  const line = () => `${chance(0.3) ? "\n" : ""}<t${++count}>\n`;
+  for (const file of start) write(world.machines[0]!.store, `${folder}/${file}`, `# ${file}\n`);
+  for (const file of ["same/1", "same/2"])
+    write(world.machines[0]!.store, `${folder}/${file}`, "equal\n");
+  write(world.machines[0]!.store, `${folder}/index.md`, "---\nstatus: open\n---\n# Archive\n");
+  await world.settle();
+  /** In files and lines that somebody deleted. An edit elsewhere can still bring them back. */
+  const mayGo = new Set<string>();
+
+  const filesIn = (m: Machine) =>
+    entriesOf(m.store.dirOf(folder))
+      .map((file) => relativeTo(m.store.root, file))
+      .filter((file) => !/\/(index\.md|conflicts(\/.*)?)$/.test(file));
+  const change = (m: Machine) => {
+    const path = (file: string) => join(m.store.root, file);
+    const files = filesIn(m).filter((file) => isFile(path(file)));
+    const action = pick(["add", "add", "add", "add", "begin", "move", "move", "delete", "drop"]);
+    if (action === "begin") {
+      const page = pick(["personal/note/monday/index.md", "personal/note/tuesday/index.md"]);
+      const file = pick([page, `${folder}/new/${pick(["x", "y"])}.md`]);
+      write(m.store, file, `${read(m.store, file) ?? "# Page\n"}${line()}`);
+    } else if (action === "add") {
+      const file = pick([...files, `${folder}/index.md`, `${folder}/list.md`]);
+      const lines = (read(m.store, file) ?? "").split(/(?<=\n)/).filter(Boolean);
+      // At the end, or right below the last heading.
+      const top = lines.findLastIndex((l) => l.startsWith("#")) + 1;
+      lines.splice(chance(0.7) ? lines.length : top, 0, line());
+      write(m.store, file, lines.join(""));
+    } else if (action === "move") {
+      const from = pick(filesIn(m));
+      if (!from) return;
+      const to = `${folder}/${pick(["", "a/", "c/", "d/e/"])}${pick([basename(from), "moved", "other"])}`;
+      if (fs.existsSync(path(to)) || to.startsWith(from + "/")) return;
+      const above = to.split("/").slice(3, -1);
+      if (above.some((_, i) => files.includes([folder, ...above.slice(0, i + 1)].join("/"))))
+        return;
+      fs.mkdirSync(dirname(path(to)), { recursive: true });
+      fs.renameSync(path(from), path(to));
+    } else if (files.length > 0) {
+      const file = pick(files);
+      const text = read(m.store, file)!;
+      const lines = text.split(/(?<=\n)/);
+      const gone = action === "delete" ? text : pick(lines);
+      for (const token of tokensIn(gone)) mayGo.add(token);
+      if (action === "delete") fs.rmSync(path(file));
+      else write(m.store, file, lines.filter((l) => l !== gone).join(""));
+    }
+  };
+  for (let step = 0; step < STEPS; step++) {
+    const m = pick(world.machines);
+    const action = pick(["change", "change", "change", "scan", "sync"]);
+    if (action === "change") change(m);
+    else if (action === "scan") await m.store.scan();
+    else {
+      const isOffline = chance(0.2);
+      world.fault = () => {
+        if (isOffline && chance(0.2)) throw new Unplugged();
+      };
+      await m.cycle().catch((error: Error) => {
+        if (!(error instanceof Unplugged || error.cause instanceof Unplugged)) throw error;
+        m.restart();
+      });
+      world.fault = () => {};
+    }
+  }
+  await world.settle();
+
+  const [first, ...others] = world.machines as [Machine, ...Machine[]];
+  const expected = visible(first.store);
+  for (const m of others) expect(visible(m.store), m.name).toEqual(expected);
+  const all = tokensIn(Object.values(expected).join("\n"));
+  const written = Array.from({ length: count }, (_, i) => `<t${i + 1}>`);
+  expect(written.filter((token) => !mayGo.has(token) && !all.includes(token))).toEqual([]);
+  for (const [file, text] of Object.entries(expected)) {
+    const here = tokensIn(text);
+    expect(new Set(here).size, `twice in ${file}`).toBe(here.length);
+  }
+  const notices = world.machines.flatMap((m) => m.store.notices());
+  for (const m of world.machines) m.store.close();
+  return notices.filter((n) => n.kind === "both-added").length;
 }
 
 const BATCH = 10;
@@ -581,5 +921,21 @@ export function runSimulationShard(shard: number, shards: number): void {
         }
       });
     }
+    const last = Math.min(first + BATCH, end);
+    test(
+      `edits follow moves and additions stay, seeds from ${first}`,
+      { timeout: 180_000 },
+      async () => {
+        let combined = 0;
+        for (let seed = first; seed < last; seed++) {
+          try {
+            combined += await simulateFolder(seed);
+          } catch (error) {
+            throw new Error(`Seed ${seed}: ${(error as Error).message}`, { cause: error });
+          }
+        }
+        if (last - first === BATCH) expect(combined).toBeGreaterThan(0);
+      },
+    );
   }
 }

@@ -2,6 +2,7 @@
   import type { Snippet } from "svelte";
   import { t } from "./i18n.svelte.ts";
   import IconButton from "./IconButton.svelte";
+  import { provideSubject } from "./subject.ts";
 
   interface Props {
     title: string;
@@ -15,11 +16,25 @@
   const { title, onclose, children, wide = false, required = false }: Props = $props();
   /** A click that misses the dialog must not throw away what was typed. */
   let typed = $state(false);
+  provideSubject(undefined);
 </script>
 
 <dialog
   aria-label={title}
-  {@attach (node) => node.showModal()}
+  {@attach (node) => {
+    const opener = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    node.showModal();
+    return () => {
+      if (
+        opener?.isConnected &&
+        (!document.activeElement ||
+          document.activeElement === document.body ||
+          node.contains(document.activeElement))
+      ) {
+        opener.focus();
+      }
+    };
+  }}
   {onclose}
   oninput={() => (typed = true)}
   closedby={required ? "none" : typed ? "closerequest" : "any"}
@@ -36,7 +51,13 @@
         class="-mr-2"
         onclick={(event) => event.currentTarget.closest("dialog")?.close()}
       >
-        <svg viewBox="0 0 16 16" width="16" stroke="currentColor" stroke-width="1.5">
+        <svg
+          viewBox="0 0 16 16"
+          width="16"
+          stroke="currentColor"
+          stroke-width="1.5"
+          aria-hidden="true"
+        >
           <path d="m4 4 8 8m0-8-8 8" />
         </svg>
       </IconButton>

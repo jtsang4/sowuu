@@ -1,0 +1,10 @@
+{
+  "Messages to your phone": "手机提醒",
+  "Phone (ntfy)": "手机（ntfy）",
+  "Server": "服务器",
+  "Tells you on your phone what ends soon, through ntfy.": "通过 ntfy 在手机上告诉你快要截止的事。",
+  "Subscription name": "订阅名称",
+  "The same as in the ntfy app. Everyone who knows it can read your reminders, so choose a long random one.": "与 ntfy 应用里填的一致。知道它的人都能看到你的提醒，所以请用一串随机的长名称。",
+  "Use one subscription name with letters, digits, underscores or hyphens.": "请填写一个订阅名称，只能包含字母、数字、下划线或连字符。",
+  "Use the HTTPS address of the server without a path, login or query.": "请填写服务器的 HTTPS 地址，不要带路径、账号或查询参数。"
+}

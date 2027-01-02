@@ -1,0 +1,8 @@
+RAMON RUIZ - Gestoria Ruiz. ramon@gestoria-ruiz.example.com
+le pago 65/mes x recibo. me lleva autonomos, trimestres y la renta
+trimestres: facturas de Ebro (me llegan al correo, se las reenvio) + tickets en papel (caja de zapatos del almacen, se la llevo)
+
+{{day-250}} me dice q el alquiler de Vane (sillon) lo tengo q facturar. vale, hecho
+{{day-100}} le mando todo lo del trimestre pasado. facturas x mail, tickets en mano
+{{day-40}} le pregunto si Angel me puede subir el piso: dice q ahora hay un indice nuevo y q este año como mucho un 3%. SI PIDE MAS Q NO, q se lo diga con el contrato delante
+{{day-6}} le pregunto x mail lo de Erika: cuanto me cuesta al mes media jornada y si puede empezar el dia 1

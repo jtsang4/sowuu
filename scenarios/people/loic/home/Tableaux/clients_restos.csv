@@ -1,0 +1,11 @@
+maj;client;email;calibre;prix_unit;unite;jour_livraison;paiement;statut;remarques
+2024-03;Bistrot du Quai des Orvans (Vannes);chef.quai.orvans@example.org;creuses n4;6.20;douzaine;samedi matin;30 jours fin de mois;ANCIEN;remplace par ligne 2026-11 ci-dessous
+2024-05;Brasserie des Haubans Roux (Auray);haubans.roux@example.org;creuses n3;6.50;douzaine;vendredi matin;virement 15j;FERME;a ferme definitivement oct 2025
+2025-02;Marée de Lenvarc (Vannes);maree.lenvarc@example.org;creuses n3;5.80;kg;vendredi 07h30;virement fin de mois;ACTIF;regulier 20kg/semaine paie rubis sur l'ongle
+2025-04;Hotel des Trois Aigrettes Grises (Vannes);cuisine.aigrettes@example.org;creuses n3 + plates n2;7.10;douzaine;vendredi 08h30;30 jours;ACTIF;saisonnier avril a septembre surtout
+2025-09;Creperie Ty Lenvarec (Baden);ty.lenvarec@example.org;creuses n3;6.90;douzaine;samedi 08h00;cheque livraison;ACTIF;petites commandes 4 a 6 dz en ete
+2026-01;Traiteur des Iles Dormeuses (Auray);traiteur.iles.dormeuses@example.com;creuses n3;6.10;kg;sur commande;virement 15j;ACTIF;gros buffets ponctuels 20-40kg, depot froid a Vannes sur la tournee apres la poissonnerie - toujours verifier zone sanitaire avant recolte
+2026-04;Cave a Huitres du Perchoir Bleu (Lorient);perchoir.bleu@example.org;creuses n4;5.40;kg;jeudi;virement 30j;PAUSE;commande surtout mai-aout
+2026-09;Restaurant Le Lannorven (Auray);chef.lannorven@example.org;creuses n3;7.20;douzaine;vendredi 09h00;cheque livraison;ACTIF;bon client 8 dz par semaine hors conges
+2026-11;Bistrot du Quai des Orvans (Vannes);chef.quai.orvans@example.org;creuses n3;7.40;douzaine;samedi 07h45-08h15 (Kevin monte le banc a Auray);PAIEMENT A LA LIVRAISON (cheque ou virement avant dechargement);ACTIF;nouveau chef passe au n3 tarif 2027 7.40 EUR/dz - PLUS DE CREDIT 30J apres 2 retards de presque 2 mois (voir compta_2026)
+2027-01;Marche Auray (Pont des Orvans);marches.orvans@example.org;creuses n3 n4 plates;8.50;douzaine detail;samedi 08h30-13h00;especes/CB;ACTIF;emplacement n18 - renouveler dossier mairie chaque printemps

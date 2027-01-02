@@ -3,14 +3,17 @@ import { basename, dirname, join } from "node:path";
 import type { Adapter } from "./adapter.ts";
 import { firstRecord, piecesIn, recordsOf } from "./files.ts";
 import type { Piece } from "./files.ts";
+import { claudeKeeps } from "./expiry.ts";
+import { beside, History, READERS } from "./history.ts";
 import { isObject, Transcript, without } from "./session.ts";
-import type { AgentRun, Json, Session, Whole } from "./session.ts";
+import type { AgentRun, Json, Session, Whole, Writer } from "./session.ts";
 
 /** Text that Claude Code itself puts into the user's messages. */
 const readableText = without(
   "system-reminder",
   "local-command-caveat",
   "local-command-stdout",
+  "local-command-stderr",
   "command-message",
   "task-notification",
 );
@@ -19,13 +22,35 @@ const readable = (text: string) =>
     .replace(/<command-name>(.*?)<\/command-name>/g, "$1")
     .replace(/<command-args>([\s\S]*?)<\/command-args>/g, "$1");
 
+const COMPACT_PREFIX = "This session is being continued from a previous conversation";
+
+/** Older versions wrote a compaction summary without setting `isCompactSummary`. */
+function isCompactText(content: unknown): boolean {
+  if (typeof content === "string") return content.trimStart().startsWith(COMPACT_PREFIX);
+  if (!Array.isArray(content)) return false;
+  const first = content.find(
+    (piece): piece is { type: string; text: string } =>
+      isObject(piece) && piece.type === "text" && typeof piece.text === "string",
+  );
+  return first?.text.trimStart().startsWith(COMPACT_PREFIX) ?? false;
+}
+
 /** What the user wrote while Claude was working. It is in a record of its own. */
 function queued(record: Json): unknown {
   const { attachment } = record;
   if (record.type !== "attachment" || !isObject(attachment)) return null;
   const { type, commandMode, isMeta, origin, prompt } = attachment;
-  const isPrompt = type === "queued_command" && commandMode === "prompt" && !isMeta && !origin;
+  const fromHuman = !origin || (isObject(origin) && origin.kind === "human");
+  const isPrompt = type === "queued_command" && commandMode === "prompt" && !isMeta && fromHuman;
   return isPrompt ? prompt : null;
+}
+
+/** Since the end of 2026, Claude Code notes where a message comes from. `sdk` is any program that uses it. */
+function writerOf({ origin, promptSource, rowSource }: Json): Writer {
+  if (rowSource === "harness") return "program";
+  if (!isObject(origin)) return "unknown";
+  if (origin.kind !== "human") return "program";
+  return promptSource === "typed" ? "user" : "unknown";
 }
 
 /** `ofAgent`: the whole file is a side conversation, which a main one leaves out. */
@@ -38,13 +63,17 @@ export function parseClaude(records: Iterable<unknown>, ofAgent = false): Sessio
     if (record.isSidechain && !ofAgent) continue;
     const later = queued(record);
     if (later) {
+      transcript.writer = ofAgent ? "program" : "unknown";
       transcript.at(record.timestamp);
       transcript.pieces("User", later, readable);
     }
     if (record.type !== "user" && record.type !== "assistant") continue;
-    if (record.isMeta || !isObject(record.message)) continue;
+    // When a conversation gets too long, Claude Code goes on with a summary of its own, in the name of the user.
+    if (record.isMeta || record.isCompactSummary || !isObject(record.message)) continue;
+    if (record.type === "user" && isCompactText(record.message.content)) continue;
     transcript.at(record.timestamp);
     if (typeof record.cwd === "string") transcript.directory ??= record.cwd;
+    transcript.writer = ofAgent ? "program" : writerOf(record);
     const { content, model } = record.message;
     if (typeof model === "string" && !model.startsWith("<")) transcript.model = model;
     if (record.type === "user") transcript.pieces("User", content, readable);
@@ -108,9 +137,14 @@ async function read([main, ...beside]: Piece[]): Promise<Whole> {
   return { session, agents };
 }
 
+const history = new History(READERS.claude);
+
 export const claude: Adapter = {
   directories: [join(process.env.CLAUDE_CONFIG_DIR ?? join(homedir(), ".claude"), "projects")],
   find: async (directories) => group(await piecesIn(directories)),
   read: (_, pieces) => read(pieces),
   name: nameOf,
+  typed: (directories) => history.in(beside(directories, ["projects"])),
+  keeps: (directories) => claudeKeeps(beside(directories, ["projects"], "settings.json")),
+  parse: parseClaude,
 };

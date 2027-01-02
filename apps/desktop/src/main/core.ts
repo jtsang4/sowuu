@@ -1,11 +1,11 @@
-import { execFile } from "node:child_process";
-import { randomUUID } from "node:crypto";
+import { execFile, spawn } from "node:child_process";
 import { mkdirSync } from "node:fs";
-import { homedir, hostname, userInfo } from "node:os";
+import { homedir, hostname } from "node:os";
 import { dirname, join } from "node:path";
 import { appImage, defaultHome, defaultRoot, readConfig } from "@sowuu/core/config";
 import { call, NotRunningError, subscribe } from "@sowuu/core/ipc";
 import type { CoreEvent } from "@sowuu/core/ipc";
+import { loginShellEnv, userEnvironment } from "@sowuu/core/shell";
 import { app } from "electron";
 import type { AppState, SetUpRequest } from "../bridge.ts";
 import { findCommand, link, offerCommand } from "./terminal.ts";
@@ -57,14 +57,18 @@ export class CoreConnection {
   state: AppState = { phase: "starting" };
   readonly #onEvent: (event: CoreEvent) => void;
   readonly #onState: (state: AppState) => void;
-  #shell: Promise<NodeJS.ProcessEnv | null> | undefined;
   #terminal: Promise<boolean | null> | undefined;
   /** The system starts or stops the background process meanwhile, so the app must not do it too. */
   #handover: Promise<unknown> | null = null;
+  readonly #stopping = new AbortController();
 
   constructor(onEvent: (event: CoreEvent) => void, onState: (state: AppState) => void) {
     this.#onEvent = onEvent;
     this.#onState = onState;
+  }
+
+  stop(): void {
+    this.#stopping.abort();
   }
 
   #set(state: AppState): void {
@@ -108,10 +112,13 @@ export class CoreConnection {
   }
 
   async #follow(): Promise<void> {
-    await subscribe(home, this.#onEvent);
+    await subscribe(home, this.#onEvent, this.#stopping.signal);
+    if (this.#stopping.signal.aborted) return;
     // The process ended: an update from the command line, a crash, or the user stopped it.
-    await new Promise((resolve) => setTimeout(resolve, 500));
+    await new Promise((resolve) => setTimeout(resolve, 500).unref());
+    if (this.#stopping.signal.aborted) return;
     await this.#handover?.catch(() => {});
+    if (this.#stopping.signal.aborted) return;
     await this.start();
   }
 
@@ -149,63 +156,119 @@ export class CoreConnection {
         Boolean(findCommand(process.env, "sowuu.cmd")) || (await isInUserPath(dirname(PROGRAM)))
       );
     }
-    this.#shell ??= loginShellEnv();
-    const env = await this.#shell;
+    const env = process.env.TERM ? userEnvironment() : await loginShellEnv();
     // Without an answer from the shell, nobody knows what it needs.
     if (!env) return false;
     // The other packages for Linux install the command themselves.
     if (process.platform === "linux" && !image) return Boolean(findCommand(env));
     linkCommand();
-    return offerCommand(LINK, homedir(), { SHELL: userInfo().shell ?? undefined, ...env });
+    return offerCommand(LINK, homedir(), env);
   }
 
-  async setUp({ root, name, invite }: SetUpRequest): Promise<void> {
+  async setUp({ root, name, invite, recovery }: SetUpRequest): Promise<void> {
     const options = ["--root", root, "--name", name];
     // Not as an argument: other users of the computer can see those.
-    await this.#cli([invite ? "join" : "init", ...options], invite);
+    const isJoin = recovery !== undefined || invite !== undefined;
+    const args = recovery
+      ? ["--json", "join", "--server", recovery.server, "--recovery", "-", ...options]
+      : ["--json", isJoin ? "join" : "init", ...options];
+    await this.#cli(
+      args,
+      recovery?.code ?? invite,
+      isJoin
+        ? (progress) => this.#onEvent({ type: "progress", space: "personal", ...progress })
+        : undefined,
+    );
     await this.start();
   }
 
-  async #cli(args: string[], input = ""): Promise<string> {
-    this.#shell ??= loginShellEnv();
+  async #cli(
+    args: string[],
+    input = "",
+    onProgress?: (progress: { received: number; total?: number }) => void,
+  ): Promise<string> {
     const env = {
-      ...((await this.#shell) ?? process.env),
+      ...process.env,
       SOWUU_HOME: home,
       ELECTRON_RUN_AS_NODE: "1",
+      ...(onProgress && { SOWUU_PROGRESS: "1" }),
     };
-    return new Promise((resolve, reject) => {
-      const options = { env, timeout: 120_000 };
-      const child = execFile(...commandLine(args), options, (error, stdout, stderr) => {
-        if (error) reject(new Error(stderr.trim() || error.message));
-        else resolve(stdout);
+    if (!onProgress) {
+      return new Promise((resolve, reject) => {
+        const options = { env, timeout: 120_000 };
+        const child = execFile(...commandLine(args), options, (error, stdout, stderr) => {
+          if (error) reject(new Error(stderr.trim() || error.message));
+          else resolve(stdout);
+        });
+        // It fails when the program ends without reading it. The exit code tells more than that.
+        child.stdin?.on("error", () => {}).end(input);
       });
-      // It fails when the program ends without reading it. The exit code tells more than that.
-      child.stdin?.on("error", () => {}).end(input);
+    }
+    return new Promise((resolve, reject) => {
+      const [file, argv] = commandLine(args);
+      const child = spawn(file, argv, { env, stdio: ["pipe", "pipe", "pipe"] });
+      let stdout = "";
+      let stderrBuf = "";
+      const errors: string[] = [];
+      let timedOut = false;
+      let timer: NodeJS.Timeout | undefined;
+      const resetTimer = () => {
+        clearTimeout(timer);
+        timer = setTimeout(() => {
+          timedOut = true;
+          child.kill();
+        }, 120_000);
+      };
+      resetTimer();
+      child.stdout.setEncoding("utf8");
+      child.stdout.on("data", (chunk: string) => {
+        stdout += chunk;
+      });
+      child.stderr.setEncoding("utf8");
+      const handleLine = (line: string) => {
+        if (line.startsWith("SOWUU_PROGRESS:")) {
+          resetTimer();
+          try {
+            const parsed = JSON.parse(line.slice("SOWUU_PROGRESS:".length)) as {
+              received: number;
+              total?: number;
+            };
+            onProgress(parsed);
+          } catch {
+            // Ignore malformed progress lines.
+          }
+        } else if (line) {
+          errors.push(line);
+        }
+      };
+      child.stderr.on("data", (chunk: string) => {
+        stderrBuf += chunk;
+        const lines = stderrBuf.split("\n");
+        stderrBuf = lines.pop() ?? "";
+        for (const line of lines) handleLine(line);
+      });
+      child.on("error", (error) => {
+        clearTimeout(timer);
+        reject(error);
+      });
+      child.on("close", (code, signal) => {
+        clearTimeout(timer);
+        if (stderrBuf) handleLine(stderrBuf);
+        if (code === 0) resolve(stdout);
+        else {
+          reject(
+            new Error(
+              errors.join("\n").trim() ||
+                (timedOut
+                  ? "The server did not answer in time"
+                  : `Command exited with ${signal ?? code}`),
+            ),
+          );
+        }
+      });
+      child.stdin.on("error", () => {}).end(input);
     });
   }
-}
-
-/**
- * An app opened from the Dock does not see what the user's shell sets, such as the token that
- * `.npmrc` refers to or the path to Git. This asks the shell once. `null`: it did not answer.
- */
-function loginShellEnv(): Promise<NodeJS.ProcessEnv | null> {
-  if (process.platform === "win32" || process.env.TERM) return Promise.resolve(process.env);
-  const shell = process.env.SHELL ?? userInfo().shell ?? "/bin/sh";
-  const mark = randomUUID();
-  const command = `printf '%s' ${mark}; /usr/bin/env -0; printf '%s' ${mark}`;
-  return new Promise((resolve) => {
-    const options = { timeout: 10_000, maxBuffer: 8 * 1024 * 1024 };
-    execFile(shell, ["-ilc", command], options, (_, stdout) => {
-      const text = stdout.split(mark)[1];
-      if (!text) return resolve(null);
-      const pairs = text.split("\0").filter(Boolean);
-      const env = Object.fromEntries(
-        pairs.map((pair) => [pair.slice(0, pair.indexOf("=")), pair.slice(pair.indexOf("=") + 1)]),
-      );
-      resolve({ ...process.env, ...env });
-    });
-  });
 }
 
 /** The installer adds it. An app that was open before does not have it in its own `PATH`. */

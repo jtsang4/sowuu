@@ -1,0 +1,117 @@
+{
+  "name": "yoyaku",
+  "description": "長谷川正の予定表（調律の訪問予定や家の用事。恵子もたまに家族の予定を入れる）",
+  "collections": {
+    "events": [
+      {
+        "id": "e1",
+        "date": "{{day+0}}",
+        "start": "10:00",
+        "end": "12:00",
+        "title": "安曇野・高木様 アップライト調律",
+        "note": "ヤマハU1H"
+      },
+      {
+        "id": "e2",
+        "date": "{{day+1}}",
+        "start": "13:30",
+        "end": "16:00",
+        "title": "塩尻・西村ピアノ教室 2台",
+        "note": "C1とU30A"
+      },
+      {
+        "id": "e3",
+        "date": "{{day+4}}",
+        "start": "18:30",
+        "end": "20:00",
+        "title": "町内会 会計引き継ぎ（公民館）",
+        "note": "渡辺会長・吉岡さん"
+      },
+      {
+        "id": "e4",
+        "date": "{{day+5}}",
+        "start": "09:00",
+        "end": "18:00",
+        "title": "美香・陽翔 滞在（陽翔5歳誕生日）",
+        "note": "恵子記入"
+      },
+      {
+        "id": "e5",
+        "date": "{{day+8}}",
+        "start": "14:30",
+        "end": "16:30",
+        "title": "浅間温泉・白樺荘 ロビーピアノ調律",
+        "note": "アップライト1台"
+      },
+      {
+        "id": "e6",
+        "date": "{{day+9}}",
+        "start": "10:00",
+        "end": "12:00",
+        "title": "松本北小学校 音楽室グランド",
+        "note": "ヤマハC5"
+      }
+    ]
+  },
+  "deeds": {
+    "add": {
+      "description": "予定を追加する",
+      "input": {
+        "date": "required",
+        "start": "required",
+        "end": "required",
+        "title": "required",
+        "note": "optional"
+      },
+      "outward": false,
+      "costs": false,
+      "adds": {
+        "collection": "events",
+        "record": {
+          "date": "$date",
+          "start": "$start",
+          "end": "$end",
+          "title": "$title",
+          "note": "$note"
+        }
+      }
+    },
+    "move": {
+      "description": "既存の予定の日時やメモを変更する",
+      "input": {
+        "id": "required",
+        "date": "required",
+        "start": "required",
+        "end": "required",
+        "note": "optional"
+      },
+      "outward": false,
+      "costs": false,
+      "sets": {
+        "collection": "events",
+        "id": "$id",
+        "record": {
+          "date": "$date",
+          "start": "$start",
+          "end": "$end",
+          "note": "$note"
+        }
+      }
+    },
+    "cancel": {
+      "description": "予定をキャンセル済みにする",
+      "input": {
+        "id": "required"
+      },
+      "outward": false,
+      "costs": false,
+      "sets": {
+        "collection": "events",
+        "id": "$id",
+        "record": {
+          "cancelled": true
+        }
+      }
+    }
+  }
+}

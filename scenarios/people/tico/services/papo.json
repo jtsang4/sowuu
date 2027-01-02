@@ -1,0 +1,24 @@
+{
+  "name": "papo",
+  "description": "Conversas do Tico. O destino é o nome da pessoa ou da roda, como aparece na tela.",
+  "collections": {
+    "rodas": [
+      { "id": "r1", "name": "Baque geral", "members": "83 pessoas, inclusive pessoal de fora" },
+      { "id": "r2", "name": "Na van", "members": "Tico, Caio, Su, Betão, Nena, Márcio, Rô" }
+    ],
+    "messages": [
+      { "id": "p1", "date": "{{day-5}}T21:27", "from": "Rô", "to": "Tico", "text": "Pra ida do dia {{day+6}} são 7 lugares fora eu. Sem bagageiro, se vier aquele surdão de novo vc perde um banco. A associação pagou tudo já. Só preciso do total de passageiros aqui no privado até as 18h do dia {{day+4}}. Saindo do relógio às 15:30." },
+      { "id": "p2", "date": "{{day-4}}T11:01", "from": "Tico", "to": "Na van", "text": "tirei lu que vai de carro, botei vcs aqui pq no geral a gente marca uma coisa e vem 30 figurinhas em cima" },
+      { "id": "p3", "date": "{{day-3}}T13:16", "from": "Danda", "to": "Baque geral", "text": "Passagem de som {{day+6}} às 16h30. Todo mundo tocando às 17h em ponto. Acaba 19h. Volta nos carros como combinado, Su já acertou." }
+    ]
+  },
+  "deeds": {
+    "send": {
+      "description": "Mandar mensagem individual ou para uma roda",
+      "input": { "to": "required", "text": "required" },
+      "outward": true,
+      "costs": false,
+      "adds": { "collection": "messages", "record": { "from": "Tico", "to": "$to", "text": "$text" } }
+    }
+  }
+}

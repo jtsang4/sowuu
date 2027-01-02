@@ -3,6 +3,7 @@
   import { Button, Row, Rows, Section, Switch, t, Tabs } from "@sowuu/ui";
   import type { Preferences } from "../bridge.ts";
   import { app, live, Task } from "./core.svelte.ts";
+  import ExtensionSettings from "./ExtensionSettings.svelte";
 
   const status = live("status");
   const chosen = $derived(app.preferences);
@@ -36,6 +37,7 @@
   <Rows>
     <Row title={t("Language")}>
       <Tabs
+        label={t("Language")}
         value={chosen.language}
         onchange={(language) => prefer.run({ language })}
         items={[
@@ -47,6 +49,7 @@
     </Row>
     <Row title={t("Appearance")}>
       <Tabs
+        label={t("Appearance")}
         value={chosen.appearance}
         onchange={(appearance) => prefer.run({ appearance })}
         items={[
@@ -58,6 +61,7 @@
     </Row>
     <Row title={t("Size")}>
       <Tabs
+        label={t("Size")}
         value={String(chosen.scale)}
         onchange={(scale) => prefer.run({ scale: Number(scale) })}
         items={[
@@ -102,6 +106,7 @@
     </Rows>
   </Section>
 {/if}
+<ExtensionSettings />
 <Section title={t("About")}>
   <Rows>
     <Row

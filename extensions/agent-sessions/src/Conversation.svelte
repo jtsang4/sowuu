@@ -28,6 +28,11 @@
     </Button>
   </div>
 {/if}
+{#if resource.meta.partial}
+  <p class="lost">
+    {t("Only what you typed is left of this conversation. What the agent said and did is gone.")}
+  </p>
+{/if}
 {#if conversation.agents.length > 0}
   <Agents agents={conversation.agents} {resource} {host} />
 {/if}
@@ -36,5 +41,9 @@
 <style>
   .continue {
     margin: -12px 0 20px;
+  }
+  .lost {
+    margin: -12px 0 20px;
+    color: var(--muted);
   }
 </style>

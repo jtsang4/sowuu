@@ -5,6 +5,7 @@
   "Archive": "归档",
   "Assignee": "负责人",
   "Board": "看板",
+  "Cancel task": "取消任务",
   "Claim": "领取",
   "Complete": "完成",
   "Date, such as 2027-01-31": "日期，例如 2027-01-31",
@@ -12,7 +13,7 @@
   "Description": "描述",
   "Done": "已完成",
   "Drag tasks here": "把任务拖到这里",
-  "Due": "截止日期",
+  "Due": "截止",
   "Edit": "编辑",
   "Give the task back": "把任务放回待办",
   "In progress": "进行中",
@@ -41,5 +42,7 @@
   "Tasks": "任务",
   "Tasks that you and your agents share. Two agents cannot claim the same one.": "你和 Agent 共用的任务。两个 Agent 不会领到同一个。",
   "archived": "已归档",
-  "canceled": "已取消"
+  "canceled": "已取消",
+  "This task is done": "这项任务已完成",
+  "This task is canceled": "这项任务已取消"
 }

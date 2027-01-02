@@ -1,0 +1,12 @@
+Matteo Marangon (mio figlio)
+cell: +39 345 555 0901
+email: matteo.marangon@example.com
+Indirizzo stanza a Genova: Via Balbi 38, 16126 Genova (Ingegneria Navale, ultimo anno magistrale).
+
+Viene a casa a Trieste il weekend del {{day+5}} (treno da Genova in arrivo alle 19:20) e riparte prestissimo {{day+7:weekday}} {{day+7}} mattina per il colloquio di tirocinio in cantiere a Genova!
+Quindi {{day+6:weekday}} {{day+6}} sera è l'UNICA sera libera che abbiamo per cenare con calma insieme — NON prendere nessun lavoro {{day+6:weekday}} sera!
+
+Sua giacca blu da colloquio:
+L'ha lasciata qui a Natale, l'ho portata a lavare a secco dalla Signora Marisa (tintoria di Via Battisti), biglietto #77 (14 euro da pagare al ritiro). Ricordarsi di ritirarla entro {{day+5:weekday}} {{day+5}} alle 13:00!
+
+Taglia camicie: M (collo 39). Adora il baccalà mantecato e gli gnocchi di susine.

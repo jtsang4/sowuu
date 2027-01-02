@@ -1,23 +1,55 @@
 import * as fs from "node:fs";
 import { homedir, hostname } from "node:os";
 import { join, resolve } from "node:path";
-import { z } from "zod";
-import { randomId, slug } from "./names.ts";
+import { PROBLEMS } from "./messages.ts";
+import { deviceSlug, isIgnored, randomId } from "./names.ts";
 
-export const policySchema = z.object({
-  mirror: z.boolean().optional(),
-  exclude: z.array(z.string()).optional(),
-  maxFileSize: z.number().int().positive().optional(),
-});
-
-const configSchema = z.object({
-  root: z.string(),
-  device: z.object({ id: z.string(), name: z.string(), slug: z.string() }),
-  policy: policySchema.default({}),
+export interface Config {
+  root: string;
+  device: { id: string; name: string; slug: string };
+  policy: { mirror?: boolean; exclude?: string[]; maxFileSize?: number };
   /** Receive only: local changes stay on this device. */
-  receiveOnly: z.boolean().default(false),
-});
-export type Config = z.infer<typeof configSchema>;
+  receiveOnly: boolean;
+}
+
+const isRecord = (value: unknown): value is Record<string, unknown> =>
+  typeof value === "object" && value !== null && !Array.isArray(value);
+
+function parseConfig(raw: unknown): Config {
+  if (!isRecord(raw) || typeof raw.root !== "string" || !isRecord(raw.device)) throw new Error();
+  const { id, name, slug } = raw.device;
+  const rawPolicy = raw.policy === undefined ? {} : raw.policy;
+  const receiveOnly = raw.receiveOnly === undefined ? false : raw.receiveOnly;
+  if (
+    typeof id !== "string" ||
+    typeof name !== "string" ||
+    typeof slug !== "string" ||
+    !isRecord(rawPolicy) ||
+    typeof receiveOnly !== "boolean"
+  ) {
+    throw new Error();
+  }
+  const { mirror, exclude, maxFileSize } = rawPolicy;
+  if (
+    (mirror !== undefined && typeof mirror !== "boolean") ||
+    (exclude !== undefined &&
+      (!Array.isArray(exclude) || exclude.some((item) => typeof item !== "string"))) ||
+    (maxFileSize !== undefined &&
+      (typeof maxFileSize !== "number" || !Number.isInteger(maxFileSize) || maxFileSize <= 0))
+  ) {
+    throw new Error();
+  }
+  return {
+    root: raw.root,
+    device: { id, name, slug },
+    policy: {
+      ...(mirror !== undefined && { mirror }),
+      ...(exclude !== undefined && { exclude }),
+      ...(maxFileSize !== undefined && { maxFileSize }),
+    },
+    receiveOnly,
+  };
+}
 
 export function defaultHome(): string {
   return resolve(process.env.SOWUU_HOME ?? join(homedir(), ".sowuu"));
@@ -47,7 +79,7 @@ export function readConfig(home: string): Config | null {
     throw error;
   }
   try {
-    return configSchema.parse(JSON.parse(text));
+    return parseConfig(JSON.parse(text));
   } catch (error) {
     throw new Error(`${configFile(home)} is damaged`, { cause: error });
   }
@@ -59,24 +91,39 @@ export function writeConfig(home: string, config: Config): void {
 
 export function createConfig(home: string, options: { root?: string; name?: string } = {}): Config {
   const existing = readConfig(home);
-  if (existing) return existing;
+  // A failed first start in an older version left a config but never adopted a directory.
+  const database = join(home, "state.db");
+  let adopted = false;
+  if (fs.existsSync(database)) {
+    const { DatabaseSync } = process.getBuiltinModule("node:sqlite");
+    const db = new DatabaseSync(database, { readOnly: true });
+    try {
+      adopted = !!db.prepare("SELECT 1 FROM kv WHERE key IN ('root', 'rootId')").get();
+    } finally {
+      db.close();
+    }
+  } else if (existing) return existing;
+  if (adopted && existing) return existing;
   const name = options.name ?? hostname().replace(/\.(local|lan|home)$/i, "");
   const config: Config = {
     root: resolve(options.root ?? defaultRoot()),
-    device: { id: randomId(20), name, slug: slug(name, "device") },
+    device: { id: randomId(20), name, slug: deviceSlug(name) },
     policy: {},
     receiveOnly: false,
   };
-  prepareRoot(config.root);
+  prepareRoot(config.root, adopted);
   writeConfig(home, config);
   return config;
 }
 
 /** A directory that cannot be used must be known before it is remembered. */
-function prepareRoot(root: string): void {
+function prepareRoot(root: string, adopted: boolean): void {
   const probe = join(root, `.sowuu-${randomId(6)}.tmp`);
   try {
     fs.mkdirSync(root, { recursive: true });
+    if (!adopted && fs.readdirSync(root).some((name) => !isIgnored(name))) {
+      throw new Error(PROBLEMS.nonempty);
+    }
     fs.writeFileSync(probe, "");
     fs.rmSync(probe);
   } catch (error) {

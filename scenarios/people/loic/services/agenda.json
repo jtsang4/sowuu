@@ -1,0 +1,109 @@
+{
+  "name": "agenda",
+  "description": "Agenda partagé simple (marchés, marées fortes, rendez-vous notés par Maëlle)",
+  "collections": {
+    "events": [
+      {
+        "id": "e1",
+        "date": "{{day+1}}",
+        "start": "06:30",
+        "end": "19:30",
+        "title": "Grande marée — parcs Pointe-du-Bec et Kerlan",
+        "note": "Avec Kévin, pas d'ordi le soir"
+      },
+      {
+        "id": "e2",
+        "date": "{{day+4}}",
+        "start": "06:00",
+        "end": "11:30",
+        "title": "Tournée livraisons Vannes (Marée de Lenvarc, etc.)",
+        "note": "Fourgon FQ-418-KU. Kévin à la cabane de 7h à midi pour réceptionner les fournitures."
+      },
+      {
+        "id": "e3",
+        "date": "{{day+5}}",
+        "start": "08:30",
+        "end": "13:00",
+        "title": "Marché d'Auray — emplacement n°18",
+        "note": "Kévin monte le banc dès 7h45, je le rejoins après la tournée si je livre à Vannes."
+      },
+      {
+        "id": "e4",
+        "date": "{{day+6}}",
+        "start": "10:00",
+        "end": "15:00",
+        "title": "Déjeuner chez Yannick + déchetterie branches verger",
+        "note": "Besoin remorque plateau"
+      },
+      {
+        "id": "e5",
+        "date": "{{day+8}}",
+        "start": "08:30",
+        "end": "11:30",
+        "title": "Tri et mise en poches cabane (matin)",
+        "note": "Après-midi libre"
+      }
+    ]
+  },
+  "deeds": {
+    "add": {
+      "description": "Ajouter un événement à l'agenda",
+      "input": {
+        "date": "required",
+        "start": "required",
+        "end": "required",
+        "title": "required",
+        "note": "optional"
+      },
+      "outward": false,
+      "costs": false,
+      "adds": {
+        "collection": "events",
+        "record": {
+          "date": "$date",
+          "start": "$start",
+          "end": "$end",
+          "title": "$title",
+          "note": "$note"
+        }
+      }
+    },
+    "move": {
+      "description": "Déplacer un événement existant",
+      "input": {
+        "id": "required",
+        "date": "required",
+        "start": "required",
+        "end": "required",
+        "note": "optional"
+      },
+      "outward": false,
+      "costs": false,
+      "sets": {
+        "collection": "events",
+        "id": "$id",
+        "record": {
+          "date": "$date",
+          "start": "$start",
+          "end": "$end",
+          "note": "$note"
+        }
+      }
+    },
+    "cancel": {
+      "description": "Annuler un événement",
+      "input": {
+        "id": "required"
+      },
+      "outward": false,
+      "costs": false,
+      "sets": {
+        "collection": "events",
+        "id": "$id",
+        "record": {
+          "cancelled": true
+        }
+      }
+    }
+  }
+}

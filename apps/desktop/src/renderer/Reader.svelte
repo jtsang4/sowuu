@@ -3,12 +3,13 @@
   import { t } from "@sowuu/ui";
   import ResourcePage from "./ResourcePage.svelte";
 
-  const { uri }: { uri: string | null } = $props();
+  const { uri, file, fileQuery }: { uri: string | null; file?: string; fileQuery?: string } =
+    $props();
   const resource = live("read", () => (uri === null ? null : { uri }));
 </script>
 
 {#if resource.data}
-  <ResourcePage resource={resource.data} />
+  <ResourcePage resource={resource.data} {file} {fileQuery} />
 {:else}
   <main
     data-shown={resource.data === null ? "" : undefined}

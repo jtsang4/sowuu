@@ -1,9 +1,18 @@
-import type { Resource, ResourceSummary, SettingsReader, Values } from "./index.ts";
+import type {
+  OverviewCondition,
+  Resource,
+  ResourceSummary,
+  SettingsReader,
+  Values,
+} from "./index.ts";
 
 /** Host services available to extension UI. All of them go through the local core. */
 export interface UiHost {
-  /** Resources of a type such as `todo`, or below a prefix such as `personal/todo`. */
-  list(prefix: string): Promise<ResourceSummary[]>;
+  /**
+   * Resources of a type such as `todo`, or below a prefix such as `personal/todo`.
+   * Omits items that are gone at their source (`gone: true`) unless `includeGone` is set.
+   */
+  list(prefix: string, options?: { includeGone?: boolean }): Promise<ResourceSummary[]>;
   read(uri: string): Promise<Resource | null>;
   /** The text of one of the files of a resource, or null if it is not on this device. */
   readFile(resource: Pick<Resource, "uri" | "revision">, path: string): Promise<string | null>;
@@ -33,13 +42,66 @@ export interface Mounted<Props> {
 }
 
 export type PageProps = { host: UiHost };
-export type ViewerProps = { host: UiHost; resource: Resource };
+
+/** Somewhere a link can lead. */
+export interface Place {
+  href: string;
+  /** What tells it apart from others with the same name. */
+  label: string;
+}
+
+/**
+ * Finds what a link means that is no web address. Several places: each of them has this name. None: it leads
+ * nowhere, and the text says so. `undefined`: it is about something else, and looks as if nobody had asked.
+ */
+export type FindLink = (target: string, by: "path" | "name") => Place[] | undefined;
+
+/** How Markdown in this version can refer to other files. */
+export interface MarkdownSource {
+  uri: string;
+  revision?: string;
+  authored?: boolean;
+  links?: FindLink;
+}
+
+export type ViewerProps = {
+  host: UiHost;
+  resource: Resource;
+  /** Pass to Markdown to show the same pictures and links as the page. */
+  markdown?: MarkdownSource & { text: string };
+  /**
+   * Whether the source that this viewer names in `source` is turned on where it is needed. It can still wait for its
+   * device. Absent until the app knows it, and without a `source`.
+   */
+  sourceRuns?: boolean;
+  /** True when the viewer is shown inside an Overview card rather than on its own full page. */
+  onOverview?: boolean;
+  /** Name of the remote computer that asked or runs this item, when it is not this device. */
+  sourceDevice?: string;
+};
+
+export interface ViewerDefinition {
+  type: string;
+  mount: Mount<ViewerProps>;
+  /** Actions the viewer offers itself, through host.act. */
+  actions?: readonly string[];
+  /** Frontmatter fields the viewer shows in its own words. */
+  fields?: readonly string[];
+  /** Offer to turn on one of this extension's sources with its defaults. Only the app can take the click. */
+  source?: {
+    id: string;
+    /** As in `overview`, an unset field does not match unless `null` is listed. */
+    when?: OverviewCondition;
+    /** Field with the slug of the device where this source is needed. Defaults to this device. */
+    device?: string;
+  };
+}
 
 export interface UiContext {
   /** A page of its own, listed in the sidebar. */
   page(page: { id: string; title: string; mount: Mount<PageProps> }): void;
   /** Shows the text of resources of one type instead of plain Markdown. */
-  viewer(viewer: { type: string; mount: Mount<ViewerProps> }): void;
+  viewer(viewer: ViewerDefinition): void;
 }
 
 export type UiSetup = (ctx: UiContext) => void;

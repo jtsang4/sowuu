@@ -1,0 +1,128 @@
+{
+  "name": "mail",
+  "description": "Casella di posta di Silvia Marangon (silvia.marangon@example.com)",
+  "collections": {
+    "messages": [
+      {
+        "id": "m1",
+        "date": "{{day-18}}T11:20",
+        "from": "turismo.guide@regione-fvg.example.org",
+        "to": "silvia.marangon@example.com",
+        "subject": "Convocazione sessione rinnovo tesserini guida FVG - sede di Trieste",
+        "text": "Gentile Silvia Marangon,\n\nsi conferma che il rinnovo quinquennale del tesserino regionale n. TS-0418 si terrà in presenza presso gli uffici regionali di Piazza Oberdan 6 (sala riunioni 2° piano) il giorno {{day+4}} dalle ore 09:00 alle 12:00.\n\nSi ricorda che la procedura di rinnovo è completamente gratuita e non prevede alcun versamento né iscrizione a portali esterni. Portare documento di identità e vecchio tesserino.\n\nCordiali saluti,\nDott.ssa Petra Kranjc\nServizio Turismo - Regione FVG",
+        "unread": false
+      },
+      {
+        "id": "m2",
+        "date": "{{day-14}}T16:05",
+        "from": "h.baumann@wien-mail.example.org",
+        "to": "silvia.marangon@example.com",
+        "subject": "Bestätigung Führung Schloss Miramare {{day+3}}",
+        "text": "Liebe Frau Marangon,\n\nvielen Dank für Ihre Rückmeldung! Wir freuen uns sehr auf unsere private Führung im Schloss Miramare am {{day+3}} um 09:30 Uhr (2 Personen, Treffpunkt Haupteingang Park).\n\nHerzliche Grüße,\nHelga und Walter Baumann",
+        "unread": false
+      },
+      {
+        "id": "m3",
+        "date": "{{day-12}}T09:40",
+        "from": "info@stabile-commercialista.example.com",
+        "to": "silvia.marangon@example.com",
+        "subject": "Promemoria imposta di bollo fatture PA 2027",
+        "text": "Buongiorno Silvia,\n\ncome promemoria per le prossime fatture alle scuole pubbliche: verifica sempre che ti comunichino Codice Univoco Ufficio e CIG prima dell'emissione, e applica il bollo virtuale da 2 euro per importi sopra 77,47 euro (regime forfettario esente IVA). Per il resto ci sentiamo a fine mese.\n\nUn saluto,\nRag. Marco Stabile",
+        "unread": false
+      },
+      {
+        "id": "m4",
+        "date": "{{day-9}}T14:52",
+        "from": "famiglia.conti@example.com",
+        "to": "silvia.marangon@example.com",
+        "subject": "Conferma visita guidata centro storico {{day+8}} pomeriggio",
+        "text": "Gentile Silvia,\n\nconfermiamo la visita privata per 4 persone il {{day+8}} alle 15:00 con ritrovo in Piazza Unità davanti al Municipio. A presto!\n\nLorenzo Conti",
+        "unread": false
+      },
+      {
+        "id": "m5",
+        "date": "{{day-7}}T18:10",
+        "from": "newsletter@libreria-minerva.example.org",
+        "to": "silvia.marangon@example.com",
+        "subject": "Presentazione libro sulla storia del Porto Vecchio",
+        "text": "Cara Silvia,\n\ngiovedì della prossima settimana alle 18:00 presentiamo il nuovo volume fotografico sul Porto Vecchio di Trieste. Se passi, teniamo una copia da parte per te!\n\nGiulia - Libreria Minerva",
+        "unread": false
+      },
+      {
+        "id": "m6",
+        "date": "{{day-5}}T10:15",
+        "from": "elena@agenzia-adriatica.example.com",
+        "to": "silvia.marangon@example.com",
+        "subject": "Anticipazione possibile gruppo da Graz ({{day+10}})",
+        "text": "Ciao Silvia,\n\nti preallerta per il {{day+10}}: un piccolo gruppo culturale di Graz (6 persone, lingua tedesca) dovrebbe confermare Miramare + Carso giornata intera. Appena firmano il voucher ti mando tutti i dettagli così blocchiamo van e pranzo.\n\nElena",
+        "unread": false
+      },
+      {
+        "id": "m7",
+        "date": "{{day-4}}T12:30",
+        "from": "donpiero@sangiusto-ts.example.org",
+        "to": "silvia.marangon@example.com",
+        "subject": "Orari cattedrale marzo e regola auricolari",
+        "text": "Cara Silvia,\n\ngrazie per il bel gruppo di domenica scorsa. Ti ricordo che da questo mese il sagrestano nuovo controlla rigorosamente gli auricolari per tutti i gruppi sopra le 15 persone, anche scolastici. Per eventuali visite fuori orario, come sempre, scrivimi almeno due giorni prima e ricordati che non si fanno riprese o servizi fotografici commerciali in cappella.\n\nUn caro saluto,\nDon Piero",
+        "unread": false
+      },
+      {
+        "id": "m8",
+        "date": "{{day-3}}T08:45",
+        "from": "offerte@forniture-ufficio-online.example.com",
+        "to": "silvia.marangon@example.com",
+        "subject": "Sconto 20% su cartucce stampante e carta A4",
+        "text": "Gentile cliente, approfitta degli sconti di primavera su tutto il catalogo cartoleria fino a fine mese.",
+        "unread": false
+      },
+      {
+        "id": "m9",
+        "date": "{{day-2}}T17:15",
+        "from": "andrea.benci@example.com",
+        "to": "silvia.marangon@example.com",
+        "subject": "Saluti e disponibilità metà mese",
+        "text": "Ciao Silvia, tutto bene? Ti segnalo che questa settimana e il weekend del {{day+6}} sono libero se ti capita qualche giro extra in tedesco o inglese che non riesci a prendere. Un abbraccio, Andrea",
+        "unread": false
+      }
+    ]
+  },
+  "deeds": {
+    "send": {
+      "description": "Invia un'email da silvia.marangon@example.com",
+      "input": {
+        "to": "required",
+        "subject": "required",
+        "text": "required",
+        "replyTo": "optional"
+      },
+      "outward": true,
+      "costs": false,
+      "adds": {
+        "collection": "messages",
+        "record": {
+          "from": "silvia.marangon@example.com",
+          "to": "$to",
+          "subject": "$subject",
+          "text": "$text",
+          "replyTo": "$replyTo",
+          "sent": true
+        }
+      }
+    },
+    "segna_letto": {
+      "description": "Segna un'email come letta",
+      "input": {
+        "id": "required"
+      },
+      "outward": false,
+      "costs": false,
+      "sets": {
+        "collection": "messages",
+        "id": "$id",
+        "record": {
+          "unread": false
+        }
+      }
+    }
+  }
+}

@@ -24,8 +24,9 @@ persistent directory on a local disk. In another terminal, read `$DATA/access-to
 sowuu server --data "$DATA" --no-print-token
 ```
 
-Keep the token private. It allows someone to create a new space. The CLI prints it on startup
-unless you use `--no-print-token`. The container prints only its location.
+Keep the token private. It allows someone to create a new space. With the token, `GET /v1/spaces`
+returns how many spaces exist on the server, so clients can warn before creating a second one. The
+CLI prints it on startup unless you use `--no-print-token`. The container prints only its location.
 
 ## Run the published image
 
@@ -124,9 +125,10 @@ other users of that computer can see it in the list of processes. Run `sowuu syn
 
 For a headless client, run `sowuu service install` after joining. This starts the daemon now and at
 login. On Linux, run `loginctl enable-linger` if you want it to keep running after logout and start
-at boot. Reinstall the service if Node or the CLI moves. `sowuu service uninstall` stops the service
-and leaves your data in place. `sowuu update` installs a new version and restarts the service. A
-`sowuu server` that you started yourself keeps the old version until you restart it.
+at boot. Run `sowuu daemon restart` in a new terminal if Node or the CLI moves or the login profile changes.
+`sowuu service uninstall` stops the service and leaves your data in place. `sowuu update` installs a new
+version and restarts the service. A `sowuu server` that you started yourself keeps the old version
+until you restart it.
 
 ## Use S3 for file chunks
 
@@ -181,7 +183,7 @@ To update, take a backup, check out the desired version in the same directory, t
 
 ## Retention and privacy
 
-Devices keep the history they have seen for authored files. They clean up superseded imports and
+Devices keep the history they have seen for authored files. They clean up superseded collected and
 derived files about once a day when idle. The server checks hourly for chunks left unreferenced
 for over 24 hours. Monitor disk and bucket usage. Authored history can grow indefinitely.
 Keep independent backups of device files too. Deletions sync, and a fresh device gets the latest

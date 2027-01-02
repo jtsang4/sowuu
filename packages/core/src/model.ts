@@ -2,7 +2,7 @@ import { createHash } from "node:crypto";
 import { isDeepStrictEqual } from "node:util";
 import type { Json } from "@sowuu/sdk";
 import { z } from "zod";
-import { fileNameProblem, isResourcePath } from "./names.ts";
+import { fileNameProblem, isResourcePath, SAID } from "./names.ts";
 
 /** Data shapes shared by the store, the merge rules and the sync protocol. */
 
@@ -40,6 +40,8 @@ export interface Origin {
   extension: string;
   source?: string;
   relation?: "own" | "followed";
+  /** ID of the subscription that brought this version in. Versions until 0.9.1 do not say it. */
+  subscription?: string;
   /** The item disappeared upstream. */
   goneUpstream?: boolean;
 }
@@ -80,7 +82,7 @@ export interface Revision extends Snapshot {
   time: number;
 }
 
-export const REVISION_FORMAT: number = 1;
+export const REVISION_FORMAT: number = 2;
 
 const HASH = z.string().regex(/^[0-9a-f]{64}$/);
 const fileSchema = z.looseObject({
@@ -93,6 +95,7 @@ export const originSchema = z.object({
   extension: z.string(),
   source: z.string().optional(),
   relation: z.enum(["own", "followed"]).optional(),
+  subscription: z.string().optional(),
   goneUpstream: z.boolean().optional(),
 });
 const conflictSchema = z.looseObject({
@@ -203,6 +206,22 @@ export const deletionOf = (head: Snapshot, mayReturn: boolean): Snapshot => ({
   conflicts: [],
 });
 
+/**
+ * Whether `after` is an automatic synced update that kept title, metadata, text, and every other file
+ * unchanged and only added, renewed, or removed Sowuu's own `said.jsonl`.
+ */
+export function isSaidOnly(before: Revision, after: Revision): boolean {
+  if (before.deleted || after.deleted) return false;
+  if (before.kind !== "synced" || after.kind !== "synced") return false;
+  if (Boolean(before.origin?.goneUpstream) !== Boolean(after.origin?.goneUpstream)) return false;
+  if (before.conflicts.length > 0 || after.conflicts.length > 0) return false;
+  const a = before.files.filter((f) => f.path !== SAID);
+  const b = after.files.filter((f) => f.path !== SAID);
+  if (a.length !== b.length) return false;
+  const byPath = new Map(a.map((f) => [f.path, f.hash]));
+  return b.every((f) => byPath.get(f.path) === f.hash);
+}
+
 export function sameSnapshot(a: Snapshot, b: Snapshot): boolean {
   return (
     (a.minFormat ?? 1) === (b.minFormat ?? 1) &&
@@ -211,6 +230,7 @@ export function sameSnapshot(a: Snapshot, b: Snapshot): boolean {
     isWanted(a) === isWanted(b) &&
     (!a.deleted || a.content === b.content) &&
     a.origin?.goneUpstream === b.origin?.goneUpstream &&
+    a.origin?.subscription === b.origin?.subscription &&
     isDeepStrictEqual(unknownFields("revision", a), unknownFields("revision", b)) &&
     isDeepStrictEqual(unknownFields("origin", a.origin), unknownFields("origin", b.origin)) &&
     sameFiles(a.files, b.files) &&

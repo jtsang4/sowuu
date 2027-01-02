@@ -21,9 +21,22 @@ execFileSync(
   { cwd: ui, stdio: "inherit" },
 );
 
-fs.mkdirSync(join(target, "docs"));
+fs.mkdirSync(join(target, "docs/extensions"), { recursive: true });
 for (const name of ["extensions.md", "design-system.md"]) {
   fs.writeFileSync(join(target, "docs", name), guide(name, "../"));
+}
+const extensionTopics: Record<string, string> = {
+  sources: "Sources, cursors, secrets, per-device data, and notifiers",
+  types: "Types, actions, dates, filters, and Overview cards",
+  processors: "Processors, extractors, changes API, calling the user's agent, and settings",
+  ui: "Pages, viewers, Svelte 5, styling, and translations",
+  "skills-and-publish": "Skills, scripts, permissions, CI, publishing, and compatibility",
+};
+for (const name of Object.keys(extensionTopics)) {
+  fs.writeFileSync(
+    join(target, "docs/extensions", `${name}.md`),
+    guide(`extensions/${name}.md`, "../../"),
+  );
 }
 fs.copyFileSync(join(ui, "src/styles.css"), join(target, "types/ui/styles.css"));
 
@@ -32,16 +45,21 @@ const skills = join(target, "../skills");
 fs.rmSync(skills, { recursive: true, force: true });
 fs.cpSync(join(import.meta.dirname, "../skills"), skills, { recursive: true });
 const guides = {
-  "extension-guide": [
-    "extensions.md",
-    "Everything about extensions: manifest, sources, actions, pages, publishing",
-  ],
-  "design-system": ["design-system.md", "Colours, type, and components for pages of extensions"],
-  server: ["server.md", "Run a sync server with HTTPS, S3, backups, and updates"],
+  "extension-guide": ["extensions.md", "Build a source, type, processor, or page (plus topics)"],
+  "design-system": ["design-system.md", "Components for pages of extensions"],
+  server: ["server.md", "Run a sync server"],
 };
 for (const [topic, [file, description]] of Object.entries(guides)) {
   const text = guide(file as string, ".sowuu/");
   fs.writeFileSync(join(skills, `${topic}.md`), `---\ndescription: ${description}\n---\n\n${text}`);
+}
+fs.mkdirSync(join(skills, "extension-guide"), { recursive: true });
+for (const [topic, description] of Object.entries(extensionTopics)) {
+  const text = guide(`extensions/${topic}.md`, ".sowuu/");
+  fs.writeFileSync(
+    join(skills, "extension-guide", `${topic}.md`),
+    `---\ndescription: ${description}\n---\n\n${text}`,
+  );
 }
 fs.cpSync(join(target, "../extensions"), join(target, "examples"), { recursive: true });
 fs.cpSync(join(packages, "../examples"), join(target, "examples"), {
@@ -53,7 +71,7 @@ fs.cpSync(join(packages, "../examples"), join(target, "examples"), {
 function guide(name: string, copy: string): string {
   return fs
     .readFileSync(join(packages, "../docs", name), "utf8")
-    .replace(/\]\(\.\.\/(?:extensions|examples)\//g, `](${copy}examples/`)
-    .replaceAll("](../README.md", "](https://github.com/jtsang4/sowuu")
+    .replace(/\]\((?:\.\.\/)+(?:extensions|examples)\//g, `](${copy}examples/`)
+    .replace(/\]\((?:\.\.\/)+README\.md/g, "](https://github.com/jtsang4/sowuu")
     .replaceAll("`packages/ui/src/styles.css`", "`.sowuu/types/ui/styles.css`");
 }

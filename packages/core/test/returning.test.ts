@@ -187,6 +187,30 @@ test("what a removed subscription brought in can go too, and a new one brings it
   await eventually(() => expect(titles(laptop)).toEqual(["A", "B", "C"]));
 });
 
+test("a source learns that the user deleted an item, and can leave it alone", async () => {
+  const dir = tempDir();
+  const core = await startCore(dir, "laptop");
+  const collector = `
+    import { defineCollector } from "@sowuu/sdk";
+    let n = 0;
+    export default defineCollector((ctx) => ctx.source({
+      id: "items", title: "Items", interval: 3600, relation: "own", writes: "feed",
+      changes: async () => ({ items: ["left", "still"].map((id) => ({ id, version: String(n++) })) }),
+      fetch: async ({ id, cleared }) => (id === "left" && cleared ? null : { title: id, body: "" }),
+    }));`;
+  const types = `import { defineTypes } from "@sowuu/sdk"; export default defineTypes(() => {});`;
+  await install(core, publish(dir, { name: "feed", owns: ["feed"], collector, types }));
+  const { id } = await core.subscribe(SOURCE);
+  await eventually(() => expect(titles(core)).toEqual(["left", "still"]));
+  await core.clear({ prefix: "personal/feed" });
+  await core.runSubscription({ id });
+  expect(titles(core)).toEqual(["still"]);
+  // Now the user wants it back.
+  await core.undelete({ uris: [uriOf("left")] });
+  await core.runSubscription({ id });
+  expect(titles(core)).toEqual(["left", "still"]);
+});
+
 test("what is cleared while its source is paused returns when it goes on", async () => {
   const dir = tempDir();
   const feed = service(dir);

@@ -34,13 +34,24 @@ export class Api {
     this.#fetch = fetcher;
   }
 
+  async #send(url: string, init: RequestInit): Promise<Response> {
+    const method = (init.method ?? "GET").toUpperCase();
+    try {
+      return await this.#fetch(url, init);
+    } catch (error) {
+      // A server can close an idle keep-alive socket right as fetch reuses it; retry safe reads once.
+      if (method !== "GET" || init.signal?.aborted || !isClosedSocket(error)) throw error;
+      return await this.#fetch(url, init);
+    }
+  }
+
   async request(path: string, init: RequestInit & { token?: string } = {}): Promise<Response> {
     await this.check();
     const headers = new Headers(init.headers);
     if (init.token) headers.set("authorization", `Bearer ${init.token}`);
     const signal = init.signal ?? AbortSignal.timeout(120_000);
     try {
-      const response = await this.#fetch(`${this.#server}${path}`, { ...init, headers, signal });
+      const response = await this.#send(`${this.#server}${path}`, { ...init, headers, signal });
       if (response.status >= 500) this.forgetProtocol();
       return response;
     } catch (error) {
@@ -64,8 +75,12 @@ export class Api {
             body: JSON.stringify(json),
           };
     const response = await this.request(path, request);
-    if (!response.ok) throw await errorFrom(response);
+    if (!response.ok) throw await this.errorFrom(response);
     return (await response.json()) as T;
+  }
+
+  errorFrom(response: Response): Promise<ApiError> {
+    return errorFrom(response, this.#server);
   }
 
   forgetProtocol(): void {
@@ -80,12 +95,12 @@ export class Api {
   }
 
   async #check(): Promise<void> {
-    const response = await this.#fetch(`${this.#server}/v1`, {
+    const response = await this.#send(`${this.#server}/v1`, {
       signal: AbortSignal.timeout(120_000),
     }).catch((error: unknown) => {
       throw new Error("No server answers at this address", { cause: error });
     });
-    if (response.status >= 500) throw await errorFrom(response);
+    if (response.status >= 500) throw await this.errorFrom(response);
     const info = serverInfoSchema.safeParse(await response.json().catch(() => null));
     if (!response.ok || !info.success) throw new Error("There is no Sowuu server at this address");
     // The first servers announced only the one protocol they spoke.
@@ -94,6 +109,12 @@ export class Api {
     if (minProtocol > PROTOCOL) throw new Error(PROBLEMS.updateDevice);
   }
 
+  async spaceCount(token: string): Promise<number> {
+    const response = await this.request("/v1/spaces", { token });
+    if (response.status === 404 || response.status === 405) return 0;
+    if (!response.ok) throw await this.errorFrom(response);
+    return ((await response.json()) as { count?: number }).count ?? 0;
+  }
   createSpace(token: string, request: { space: string; device: SealedDevice; recovery: Grant }) {
     return this.json<Membership>("/v1/spaces", { token, json: request });
   }
@@ -140,15 +161,14 @@ export class SpaceApi {
     if (response.status === 422) {
       return { status: "incomplete", ...((await response.json()) as MissingBlobs) };
     }
-    throw await errorFrom(response);
+    throw await this.#api.errorFrom(response);
   }
 
-  async isAccepted(revision: string): Promise<boolean> {
+  async isAccepted(revision: string): Promise<number | null> {
     try {
-      await this.#json(`/revisions/${revision}`);
-      return true;
+      return (await this.#json<{ seq: number }>(`/revisions/${revision}`)).seq;
     } catch (error) {
-      if (error instanceof ApiError && error.status === 404) return false;
+      if (error instanceof ApiError && error.status === 404) return null;
       throw error;
     }
   }
@@ -163,13 +183,13 @@ export class SpaceApi {
       token: this.#token,
       body: content as Uint8Array<ArrayBuffer>,
     });
-    if (!response.ok) throw await errorFrom(response);
+    if (!response.ok) throw await this.#api.errorFrom(response);
     await response.arrayBuffer();
   }
 
   async download(id: string): Promise<Uint8Array> {
     const response = await this.#api.request(`${this.#base}/blobs/${id}`, { token: this.#token });
-    if (!response.ok) throw await errorFrom(response);
+    if (!response.ok) throw await this.#api.errorFrom(response);
     return new Uint8Array(await response.arrayBuffer());
   }
 
@@ -205,7 +225,7 @@ export class SpaceApi {
       token: this.#token,
       signal,
     });
-    if (!response.ok || !response.body) throw await errorFrom(response);
+    if (!response.ok || !response.body) throw await this.#api.errorFrom(response);
     // The server may have been updated while we were disconnected.
     this.#api.forgetProtocol();
     onChange();
@@ -236,13 +256,29 @@ export class SpaceApi {
   }
 }
 
-async function errorFrom(response: Response): Promise<ApiError> {
+const CLOSED_SOCKET = new Set(["ECONNRESET", "EPIPE", "UND_ERR_SOCKET"]);
+
+/** Whether fetch failed because a kept-alive connection closed before any answer arrived. */
+function isClosedSocket(error: unknown): boolean {
+  let current: unknown = error;
+  for (let depth = 0; depth < 5 && current && typeof current === "object"; depth++) {
+    const code = (current as { code?: unknown }).code;
+    if (typeof code === "string" && CLOSED_SOCKET.has(code)) return true;
+    current = (current as { cause?: unknown }).cause;
+  }
+  return false;
+}
+
+async function errorFrom(response: Response, server: string): Promise<ApiError> {
   const text = await response.text().catch(() => "");
-  let message = text.slice(0, 300);
   try {
-    message = (JSON.parse(text) as { error?: string }).error ?? message;
+    const { error } = JSON.parse(text) as { error?: unknown };
+    if (typeof error === "string" && error.trim()) return new ApiError(response.status, error);
   } catch {
     // Not from Sowuu, for example a proxy's error page.
   }
-  return new ApiError(response.status, message || `The server answered ${response.status}`);
+  return new ApiError(
+    response.status,
+    `${server} answered ${response.status}. Try again shortly, or check the server.`,
+  );
 }

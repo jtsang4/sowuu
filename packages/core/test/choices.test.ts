@@ -4,6 +4,7 @@ import { expect, onTestFinished, test } from "vite-plus/test";
 import type { ExtensionManifest } from "@sowuu/sdk";
 import { createConfig } from "../src/config.ts";
 import { Core } from "../src/core.ts";
+import { byRole, ROLES, roleOf } from "../src/messages.ts";
 import { Settings } from "../src/settings.ts";
 import { z } from "zod";
 import { eventually, startCore, startServer, tempDir } from "./helpers.ts";
@@ -305,7 +306,7 @@ import { appendFileSync, readFileSync } from "node:fs";
 export default defineCollector((ctx) => {
   const source = (id, writes, perDevice) => ctx.source({
     id, title: id, interval: 3600, relation: "own", writes, perDevice,
-    params: { folder: { type: "string", required: true }, short: { type: "boolean", default: false } },
+    params: { folder: { type: "string", required: true }, short: { type: "boolean", default: false }, hour: { type: "number", default: 8, keepsCursor: true } },
     async changes({ params, cursor }) {
       const items = readFileSync(DIR + "/" + params.folder, "utf8").trim().split("\\n");
       appendFileSync(DIR + "/asked", ctx.device.slug + " " + params.folder + " " + (cursor ?? 0) + "\\n");
@@ -351,7 +352,7 @@ test("a subscription with other parameters starts from the beginning, on whichev
     laptop.updateSubscription({ id, params });
   expect(update({ folder: "" })).toThrow('"folder" is required');
   expect(update({ size: "1" })).toThrow("Unknown input: size");
-  expect(update({ folder: "elsewhere" })).toThrow("already a subscription");
+  expect(update({ folder: "elsewhere" })).toThrow("already added");
   await laptop.unsubscribe({ id: other });
   update({ folder: "home", short: "true" })();
   // Without waiting for the next check, which is an hour away.
@@ -368,6 +369,59 @@ test("a subscription with other parameters starts from the beginning, on whichev
   await new Promise((resolve) => setTimeout(resolve, 800));
   expect(asked()).toBe(before);
   expect(laptop.listSubscriptions()).toHaveLength(1);
+});
+
+test("a parameter that does not change what a source offers leaves its position", async () => {
+  const dir = tempDir();
+  fs.writeFileSync(join(dir, "work"), "a\nb\n");
+  const core = await startCore(dir, "laptop");
+  await install(core, publish(dir, { collector: PAGED }));
+  const params = { folder: "work" };
+  const { id } = await core.subscribe({ extension: "mail", source: "inbox", params });
+  await eventually(() => expect(names(core, "mail")).toEqual(["a", "b"]));
+  const asked = () => fs.readFileSync(join(dir, "asked"), "utf8").trim().split("\n");
+  // It is asked again at once, and not in an hour.
+  core.updateSubscription({ id, params: { hour: "7" } });
+  await eventually(() => expect(asked()).toEqual(["laptop work 0", "laptop work 2"]));
+  // Together with one that does, it starts over, also if nobody collected in between.
+  core.updateSubscription({ id, enabled: false });
+  core.updateSubscription({ id, params: { hour: "6" } });
+  core.updateSubscription({ id, params: { short: "true" } });
+  core.updateSubscription({ id, enabled: true });
+  await eventually(() => expect(asked().at(-1)).toBe("laptop work 0"));
+});
+
+test("a stored parameter from an older version whose type changed does not block other edits", async () => {
+  const dir = tempDir();
+  fs.writeFileSync(join(dir, "work"), "a\n");
+  const core = await startCore(dir, "laptop");
+  await install(core, publish(dir, { collector: PAGED }));
+  const { id } = await core.subscribe({
+    extension: "mail",
+    source: "inbox",
+    params: { folder: "work" },
+  });
+  // As when an extension turns an optional list parameter into text.
+  const path = `personal/system/subscription/${id}`;
+  const row = core.store.list("personal/system/subscription", { system: true })[0]!;
+  core.store.put(
+    path,
+    {
+      "index.md": `---\n${Object.entries({
+        ...row.meta,
+        params: { folder: "work", short: ["old"] },
+      })
+        .map(([k, v]) => `${k}: ${JSON.stringify(v)}`)
+        .join("\n")}\n---\n`,
+    },
+    { kind: "system" },
+  );
+  core.updateSubscription({ id, params: { hour: "9" } });
+  expect(core.listSubscriptions().find((s) => s.id === id)?.params).toMatchObject({
+    folder: "work",
+    hour: 9,
+    short: false,
+  });
 });
 
 test("a cursor from before Sowuu noted the parameters is not used for others", async () => {
@@ -407,6 +461,8 @@ test("changing what every device collects changes both entries that count as one
   await eventually(() => {
     expect([all(laptop), all(server)]).toEqual([2, 2]);
     expect(laptop.listSubscriptions()).toHaveLength(1);
+    // A device that has not collected the old folder yet would never do it.
+    for (const core of [laptop, server]) expect(names(core, "sent")).toEqual(["a", "a"]);
   });
   const [shown] = laptop.listSubscriptions();
   laptop.updateSubscription({ id: shown!.id, params: { folder: "home" } });
@@ -591,7 +647,7 @@ test("a second subscription does not silently replace the value of a device", as
     core.subscribe({ extension: "mail", source, params: { folder } });
   for (const source of ["inbox", "sent"]) {
     const { id } = await add(source, "a");
-    await expect(add(source, "b")).rejects.toThrow(`sub set ${id}`);
+    await expect(add(source, "b")).rejects.toThrow(`auto set ${id}`);
     expect((await add(source, "a")).id).toBe(id);
     expect(chosen(core, source)).toEqual({ laptop: "a" });
   }
@@ -617,7 +673,7 @@ test("a device that lacks a required value of its own says so, and another one c
   await eventually(() =>
     expect(trouble()).toMatchObject({
       kind: "unavailable",
-      message: expect.stringContaining(`sub set ${id} folder=… --for "server"`) as string,
+      message: expect.stringContaining(`auto set ${id} folder=… --for "server"`) as string,
     }),
   );
   laptop.updateSubscription({ id, deviceParams: { [idOf(server)]: { folder: "b" } } });
@@ -663,4 +719,42 @@ test("extensions cannot read what Sowuu keeps for itself as content", async () =
   expect(core.read({ uri: address })).toBeNull();
   const { host } = await core.extensions.whenReady("mail");
   expect(host.read(`sowuu://${address}`)).toBeNull();
+});
+
+test("multi-line parameter values never enter a source label, and a missing extension is not said to bring content in", async () => {
+  const dir = tempDir();
+  const core = await startCore(dir, "laptop");
+  core.store.put(
+    "personal/system/subscription/missing1",
+    {
+      "index.md": `---\n${Object.entries({
+        extension: "gone-ext",
+        source: "runner",
+        params: {
+          schedule: "08:00",
+          notes: "Line one\n\nLine two",
+          windows: "Line one\r\nLine two",
+        },
+        devices: [core.store.device.id],
+        enabled: true,
+        interval: 300,
+        relation: "own",
+      })
+        .map(([k, v]) => `${k}: ${JSON.stringify(v)}`)
+        .join("\n")}\n---\n`,
+    },
+    { kind: "system" },
+  );
+  const sub = core.listSubscriptions().find((s) => s.id === "missing1")!;
+  expect(sub.blocked).toBe("missing");
+  expect(sub.values).toEqual(["08:00"]);
+  expect(core.status().needs.find((n) => n.id === "missing1")?.values).toEqual(["08:00"]);
+  expect(roleOf(sub)).toBe(ROLES.missing);
+  const groups = byRole([sub]);
+  expect(groups.find((g) => g.title === ROLES.content.title)?.items).toEqual([]);
+  expect(groups.find((g) => g.title === ROLES.missing.title)?.items.map((s) => s.id)).toEqual([
+    "missing1",
+  ]);
+  // A missing notifier still stays under Messages to you.
+  expect(roleOf({ notifies: true, startsAgent: false, blocked: "missing" })).toBe(ROLES.message);
 });

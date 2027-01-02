@@ -1,0 +1,5 @@
+Lorenzo Conti (Famiglia Conti, Milano)
+email: famiglia.conti@example.com
+
+Prenotato tour privato del centro storico per 4 persone il {{day+8}} alle 15:00 (2,5 ore, italiano, tariffa mezza giornata 180 euro).
+Ritrovo davanti al Municipio in Piazza Unità. Hanno due figli di 12 e 15 anni — raccontare la storia della Bora e del Castello di San Giusto che ai ragazzi piace sempre.

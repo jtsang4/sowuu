@@ -1,0 +1,15 @@
+SOUTHERN DISTRICT HEALTH - DUNEDIN HOSPITAL
+Orthopaedic Surgery
+
+Dear Mr Pryde
+
+OFFER OF SURGERY
+
+We are pleased to offer you a date for your left total hip joint replacement with Mr S. Verma.
+
+Date: {{day+2:weekday}} {{day+2}}
+Report to: Surgical Admissions Unit, Level 3, Ward Block, 7:00 am
+Ward after surgery: 4A
+
+Pre-admission clinic: you will be contacted by phone.
+Please confirm by phoning 0800 555 212.

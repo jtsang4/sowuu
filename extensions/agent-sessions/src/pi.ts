@@ -24,6 +24,7 @@ export function parsePi(records: Iterable<unknown>): Session & { role: string | 
     if (record.type !== "message" || !isObject(record.message)) continue;
     const { role, content, model, command } = record.message;
     transcript.at(record.timestamp);
+    transcript.writer = role === "bashExecution" ? "program" : "unknown";
     if (role === "user") transcript.pieces("User", content, readable);
     if (role === "bashExecution" && textOf(command))
       transcript.say("User", `\`! ${textOf(command)}\``);

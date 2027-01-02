@@ -1,7 +1,16 @@
-import { existsSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
-import { dirname, join, sep } from "node:path";
+import { createHash } from "node:crypto";
+import { existsSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
+import { homedir } from "node:os";
+import { dirname, join, resolve, sep } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import { pathToFileURL } from "node:url";
+import {
+  fileNameProblem,
+  isResourcePath,
+  isSystemPath,
+  linkPath,
+  URI_PREFIX,
+} from "@sowuu/core/names";
 import { readConfig } from "@sowuu/core/config";
 import { call, isForApp } from "@sowuu/core/ipc";
 import { RELEASES } from "@sowuu/core/version";
@@ -20,6 +29,7 @@ import {
 import type { AppEvent, Preferences, SetUpRequest } from "../bridge.ts";
 import { COMMAND, CoreConnection, home } from "./core.ts";
 import { showMenu } from "./menu.ts";
+import { watchNotifications } from "./notifications.ts";
 import { locale, nextScale, preferences, setPreferences } from "./preferences.ts";
 
 /** Serves attachments of resources, so that images show without giving the window file access. */
@@ -52,9 +62,29 @@ interface Shot {
   dark: boolean;
 }
 const shot = process.env.SOWUU_SHOT ? (JSON.parse(process.env.SOWUU_SHOT) as Shot) : null;
+if (shot) app.setActivationPolicy?.("prohibited");
 let window: BrowserWindow | null = null;
 const send = (event: AppEvent) => window?.webContents.send("event", event);
-const core = new CoreConnection(send, (state) => send({ type: "state", state }));
+let notify: ReturnType<typeof watchNotifications> | undefined;
+const core = new CoreConnection(
+  (event) => {
+    send(event);
+    if (event.type !== "progress") void notify?.();
+  },
+  (state) => send({ type: "state", state }),
+);
+
+/** Something that a part of the system asks for, also when there is no window. */
+function show(event: AppEvent): void {
+  if (window) {
+    if (window.isMinimized()) window.restore();
+    window.show();
+    send(event);
+  } else {
+    createWindow();
+    window!.webContents.once("did-finish-load", () => send(event));
+  }
+}
 
 /** The middle of the bar at the top, where macOS puts its buttons. */
 const buttonsAt = (scale: number) => ({ x: 16, y: Math.round(26 * scale - 8) });
@@ -64,12 +94,7 @@ function applyPreferences(): void {
   const { appearance, scale } = preferences();
   nativeTheme.themeSource = shot ? (shot.dark ? "dark" : "light") : appearance;
   showMenu({
-    settings: () => {
-      const show = () => send({ type: "settings" });
-      if (window) return show();
-      createWindow();
-      window!.webContents.once("did-finish-load", show);
-    },
+    settings: () => show({ type: "settings" }),
     scale: (step) => prefer({ scale: nextScale(step) }),
   });
   if (!window) return;
@@ -208,8 +233,12 @@ handle("call", (method: string, params: unknown) => {
   if (!isForApp(method)) throw new Error(`Unknown method: ${method}`);
   return call(home, method, params);
 });
+const homeKey =
+  home === resolve(homedir(), ".sowuu")
+    ? ""
+    : createHash("sha256").update(home).digest("hex").slice(0, 16);
 ipcMain.on("look", (event) => {
-  event.returnValue = { preferences: preferences(), locale: locale() };
+  event.returnValue = { preferences: preferences(), locale: locale(), home: homeKey };
 });
 handle("prefer", prefer);
 handle("startsWithSystem", () => core.startsWithSystem());
@@ -241,6 +270,14 @@ handle("openPath", (path: string) => {
   const allowed = contextPath(path) ?? pathWithin(join(home, "saved-edits"), path);
   if (allowed) shell.showItemInFolder(allowed);
 });
+handle("openPlace", async (path: string) => {
+  let above = path;
+  while (!existsSync(above) && dirname(above) !== above) above = dirname(above);
+  if (!contextPath(above)) return;
+  mkdirSync(path, { recursive: true });
+  const problem = await shell.openPath(path);
+  if (problem) throw new Error(problem);
+});
 handle("openLink", openLink);
 handle("copy", (text: string) => clipboard.writeText(text));
 
@@ -249,17 +286,43 @@ if (app.requestSingleInstanceLock()) {
     if (window?.isMinimized()) window.restore();
     window?.focus();
   });
+  // Without the ID of its shortcut, Windows shows no notification. It is the `appId` of the installer.
+  if (process.platform === "win32") app.setAppUserModelId("com.skemind.sowuu");
   void app.whenReady().then(() => {
     if (shot) app.dock?.hide();
-    protocol.handle(FILES, (request) => {
+    protocol.handle(FILES, async (request) => {
       const { root } = readConfig(home) ?? {};
       const url = new URL(request.url);
-      const path = root && contextPath(join(root, url.host, decodeURIComponent(url.pathname)));
-      return path ? net.fetch(pathToFileURL(path).href) : new Response(null, { status: 404 });
+      const resource = linkPath(URI_PREFIX + url.host + url.pathname);
+      const file = url.searchParams.get("file");
+      const missing = new Response(null, { status: 404 });
+      if (
+        !root ||
+        !resource ||
+        !isResourcePath(resource) ||
+        isSystemPath(resource) ||
+        !file ||
+        fileNameProblem(file)
+      )
+        return missing;
+      const dir = contextPath(join(root, resource));
+      const path = dir && pathWithin(dir, join(dir, file));
+      if (!path) return missing;
+      const image = await net.fetch(pathToFileURL(path).href);
+      const type = image.headers.get("content-type");
+      if (!type?.startsWith("image/")) return missing;
+      return new Response(image.body, {
+        headers: {
+          "Content-Type": type,
+          "Content-Security-Policy": "sandbox; default-src 'none'",
+          "X-Content-Type-Options": "nosniff",
+        },
+      });
     });
     applyPreferences();
     createWindow();
     if (shot && window) void takeShot(shot, window);
+    if (!shot) notify = watchNotifications((uris) => show({ type: "open", uris }));
     void core.start();
     // The settings show an error.
     if (!shot) core.inTerminal().catch(() => {});
@@ -267,6 +330,7 @@ if (app.requestSingleInstanceLock()) {
       if (!window) createWindow();
     });
   });
+  app.on("before-quit", () => core.stop());
   app.on("window-all-closed", () => {
     if (process.platform !== "darwin") app.quit();
   });

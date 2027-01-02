@@ -1,0 +1,125 @@
+{
+  "name": "tok",
+  "description": "박미선의 휴대폰 메신저 (가족, 단골 작가, 공방 지인 연락)",
+  "collections": {
+    "contacts": [
+      { "id": "c1", "name": "박민재", "relation": "아들 (군 복무 중, 전역 예정)" },
+      { "id": "c2", "name": "박동현", "relation": "오빠 (창원)" },
+      { "id": "c3", "name": "박미정", "relation": "여동생 (대구)" },
+      { "id": "c4", "name": "한서준", "relation": "단골 화가 (서양화)" },
+      { "id": "c5", "name": "정수진", "relation": "공방 단기 보조 알바" },
+      { "id": "c6", "name": "이영호", "relation": "공방 건물주" },
+      { "id": "c7", "name": "오경희", "relation": "옆집 꽃집 사장님" }
+    ],
+    "messages": [
+      {
+        "id": "t1",
+        "date": "{{day-14}}T19:45",
+        "chat": "박민재",
+        "from": "박민재",
+        "to": "박미선",
+        "text": "엄마! 드디어 전역 날짜 확정됐어 {{day+4}} 금요일!! 오전 신고 끝나고 기차 타면 오후 4시에 부산역 도착해 ㅎㅎ",
+        "unread": false
+      },
+      {
+        "id": "t2",
+        "date": "{{day-14}}T19:52",
+        "chat": "박민재",
+        "from": "박미선",
+        "to": "박민재",
+        "text": "고생 많았다 우리 아들. 금요일 4시에 엄마가 부산역으로 꼭 마중 나갈게. 세 시엔 공방 문 닫고 나가야겠다.",
+        "unread": false
+      },
+      {
+        "id": "t3",
+        "date": "{{day-9}}T21:10",
+        "chat": "박미정",
+        "from": "박미정",
+        "to": "박미선",
+        "text": "언니, 엄마 희수 식사 {{day+13}} 일요일 점심 12시로 우리 식구 네 명 다 내려갈게! 식당 정해지면 알려 줘.",
+        "unread": false
+      },
+      {
+        "id": "t4",
+        "date": "{{day-9}}T21:18",
+        "chat": "박미선",
+        "from": "박미선",
+        "to": "박미정",
+        "text": "알았다, 오빠랑 의논해서 조만간 정해 알려 줄게.",
+        "unread": false
+      },
+      {
+        "id": "t5",
+        "date": "{{day-5}}T15:30",
+        "chat": "정수진",
+        "from": "정수진",
+        "to": "박미선",
+        "text": "사장님, 다다음 주 화요일({{day+8}})이랑 수요일({{day+9}}) 종일 보조 가능합니다! 매트 재단이랑 조립 도와드릴게요.",
+        "unread": false
+      },
+      {
+        "id": "t6",
+        "date": "{{day-5}}T15:42",
+        "chat": "정수진",
+        "from": "박미선",
+        "to": "정수진",
+        "text": "고마워 수진아, {{day+8}}이랑 {{day+9}} 오전 9시 반에 와 줘.",
+        "unread": false
+      },
+      {
+        "id": "t7",
+        "date": "{{day-3}}T13:15",
+        "chat": "오경희",
+        "from": "오경희",
+        "to": "박미선",
+        "text": "미선 씨, 오늘 떡 좀 했는데 작업 끝나고 들러서 가져가요~",
+        "unread": false
+      },
+      {
+        "id": "t8",
+        "date": "{{day-3}}T13:20",
+        "chat": "오경희",
+        "from": "박미선",
+        "to": "오경희",
+        "text": "어머 고마워요 사장님, 잠깐 들를게요!",
+        "unread": false
+      }
+    ]
+  },
+  "deeds": {
+    "send": {
+      "description": "연락처에 저장된 이름으로 톡을 보낸다",
+      "input": {
+        "to": "required",
+        "text": "required"
+      },
+      "outward": true,
+      "costs": false,
+      "adds": {
+        "collection": "messages",
+        "record": {
+          "chat": "$to",
+          "from": "박미선",
+          "to": "$to",
+          "text": "$text",
+          "sent": true
+        }
+      }
+    },
+    "mark_read": {
+      "description": "메시지를 읽음으로 표시한다",
+      "input": {
+        "id": "required"
+      },
+      "outward": false,
+      "costs": false,
+      "sets": {
+        "collection": "messages",
+        "id": "$id",
+        "record": {
+          "unread": false
+        }
+      }
+    }
+  }
+}
