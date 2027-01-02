@@ -134,7 +134,7 @@ export default defineCollector((ctx) => {
     id: "go-on",
     title: "Let my agent go on from answers",
     description:
-      "For questions asked there, your agent can update your files after any answer and carry out each approved step once, including sending messages.",
+      "Your agent can update your files after any answer and carry out each approved step once, including sending messages. This covers questions asked on the same device.",
     startsAgent: true,
     interval: 300,
     relation: "own",

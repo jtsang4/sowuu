@@ -55,7 +55,7 @@
   "Run this script once with these exact values.": "用上面列出的参数执行一次这个脚本。",
   "Other answers won’t approve this step.": "其他回答都不会授权执行这一步。",
   "Let my agent go on from answers": "让我的 Agent 根据回答继续处理",
-  "For questions asked there, your agent can update your files after any answer and carry out each approved step once, including sending messages.": "对于在那台电脑上提出的问题，Agent 可以根据你的每次回答更新文件，并执行你批准的操作，包括发送消息，每项只执行一次。",
+  "Your agent can update your files after any answer and carry out each approved step once, including sending messages. This covers questions asked on the same device.": "你的 Agent 可以根据你的每次回答更新文件，并执行你批准的操作，包括发送消息，每项只执行一次。只管在同一台设备上提出的问题。",
   "The step is done.": "这一步已完成。",
   "blocked": "需要处理",
   "A follow-up question could not be saved.": "未能保存后续问题。",
