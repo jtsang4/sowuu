@@ -50,6 +50,7 @@ function source(ctx: CollectorContext, kind: Input["kind"]): SourceDefinition {
       // Sowuu returns the receipt only after storing every entry. A crash replays the same batch.
       if (live.pending && cursor === live.pending.receipt) {
         live.good = live.pending.sample;
+        live.forms = [...new Set([...live.forms, ...live.good.forms])];
         delete live.pending;
         delete live.failed;
         db.save(saved);

@@ -415,6 +415,36 @@ test("a JSON row whose conversion yields an empty body comes in with the raw row
   expect(blankText.rows[1]?.raw).toContain('"m2"');
 });
 
+test("each of several lists may say in words that it is empty until its first entry", async () => {
+  const code = `function items(text, list) { return text.split("\\n").filter((l) => l.startsWith("{"))
+    .map((l) => JSON.parse(l)).map((r) => ({ id: list + r.id, title: r.id, body: r.text })) }`;
+  const line = (id: string, more = {}) => JSON.stringify({ id, text: "Hi", ...more }) + "\n";
+  const none = "No payments\n";
+  const first = await trial(code, [line("a"), none], false);
+  const grown = await convert(code, [line("a"), line("b")], first);
+  expect(grown.rows.map((row) => row.id)).toEqual(["0a", "1b"]);
+  // From then on it is a list like any other.
+  const known = [...first.forms, ...grown.forms];
+  const more = [line("a"), line("b") + line("c", { fee: 3 })];
+  const next = await convert(code, more, grown, false, known);
+  expect(next.rows.map((row) => row.raw)).toEqual([
+    undefined,
+    undefined,
+    line("c", { fee: 3 }).trim(),
+  ]);
+  expect((await convert(code, [line("a"), none], next, false, known)).rows).toHaveLength(1);
+  // The other list had entries, so words in its place are a change, and so is a first line that gets lost.
+  await expect(convert(code, [none, line("b")], first)).rejects.toThrow(/structure|empty/);
+  const loses = code.replace(".map((l)", ".slice(0, 1).map((l)");
+  await expect(
+    convert(
+      loses,
+      [line("a"), line("b") + line("c")],
+      await trial(loses, [line("a"), none], false),
+    ),
+  ).rejects.toThrow(/structure/);
+});
+
 test("a conversion may skip lines on purpose, and what set-up accepts passes the next check", async () => {
   const code = `function items(text) { return text.trim().split("\\n").map((l) => JSON.parse(l))
     .filter((m) => m.chat !== "Noise").map((m) => ({ id: m.id, title: m.chat, body: m.text })) }`;

@@ -475,3 +475,34 @@ function detail(text) { return { body: fmt(JSON.parse(text)) } }`;
   await run("sub", "rm", id);
   await expect(inbox("forget")).rejects.toThrow("There is no source or preview called inbox");
 });
+
+test("a list that is empty at set-up keeps being collected after its first entries", async () => {
+  const file = join(dir, "payments.ndjson");
+  const reader = join(dir, "payments.js");
+  const payments = (name: string, ...args: string[]) =>
+    run(
+      "run",
+      join(root, `skills/personal-sources/scripts/${name}.ts`),
+      "--name",
+      "payments",
+      ...args,
+    );
+  fs.writeFileSync(file, "No payments\n");
+  fs.writeFileSync(
+    reader,
+    `function items(text) { return text.split("\\n").filter((l) => l.startsWith("{"))
+      .map((l) => JSON.parse(l)).map((r) => ({ id: r.id, title: r.what, body: r.amount })) }`,
+  );
+  const trial = await payments("try", "--file", file, "--reader", reader, "--empty");
+  await payments("keep", "--preview", trial.match(/Preview: (\S+)/)![1]!);
+  const sub = await run("sub", "add", "personal-sources/file", "name=payments", "--every", "1800");
+  const id = sub.match(/Added: (\w+)/)![1]!;
+  for (const what of ["Rent", "Diesel", "Toll"]) {
+    const line = JSON.stringify({ id: what.toLowerCase(), what, amount: "10" });
+    const before = fs.readFileSync(file, "utf8");
+    fs.writeFileSync(file, (before.startsWith("{") ? before : "") + line + "\n");
+    await run("sub", "run", id);
+    expect(await run("ls", "personal-source")).toContain(what);
+  }
+  await run("sub", "rm", id);
+});

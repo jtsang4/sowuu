@@ -569,9 +569,12 @@ export async function convert(
     let isFromEmpty = false;
     if (previous) {
       const has = new Set([...listForms, ...[...(input.times?.keys() ?? [])].map(named)]);
-      // Growing from an empty text list into JSON lines is no change; losing a line is.
-      isFromEmpty = !previous.rows.length && rows.length === input.lines && seen.has(named("text"));
-      const dropped = skips && !seen.has(named("text")) && !seen.has(named("skips"));
+      // A program can say "No messages" until there is one. What a row looks like is known from then on.
+      isFromEmpty =
+        ["none", "text"].every((form) => previous.forms.includes(named(form))) &&
+        rows.length === input.jsonRows?.length &&
+        listForms.some((form) => !seen.has(form));
+      const dropped = skips && !seen.has(named("skips"));
       const unknown =
         input.jsonRows?.filter((row) => row.forms.some((form) => !seen.has(named(form)))) ?? [];
       // One or two rows can all lack an optional field. A renamed one also brings a field that is not known.
@@ -638,6 +641,7 @@ export async function convert(
     all.forms.push(
       ...listForms,
       ...(skips ? [named("skips")] : []),
+      ...(rows.length ? [] : [named("none")]),
       ...(!previous || isFromEmpty ? rowForms : rowForms.filter((form) => seen.has(form))),
     );
     const total = input.jsonRows ? input.jsonRows.length : rows.length;
