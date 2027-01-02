@@ -233,12 +233,16 @@ test("goes through the daily five minutes with keys alone without losing focus o
 
   // 1. Expand folded Details with Enter on the open approval card.
   const details = page.getByRole("button", { name: `Details · 1 ${marta}`, exact: true });
+  const isExpanded = (is: string) =>
+    eventually(async () => expect(await details.getAttribute("aria-expanded")).toBe(is));
+  await isExpanded("false");
+  // Wait past the 1s moving cooldown after coming back to the Overview.
+  await page.waitForTimeout(1100);
   await details.focus();
-  expect(await details.getAttribute("aria-expanded")).toBe("false");
   await page.keyboard.press("Enter");
-  expect(await details.getAttribute("aria-expanded")).toBe("true");
+  await isExpanded("true");
   await page.keyboard.press("Enter");
-  expect(await details.getAttribute("aria-expanded")).toBe("false");
+  await isExpanded("false");
 
   // 2. Open the workshop question line with Enter, reply in words with Enter, verify focus & status.
   const roomLine = lineOf(page, `Question ${room}`);
