@@ -1840,7 +1840,14 @@ function describeNeed(need: Need): string {
     return `Waiting: ${device ? `${device}: ` : ""}${describeTrouble(need)}`;
   const command = subject === "subscription" ? `auto set ${id} --on` : `ext process-on ${id}`;
   const choose = `hoose another device with \`sowuu ${command} <device>\``;
-  const advice = kind === "nobody" ? `C${choose}` : device ? `Repair it there, or c${choose}` : "";
+  const advice =
+    kind === "nobody"
+      ? subject === "subscription"
+        ? `C${choose}, or remove with \`sowuu auto rm ${id}\``
+        : `C${choose}`
+      : device
+        ? `Repair it there, or c${choose}`
+        : "";
   return `Waiting: ${describeSubject(need)}${advice && `\n  ${advice}`}`;
 }
 
@@ -1998,10 +2005,10 @@ async function subscription(client: Client, name: string, params: string[], flag
   };
 }
 
-const describeCollectors = ({ collectors }: Subscriptions[number]) =>
+const describeCollectors = ({ collectors, goneDevices }: Subscriptions[number]) =>
   collectors
     .map(({ id, name, leaving }) => `${name ?? id}${leaving ? " (until another one can)" : ""}`)
-    .join(", ") || "no device";
+    .join(", ") || (goneDevices?.length ? `${goneDevices.join(", ")} (gone)` : "no device");
 
 /** An error that does not keep the source from being checked. It only notices changes later. */
 const watching = ({ state: { error } }: Subscriptions[number]): Trouble | null =>
@@ -2031,6 +2038,7 @@ const describePulled = (r: { new: number | null; since: number | null; startsAge
 const describeSubscription = (
   s: Subscriptions[number],
   fields: Record<string, { hidden?: boolean }> = {},
+  local?: { lines: string[] } | { error: true },
 ): string =>
   [
     [
@@ -2045,6 +2053,18 @@ const describeSubscription = (
       .filter(Boolean)
       .join("  "),
     ...(s.summary ? [`    ${sentenceOf(s.summary, inEnglish)}`] : []),
+    ...(local && "error" in local
+      ? ["    here: Could not check what it may use here"]
+      : (local?.lines ?? []).map((line) => `    here: ${line}`)),
+    ...(s.enabled && s.collectors.length === 0
+      ? [
+          `    ${
+            s.goneDevices?.length
+              ? `${s.goneDevices.join(", ")} ${s.goneDevices.length === 1 ? "is" : "are"} gone.`
+              : "No device does this now."
+          } Collect here: \`${program.name()} auto set ${s.id} --on here\`, or remove: \`${program.name()} auto rm ${s.id}\``,
+        ]
+      : []),
     ...s.collectors.flatMap(({ name, here, params, stopped, trouble }) => {
       const why = s.enabled ? (stopped ?? trouble ?? (here ? watching(s) : null)) : null;
       const own = Object.keys(params).length > 0 && describeValues(params);
@@ -2128,6 +2148,25 @@ async function printAutomatic(client: Client): Promise<void> {
   );
   const fieldsOf = (s: Subscriptions[number]) =>
     known.find(({ extension, id }) => extension === s.extension && id === s.source)?.params;
+  const localById = new Map<string, { lines: string[] } | { error: true }>();
+  await Promise.all(
+    subscriptions
+      .filter(
+        (s) =>
+          s.here &&
+          known.some(
+            ({ extension, id, hasLocal }) =>
+              extension === s.extension && id === s.source && hasLocal,
+          ),
+      )
+      .map(async (s) => {
+        try {
+          localById.set(s.id, { lines: await client.sourceLocal({ id: s.id }) });
+        } catch {
+          localById.set(s.id, { error: true });
+        }
+      }),
+  );
   const hasDeadlines = types.some((t) => Boolean(t.overview && t.date));
   const hasNotifiers = known.some((s) => Boolean(s.notifies));
   const hasAuthored = known.some((s) => Boolean(s.authored));
@@ -2150,7 +2189,7 @@ async function printAutomatic(client: Client): Promise<void> {
         ) {
           return false;
         }
-        const lines = items.map((s) => describeSubscription(s, fieldsOf(s)));
+        const lines = items.map((s) => describeSubscription(s, fieldsOf(s), localById.get(s.id)));
         if (isMessage) {
           lines.unshift(
             here
@@ -2419,7 +2458,17 @@ they show, and ask before the test. Only the user can read out the number in it.
       withClient(async (client, id: string, { clear, yes }: { clear?: boolean; yes?: boolean }) => {
         if (clear && !(await mayClear(await client.collected({ subscription: id }), yes))) return;
         const result = await client.unsubscribe({ id, clear, actor: actor() });
-        if (clear) print(result, () => `Removed. Deleted ${amount(result.cleared)}`);
+        const left = result.leftBehind;
+        const note = left
+          ? left.error
+            ? ` Could not clear local data on this device (${left.error}). Files may still be in ${left.dir}.`
+            : ` Its extension is not running here, so any local data stays in ${left.dir}.`
+          : "";
+        if (clear || note)
+          print(
+            result,
+            () => `${clear ? `Removed. Deleted ${amount(result.cleared)}` : "Removed."}${note}`,
+          );
       }),
     );
   for (const on of [false, true]) {

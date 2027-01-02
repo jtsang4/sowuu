@@ -138,6 +138,8 @@ const METHODS = {
   subscribe: "extensions",
   updateSubscription: editsSubscription,
   unsubscribe: "none",
+  sourceLocal: "extensions",
+  forgetSourceLocal: "extensions",
   runSubscription: "extensions",
   types: "complete",
   knownTypes: "none",

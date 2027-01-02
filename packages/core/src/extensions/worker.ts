@@ -105,6 +105,13 @@ const handlers: Handlers = {
       await new Promise((resolve) => signal.addEventListener("abort", resolve, { once: true }));
     }
   },
+  async describeLocal({ source, params }, signal) {
+    const lines = (await find(sources, source).local?.describe({ params, signal })) ?? [];
+    return lines.map((line) => String(line).trim()).filter(Boolean);
+  },
+  async forgetLocal({ source, params }, signal) {
+    await find(sources, source).local?.forget({ params, signal });
+  },
   readers: ({ notifier, params }) => find(notifiers, notifier).readers(params),
   send: ({ notifier, params, message }, signal) =>
     find(notifiers, notifier).send({ ...message, params, signal }),
@@ -305,7 +312,11 @@ function describe(): Contributions {
   };
   const all = {
     sources: [
-      ...[...sources.values()].map((s) => ({ ...s, watches: s.watch !== undefined })),
+      ...[...sources.values()].map(({ local, ...s }) => ({
+        ...s,
+        watches: s.watch !== undefined,
+        ...(local && { hasLocal: true }),
+      })),
       ...[...notifiers.values()].map(({ params, ...n }) => ({
         ...n,
         params: { ...params, shows: SHOWS },

@@ -515,3 +515,132 @@ test("Automatic shows Pause automatic runs whenever reminders can fire, even wit
     await solo.close();
   }
 });
+
+test("Automatic shows local permissions with one-step Take back, reports describe failures, and names gone devices", async () => {
+  const local = new Demo();
+  try {
+    await local.cli("desk", "init", "--root", local.root("desk"), "--name", "Desk");
+    const extDir = join(local.dir, "ext-local");
+    const failDescribe = join(local.dir, "fail-describe");
+    fs.mkdirSync(join(extDir, "src"), { recursive: true });
+    fs.writeFileSync(
+      join(extDir, "package.json"),
+      JSON.stringify({
+        name: "local-demo",
+        version: "1.0.0",
+        sowuu: {
+          title: "Local demo",
+          api: 1,
+          collector: "./src/index.ts",
+          owns: ["demo-item"],
+        },
+      }),
+    );
+    fs.writeFileSync(
+      join(extDir, "src/index.ts"),
+      `import * as fs from "node:fs";
+import { join } from "node:path";
+import { defineCollector } from "@sowuu/sdk";
+export default defineCollector((ctx) => {
+  ctx.source({
+    id: "tool", title: "Harbour tool", interval: 3600, relation: "followed", writes: "demo-item",
+    changes: async () => ({ items: [] }),
+    fetch: async () => null,
+    local: {
+      async describe() {
+        if (fs.existsSync(${JSON.stringify(failDescribe)})) throw new Error("boom");
+        const f = join(await ctx.localDir(), "allow.txt");
+        return fs.existsSync(f) ? [fs.readFileSync(f, "utf8").trim()] : [];
+      },
+      async forget() {
+        fs.rmSync(join(await ctx.localDir(), "allow.txt"), { force: true });
+      },
+    },
+  });
+});`,
+    );
+    await local.cli("desk", "ext", "add", extDir, "--yes");
+    await local.cli("desk", "auto", "add", "local-demo/tool");
+    const dataDir = join(
+      fs.realpathSync.native(local.home("desk")),
+      "extension-data",
+      "local-demo",
+    );
+    fs.mkdirSync(dataDir, { recursive: true });
+    fs.writeFileSync(
+      join(dataDir, "allow.txt"),
+      "/usr/local/bin/harbour · https://harbour.example",
+    );
+
+    // Also create a gone-device subscription (like a disconnected old iPad).
+    await local.cli("desk", "daemon", "stop");
+    const { Core } = await import("@sowuu/core/core");
+    const core = new Core(local.home("desk"));
+    core.store.put(
+      "personal/system/device/old-ipad",
+      {
+        "index.md":
+          "---\nname: Old Workshop iPad\nplatform: darwin\nversion: 0.9.2\nleft: false\n---\n",
+      },
+      { kind: "system" },
+    );
+    core.store.put(
+      "personal/system/subscription/sub-gone",
+      {
+        "index.md": [
+          "---",
+          "extension: kept",
+          "source: pages",
+          "params: {}",
+          "devices:",
+          "  - old-ipad",
+          "except: []",
+          "leaving: []",
+          "interval: 3600",
+          "relation: followed",
+          "enabled: true",
+          "---",
+          "",
+        ].join("\n"),
+      },
+      { kind: "system" },
+    );
+    await core.stop();
+
+    const { page: p } = await local.open("desk");
+    p.setDefaultTimeout(process.env.CI ? 20_000 : 8000);
+    await p.getByRole("navigation").getByRole("button", { name: "Settings" }).click();
+    await p.getByRole("tab", { name: "Automatic", selected: true }).waitFor();
+
+    // Local permission line + Take back button + confirmation dialog.
+    const toolRow = p.locator("div.min-h-14").filter({ has: p.getByText("Harbour tool") });
+    await toolRow.getByText("/usr/local/bin/harbour · https://harbour.example").waitFor();
+    await toolRow.getByRole("button", { name: "Take back" }).click();
+    const dlg = p.getByRole("dialog");
+    await dlg.getByText(/Future checks on this device will not use this/).waitFor();
+    await dlg.getByRole("button", { name: "Take back" }).click();
+    await dlg.waitFor({ state: "detached" });
+    await toolRow
+      .getByText("/usr/local/bin/harbour · https://harbour.example")
+      .waitFor({ state: "detached" });
+    expect(await toolRow.getByRole("button", { name: "Take back" }).count()).toBe(0);
+
+    // When describe fails, Automatic shows the plain fallback line instead of nothing.
+    fs.writeFileSync(failDescribe, "1");
+    await p.getByRole("tab", { name: "General", exact: true }).click();
+    await p.getByRole("tab", { name: "Automatic", exact: true }).click();
+    await toolRow.getByText("Could not check what it may use here").waitFor();
+
+    // Gone-device row names Old Workshop iPad and offers Collect here.
+    const goneRow = p.locator("div.min-h-14").filter({ has: p.getByText("Saved copies") });
+    await goneRow
+      .getByText("Old Workshop iPad is gone. Collect on this device, or remove it.")
+      .waitFor();
+    await goneRow.getByRole("button", { name: "Collect here" }).click();
+    await goneRow
+      .getByText("Old Workshop iPad is gone. Collect on this device, or remove it.")
+      .waitFor({ state: "detached" });
+  } finally {
+    await local.close();
+  }
+});

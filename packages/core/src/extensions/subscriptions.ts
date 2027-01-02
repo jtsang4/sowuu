@@ -203,6 +203,48 @@ export class Subscriptions {
     return this.#find(of)?.source.selective === true;
   }
 
+  hasLocal(of: Pick<Subscription, "extension" | "source">): boolean {
+    return this.#find(of)?.source.hasLocal === true;
+  }
+
+  /** What only this device holds for a subscription, if its source declares `local`. */
+  async describeLocal(id: string): Promise<string[]> {
+    const entry = this.#entry(id);
+    if (!entry || !this.#isHere(entry.row)) return [];
+    const found = this.#find(entry.row);
+    if (!found?.source.hasLocal) return [];
+    const params = {
+      ...split(found.source.params ?? {}, entry.row.params).shared,
+      ...this.ownParams(entry.id, this.#store.device.id),
+    };
+    return found.extension.call(
+      "collector",
+      "describeLocal",
+      { source: entry.row.source, params },
+      { timeout: 10_000 },
+    );
+  }
+
+  /** Takes back what only this device holds for a subscription. Works while paused too. */
+  async forgetLocal(id: string): Promise<void> {
+    const entry = this.#entry(id);
+    if (!entry) throw new Error("No such entry");
+    if (!this.#isHere(entry.row)) return;
+    const found = this.#find(entry.row);
+    if (!found) throw new Error(`The extension "${entry.row.extension}" is not ready`);
+    if (!found.source.hasLocal) return;
+    const params = {
+      ...split(found.source.params ?? {}, entry.row.params).shared,
+      ...this.ownParams(entry.id, this.#store.device.id),
+    };
+    await found.extension.call(
+      "collector",
+      "forgetLocal",
+      { source: entry.row.source, params },
+      { timeout: 15_000 },
+    );
+  }
+
   titleOf(of: Pick<Subscription, "extension" | "source">): string {
     return this.#find(of)?.source.title ?? `${of.extension}/${of.source}`;
   }

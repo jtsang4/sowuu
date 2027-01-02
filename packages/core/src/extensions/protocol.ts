@@ -27,8 +27,13 @@ import type { Notification } from "../notifications.ts";
 import type { Part } from "./build.ts";
 
 /** What an extension registered, without its functions. */
-export interface SourceInfo extends Omit<SourceDefinition, "changes" | "fetch" | "watch"> {
+export interface SourceInfo extends Omit<
+  SourceDefinition,
+  "changes" | "fetch" | "watch" | "local"
+> {
   watches: boolean;
+  /** This source holds device-local permissions or data that can be inspected and forgotten. */
+  hasLocal?: boolean;
   /** It brings nothing in. Sowuu gives it messages instead. */
   notifies?: boolean;
 }
@@ -79,6 +84,8 @@ export interface WorkerApi {
   }): SourceContent | null;
   /** Runs until cancelled. */
   watch(call: { source: string; params: Values; token: string }): void;
+  describeLocal(call: { source: string; params: Values }): string[];
+  forgetLocal(call: { source: string; params: Values }): void;
   readers(call: { notifier: string; params: Values }): string;
   send(call: { notifier: string; params: Values; message: Notification }): void;
   create(call: { type: string; input: Values; actor: string }): ResourceContent;

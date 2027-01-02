@@ -6,7 +6,19 @@
   import type { Client } from "@sowuu/core/ipc";
   import { brokenAt, byRole, ROLES, roleOf } from "@sowuu/core/messages";
   import { sentenceOf } from "@sowuu/core/summary";
-  import { ago, Button, count, Dialog, Menu, Row, Rows, Section, Switch, t } from "@sowuu/ui";
+  import {
+    ago,
+    Button,
+    count,
+    Dialog,
+    Menu,
+    Problem,
+    Row,
+    Rows,
+    Section,
+    Switch,
+    t,
+  } from "@sowuu/ui";
   import type { MenuItem } from "@sowuu/ui";
   import AddSource from "./AddSource.svelte";
   import Approve from "./Approve.svelte";
@@ -46,8 +58,11 @@
   let choosing = $state.raw<Source[] | null>(null);
   let adding = $state.raw<{ source: Source; replace?: ListedSubscription } | null>(null);
   let removing = $state.raw<ListedSubscription | null>(null);
+  let revoking = $state.raw<{ item: ListedSubscription; lines: string[] } | null>(null);
   let approving = $state.raw<ListedSubscription | null>(null);
   let editing = $state.raw<ListedSubscription | null>(null);
+  let localInfo = $state.raw<Record<string, { lines: string[] } | { error: true }>>({});
+  let localVersion = $state(0);
 
   const subscribe = new Task(async ({ extension, id }: Source) => {
     await call("subscribe", { extension, source: id });
@@ -56,6 +71,16 @@
   const run = new Task((id: string) => call("runSubscription", { id }));
   const turn = new Task((id: string, enabled: boolean) =>
     call("updateSubscription", { id, enabled }),
+  );
+  const collectHere = new Task((id: string) => call("updateSubscription", { id, devices: [here] }));
+  const revokeLocal = new Task(
+    async (id: string) => {
+      await call("forgetSourceLocal", { id });
+      localInfo = { ...localInfo, [id]: { lines: [] } };
+      localVersion += 1;
+      revoking = null;
+    },
+    { inForm: true },
   );
   const pauseAll = new Task(() => call("pause"));
   const notify = new Task((req: Parameters<Client["notify"]>[0]) => call("notify", req));
@@ -71,6 +96,27 @@
 
   const sourceOf = ({ extension, source }: ListedSubscription) =>
     sources.data?.find((s) => s.extension === extension && s.id === source);
+  const localTargets = $derived(
+    all.filter((item) => item.here && sourceOf(item)?.hasLocal).map((item) => item.id),
+  );
+  const localKey = $derived(`${localVersion}|${localTargets.join(",")}`);
+  $effect(() => {
+    void localKey;
+    const ids = localTargets;
+    let stale = false;
+    for (const id of ids) {
+      call("sourceLocal", { id })
+        .then((lines) => {
+          if (!stale) localInfo = { ...localInfo, [id]: { lines } };
+        })
+        .catch(() => {
+          if (!stale) localInfo = { ...localInfo, [id]: { error: true } };
+        });
+    }
+    return () => {
+      stale = true;
+    };
+  });
   const isAsked = ({ params }: Partial<Source>) =>
     Object.values(params ?? {}).some(({ hidden }) => !hidden);
 
@@ -180,10 +226,20 @@
   }
   const showsOf = (value: unknown) => SHOWS[value as keyof typeof SHOWS] ?? SHOWS.title;
 
-  function menuOf(item: ListedSubscription): MenuItem[] {
+  function menuOf(item: ListedSubscription, copyHint?: string): MenuItem[] {
     const extension = extensions.data?.find((e) => e.id === item.extension);
     const source = sourceOf(item);
     return [
+      copyHint && {
+        label: t("Copy for agent"),
+        run: () =>
+          copy(
+            t("Repair my Sowuu source {name}: {hint}", {
+              name: nameOf(item),
+              hint: copyHint.replaceAll("~/sowuu", status.data!.root),
+            }),
+          ),
+      },
       item.here &&
         item.enabled &&
         !item.blocked &&
@@ -214,38 +270,82 @@
     item.blocked === "off" ||
       (item.collectors.length > 0 && item.collectors.every((c) => c.stopped?.kind === "off")),
   )}
-  {#snippet rowDetail()}
-    <div>{detailOf(item)}</div>
-    <label
-      class={[
-        "mt-1.5 inline-flex cursor-pointer items-center gap-2 text-small",
-        (!item.enabled || isPaused || isOff) && "opacity-40",
-      ]}
-    >
-      <Switch
-        checked={!!rule && !isOff}
-        disabled={isOff}
-        label={t("Tell me right away")}
-        onchange={(now) => target && notify.run({ target, on: true, now })}
-      />
-      <span>{t("Tell me right away")}</span>
-    </label>
-    {#if rule?.why}
-      <div class="mt-0.5 text-small text-muted">{rule.why}</div>
+  {const local = $derived(localInfo[item.id])}
+  {const localLines = $derived(local && "lines" in local ? local.lines : [])}
+  {const hasLocalError = $derived(Boolean(local && "error" in local))}
+  {const hasLocalDetail = $derived(localLines.length > 0 || hasLocalError)}
+  {#snippet localDetail()}
+    {#if hasLocalError}
+      <div class="mt-1 text-small text-warn">{t("Could not check what it may use here")}</div>
+    {:else if localLines.length > 0}
+      <div class="mt-1 space-y-0.5 font-mono text-small text-muted select-text">
+        {#each localLines as line (line)}
+          <div class="[overflow-wrap:anywhere]">{line}</div>
+        {/each}
+      </div>
     {/if}
   {/snippet}
+  {#snippet rowDetail()}
+    {#if !broken}
+      <div>{detailOf(item)}</div>
+    {/if}
+    {@render localDetail()}
+    {#if target && !broken}
+      <label
+        class={[
+          "mt-1.5 inline-flex cursor-pointer items-center gap-2 text-small",
+          (!item.enabled || isPaused || isOff) && "opacity-40",
+        ]}
+      >
+        <Switch
+          checked={!!rule && !isOff}
+          disabled={isOff}
+          label={t("Tell me right away")}
+          onchange={(now) => target && notify.run({ target, on: true, now })}
+        />
+        <span>{t("Tell me right away")}</span>
+      </label>
+      {#if rule?.why}
+        <div class="mt-0.5 text-small text-muted">{rule.why}</div>
+      {/if}
+    {/if}
+  {/snippet}
+  {const goneError = $derived(
+    broken?.trouble.kind === "nobody"
+      ? item.goneDevices?.length
+        ? t("{devices} is gone. Collect on this device, or remove it.", {
+            devices: item.goneDevices.join(t(", ")),
+          })
+        : t("No device does this now. Collect on this device, or remove it.")
+      : undefined,
+  )}
   <Row
     title={nameOf(item)}
-    detail={broken ? undefined : target ? rowDetail : detailOf(item)}
+    detail={
+      broken
+        ? hasLocalDetail
+          ? localDetail
+          : undefined
+        : target || hasLocalDetail
+          ? rowDetail
+          : detailOf(item)
+    }
     error={
       broken &&
-      [devices.length > 1 && broken.name, textOf(broken.trouble)].filter(Boolean).join(" · ")
+      (goneError ??
+        [devices.length > 1 && broken.name, textOf(broken.trouble)].filter(Boolean).join(" · "))
     }
   >
     {#if offerOf(item)}
       <Button onclick={() => (approving = item)}>{t("Approve…")}</Button>
     {:else if item.notifies && source}
       <Button onclick={() => (adding = { source, replace: item })}>{t("Change…")}</Button>
+    {:else if broken?.trouble.kind === "nobody" && here}
+      <Button disabled={collectHere.busy} onclick={() => collectHere.run(item.id)}>
+        {item.notifies ? t("Send from here") : t("Collect here")}
+      </Button>
+    {:else if localLines.length > 0}
+      <Button onclick={() => (revoking = { item, lines: localLines })}>{t("Take back")}</Button>
     {:else if hint}
       <Button
         onclick={() =>
@@ -260,7 +360,7 @@
         {t("Copy for agent")}
       </Button>
     {/if}
-    <Menu label={t("More actions")} items={menuOf(item)}>
+    <Menu label={t("More actions")} items={menuOf(item, localLines.length > 0 ? hint : undefined)}>
       <Ellipsis size={15} strokeWidth={1.6} />
     </Menu>
     <!-- While everything is paused, it says what happens afterwards. When the extension is off, nothing runs. -->
@@ -418,6 +518,34 @@
 {/if}
 {#if removing}
   <RemoveSource item={removing} onclose={() => (removing = null)} />
+{/if}
+{#if revoking}
+  <Dialog
+    title={t("Take back permission for {name}?", { name: nameOf(revoking.item) })}
+    onclose={() => (revoking = null)}
+  >
+    <p class="text-muted">
+      {t(
+        "Future checks on this device will not use this until you allow it again. What is already here stays.",
+      )}
+    </p>
+    <div class="mt-3 space-y-1 rounded bg-sunken px-3 py-2 font-mono text-small select-text">
+      {#each revoking.lines as line (line)}
+        <div class="[overflow-wrap:anywhere]">{line}</div>
+      {/each}
+    </div>
+    <Problem text={revokeLocal.error} />
+    <div class="mt-5 flex justify-end gap-2">
+      <Button onclick={() => (revoking = null)}>{t("Cancel")}</Button>
+      <Button
+        kind="danger"
+        disabled={revokeLocal.busy}
+        onclick={() => revoking && revokeLocal.run(revoking.item.id)}
+      >
+        {t("Take back")}
+      </Button>
+    </div>
+  </Dialog>
 {/if}
 {#if editing}
   {const { extension, notifies } = $derived(editing)}

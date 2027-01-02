@@ -89,6 +89,8 @@ Store credentials in secrets (never in `params`, which sync and appear in `sowuu
 
 For non-secret device-local state shared between collector and scripts, use `await ctx.localDir()` (or `await localDir()` in scripts). It stays outside the context directory and never syncs; `sowuu dev reset` clears the trial copy.
 
+When a source holds device-local permissions or data beyond its parameters (such as an approved program path, local file, or samples), declare `local: { describe({ params, signal }), forget({ params, signal }) }` on `ctx.source(...)`. Settings → Automatic and `sowuu auto` query `describe` lazily and show its lines with a **Take back** button that runs `forget` (also called automatically when the subscription is removed, even while paused).
+
 ## Per-device sources and parameters
 
 Set `perDevice: true` on a source when each device has its own files (e.g. local transcripts), and prefix every ID with `${ctx.device.slug}/`. Sowuu records the `device` field automatically. Add optional `watch({ notify, signal })` to trigger `changes` immediately on file events:

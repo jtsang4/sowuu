@@ -75,6 +75,7 @@ import { Extractors } from "./extensions/extractors.ts";
 import { checkExtension } from "./extensions/check.ts";
 import type { ChangeRequest, Place } from "./extensions/perform.ts";
 import { EACH, ExtensionManager, NOBODY } from "./extensions/manager.ts";
+import { describeError } from "./extensions/protocol.ts";
 import type { HostApi, TypeInfo } from "./extensions/protocol.ts";
 import { hasFailed, Subscriptions } from "./extensions/subscriptions.ts";
 import type { SubscriptionInfo } from "./extensions/subscriptions.ts";
@@ -224,12 +225,21 @@ export interface Need extends Trouble {
   device: string | null;
 }
 
+/** Local files that could not be cleared on this device when removing a source. */
+export interface LeftBehind {
+  dir: string;
+  reason?: "missing" | "off" | "failed";
+  error?: string;
+}
+
 export interface ListedSubscription extends SubscriptionInfo {
   /** The values of `params` for people, such as the title of a note instead of its address. */
   values: string[];
   /** What it does, if its source says so. */
   summary: Summary | null;
   collectors: Collector[];
+  /** Names of devices assigned to this subscription that are no longer present here. */
+  goneDevices?: string[];
 }
 interface PossibleSource {
   subscription: ListedSubscription;
@@ -1739,7 +1749,13 @@ export class Core {
       }
       if (collectors.length === 0) {
         const kind = enabled ? "nobody" : "paused";
-        return [{ ...about, device: null, kind } satisfies Outdated];
+        const gone = enabled ? subscription.goneDevices : undefined;
+        const message = gone?.length
+          ? gone.length === 1
+            ? `${gone[0]} is gone`
+            : `${gone.join(", ")} are gone`
+          : undefined;
+        return [{ ...about, device: null, kind, ...(message && { message }) } satisfies Outdated];
       }
       return collectors.map(({ name, here, stopped }): Outdated | null => {
         const device = here ? null : name;
@@ -2640,6 +2656,7 @@ export class Core {
   #listed(s: SubscriptionInfo): ListedSubscription {
     // A destination can itself grant access to the messages.
     const params = s.notifies ? { shows: s.params.shows ?? "title" } : s.params;
+    const goneDevices = this.#goneDevices(s);
     return {
       ...s,
       params,
@@ -2651,7 +2668,17 @@ export class Core {
       ),
       values: s.notifies ? [] : this.#inWords(s, s.params),
       collectors: this.#collectors(s),
+      ...(goneDevices.length > 0 && { goneDevices }),
     };
+  }
+
+  #goneDevices(subscription: SubscriptionInfo): string[] {
+    if (subscription.devices === "all") return [];
+    const stored = this.#reports.others();
+    return subscription.devices.flatMap((device) => {
+      if (device === this.store.device.id || this.#present(device) !== NOBODY) return [];
+      return [stored.get(device)?.name ?? device];
+    });
   }
 
   /** What tells one subscription from another: the short texts among its parameters, with titles instead of addresses. */
@@ -2834,6 +2861,8 @@ export class Core {
 
   /** Whoever stopped syncing does nothing for the others any more. */
   #present(device: string): string {
+    if (device === this.store.device.id) return device;
+    if ((this.#known?.connections.length ?? this.#spaces.size) === 0) return NOBODY;
     return this.#others().get(device)?.left ? NOBODY : device;
   }
 
@@ -2980,7 +3009,17 @@ export class Core {
       const { id, title, values, enabled, devices, collectors, extension, notifies } = subscription;
       if (!enabled) continue;
       const about = { subject: "subscription", id, title, values } as const;
-      if (collectors.length === 0) needs.push({ ...about, device: null, kind: "nobody" });
+      if (collectors.length === 0) {
+        const gone = subscription.goneDevices;
+        needs.push({
+          ...about,
+          device: null,
+          kind: "nobody",
+          ...(gone?.length && {
+            message: gone.length === 1 ? `${gone[0]} is gone` : `${gone.join(", ")} are gone`,
+          }),
+        });
+      }
       const noneWorking = collectors.every((c) => c.stopped);
       for (const { name, here, leaving, trouble, stopped } of collectors) {
         if (leaving) continue;
@@ -3040,11 +3079,35 @@ export class Core {
     id: string;
     clear?: boolean;
     actor?: string;
-  }): Promise<{ cleared: number }> {
+  }): Promise<{ cleared: number; leftBehind?: LeftBehind }> {
     const { id, clear = false, actor } = request;
     const items = clear ? this.#collectedItems({ subscription: id }).items : [];
+    const sub = this.subscriptions.list().find((s) => s.id === id);
+    let leftBehind: LeftBehind | undefined;
+    if (sub?.here) {
+      if (this.extensions.whyNot(sub.extension) === "starting") await this.extensions.started();
+      const dataDir = join(fs.realpathSync.native(this.home), "extension-data", sub.extension);
+      const why = this.extensions.whyNot(sub.extension);
+      if (why === "missing" || why === "off" || why === "failed") {
+        if (fs.existsSync(dataDir)) leftBehind = { dir: dataDir, reason: why };
+      } else if (this.subscriptions.hasLocal(sub)) {
+        try {
+          await this.subscriptions.forgetLocal(id);
+        } catch (error) {
+          leftBehind = { dir: dataDir, error: describeError(error) };
+        }
+      }
+    }
     this.subscriptions.remove(id);
-    return { cleared: (await this.#clear(items, actor)).count };
+    const cleared = (await this.#clear(items, actor)).count;
+    return { cleared, ...(leftBehind && { leftBehind }) };
+  }
+  async sourceLocal({ id }: { id: string }): Promise<string[]> {
+    return this.subscriptions.describeLocal(id);
+  }
+  async forgetSourceLocal({ id }: { id: string }): Promise<void> {
+    await this.subscriptions.forgetLocal(id);
+    this.events.emit("status");
   }
   async runSubscription({ id }: { id: string }) {
     await this.extensions.waitReady();

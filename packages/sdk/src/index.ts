@@ -368,6 +368,13 @@ export interface SourceDefinition {
   ): Promise<SourceContent | null>;
   /** Optional wake-up signal. It carries no data, so a missed event costs only latency. */
   watch?(call: SourceCall & { notify: () => void }): void | Promise<void>;
+  /** What only this device holds for a source beyond its parameters, such as a right that the person gave here. */
+  local?: {
+    /** One line for each thing, in plain words: the program with its full path and for which addresses, or the file. Empty: nothing. */
+    describe(call: SourceCall): Promise<string[]>;
+    /** Takes all of it back. The next check asks again. Also called when the source is removed. */
+    forget(call: SourceCall): Promise<void>;
+  };
 }
 
 export interface ActionResult {

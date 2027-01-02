@@ -105,6 +105,25 @@ export function translateError(message: string, t: Translate): string {
   if ((match = /^No extension "([^"]+)"$/.exec(message))) {
     return t("No extension “{name}”", { name: match[1]! });
   }
+  if ((match = /^(.+) is gone$/.exec(message))) {
+    return t("{device} is gone", { device: match[1]! });
+  }
+  if ((match = /^(.+) are gone$/.exec(message))) {
+    return t("{devices} are gone", { devices: match[1]! });
+  }
+  if (
+    (match =
+      /^Permission to run `([^`]+)` is not allowed on this device\. Ask an agent to allow it again\.$/.exec(
+        message,
+      ))
+  ) {
+    return t(
+      "Permission to run `{program}` is not allowed on this device. Ask an agent to allow it again.",
+      {
+        program: match[1]!,
+      },
+    );
+  }
   return t(inWindow(message));
 }
 

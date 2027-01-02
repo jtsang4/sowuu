@@ -61,6 +61,25 @@ export default {
   "The source was removed": "来源已移除",
   "Last seen by the sync server": "上次连接同步服务器",
   "No device does this now": "现在没有设备在做这件事",
+  "{device} is gone": "{device} 已离开",
+  "{devices} are gone": "{devices} 已离开",
+  "{devices} is gone. Collect on this device, or remove it.":
+    "{devices} 已离开。可在这台设备收集，或将其移除。",
+  "No device does this now. Collect on this device, or remove it.":
+    "现在没有设备在做这件事。可在这台设备收集，或将其移除。",
+  "Collect here": "在这台设备收集",
+  "Send from here": "从这台设备发送",
+  "Take back": "收回许可",
+  "Could not check what it may use here": "无法检查这台设备允许它使用什么",
+  "Take back permission for {name}?": "收回“{name}”的许可？",
+  "Future checks on this device will not use this until you allow it again. What is already here stays.":
+    "之后这台设备上的检查将不再使用这些内容，直到你重新允许。已保存的内容会保留。",
+  "Removed, but local data on this device could not be cleared ({reason}). Files may still be in {dir}.":
+    "已移除，但这台设备上的本地数据未能清除（{reason}）。文件可能仍在 {dir}。",
+  "Removed. Its extension is not running here, so any local data stays in {dir}.":
+    "已移除。它的扩展未在这台设备运行，本地数据仍留在 {dir}。",
+  "Permission to run `{program}` is not allowed on this device. Ask an agent to allow it again.":
+    "这台设备没有运行 `{program}` 的许可。请让 Agent 重新请求允许。",
   // Sidebar and list
   Back: "后退",
   Forward: "前进",

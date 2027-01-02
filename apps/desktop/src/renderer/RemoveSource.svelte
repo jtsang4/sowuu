@@ -16,9 +16,26 @@
   const looking = $derived(call("collected", { subscription: id }).catch(() => null));
   const remove = new Task(
     async () => {
-      const { cleared } = await call("unsubscribe", { id, clear, actor: "desktop" });
+      const { cleared, leftBehind } = await call("unsubscribe", { id, clear, actor: "desktop" });
       onclose();
-      if (cleared > 0) toast(deletedCount(cleared));
+      if (leftBehind?.error) {
+        toast(
+          t(
+            "Removed, but local data on this device could not be cleared ({reason}). Files may still be in {dir}.",
+            { reason: leftBehind.error, dir: leftBehind.dir },
+          ),
+          { kind: "error" },
+        );
+      } else if (leftBehind) {
+        toast(
+          t("Removed. Its extension is not running here, so any local data stays in {dir}.", {
+            dir: leftBehind.dir,
+          }),
+          { kind: "error" },
+        );
+      } else if (cleared > 0) {
+        toast(deletedCount(cleared));
+      }
     },
     { inForm: true },
   );
