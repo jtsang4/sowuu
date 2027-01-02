@@ -106,7 +106,9 @@ test("one command lets the agents know a page, and one takes it back", async () 
   // +3: the agent section names a link, which has no character more. Shorter wordings did not lead agents to use it.
   // +125: one sentence for each skill of an extension. With the bare names, agents did not find the one that they needed.
   // +4: a line on dates in the user's own pages. Without it, 0 of 4 agents found how to let Sowuu watch them, with it 4 of 5.
-  expect(instructions.join("\n").trim().split(/\s+/).length).toBeLessThanOrEqual(1309);
+  // +10: the skills of tasks and questions say that they keep a date in mind. Asked not to let something be forgotten,
+  // 0 of 6 small agents left anything with a date before, and 4 of 6 with it.
+  expect(instructions.join("\n").trim().split(/\s+/).length).toBeLessThanOrEqual(1319);
 
   write(PAGE, `${TEXT}\nShort answers, please.\n`);
   await eventually(() => expect(read(".codex/AGENTS.md")).toContain("Short answers"));
