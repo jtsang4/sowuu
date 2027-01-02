@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { defineCollector, SourceError } from "@sowuu/sdk";
 import type { CollectorContext, SourceContent, SourceDefinition } from "@sowuu/sdk";
-import { hash } from "./convert.ts";
+import { hash, rawSection } from "./convert.ts";
 import { entriesOf } from "./details.ts";
 import { placeOf, readInput } from "./input.ts";
 import type { Input } from "./input.ts";
@@ -109,7 +109,8 @@ function source(ctx: CollectorContext, kind: Input["kind"]): SourceDefinition {
             ...(row.unread
               ? ["Incomplete: only what the list says. The rest could not be read yet."]
               : []),
-            row.body,
+            ...(row.body ? [row.body] : []),
+            ...(row.raw ? [rawSection(row.raw)] : []),
           ].join("\n\n"),
         };
         found.set(id, entry);

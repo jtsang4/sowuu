@@ -16,6 +16,8 @@ export interface Row {
   detail?: string;
   /** Why it only has what the list says. */
   unread?: string;
+  /** Raw JSON of a row with something the conversion does not know yet. */
+  raw?: string;
 }
 /** The whole text of an entry. */
 export interface Detail {
@@ -33,17 +35,27 @@ export interface Result {
   details?: Record<string, Detail>;
 }
 
+interface JsonRow {
+  raw: string;
+  alone: string;
+  forms: string[];
+  /** Field paths present on this row (even if null/blank), for detecting renamed fields (`common`). */
+  present: string[];
+  /** Whether any field on this row is null or blank. */
+  hasEmpty: boolean;
+}
 interface Input {
   forms: string[];
   /** Stands for the whole input where it does not show by itself that its list is empty. */
   unproven?: string;
-  /** How often each form occurs, where entries are not separate. */
+  /** How often each form occurs (HTML paths, or JSON field presence across rows). */
   times?: Map<string, number>;
   count?: number;
   /** How many lines there are, if each is a JSON object and can be one entry. */
   lines?: number;
   csv?: { header: string[]; records: string[][] };
   html?: Element[];
+  jsonRows?: JsonRow[];
 }
 interface Element {
   tag: string;
@@ -96,13 +108,20 @@ function table(text: string, delimiter: string): Input {
   for (const row of records)
     for (const [i, value] of row.entries()) {
       const name = header[i]!;
-      if (unit.test(name)) forms.add(hash(JSON.stringify([columns, name, value])));
-      else if (!value.trim()) forms.add(hash(JSON.stringify([columns, name])));
+      if (unit.test(name) && value.trim()) forms.add(hash(JSON.stringify([columns, name, value])));
     }
   return { csv: { header, records }, forms: [...forms], count: records.length };
 }
 
 const unit = /^(unit|units|currency)$/i;
+
+/** Formats a raw JSON row inside a fenced code block that its content cannot close. */
+export function rawSection(raw: string): string {
+  let longest = 2;
+  for (const run of raw.matchAll(/`+/g)) if (run[0].length > longest) longest = run[0].length;
+  const fence = "`".repeat(longest + 1);
+  return `This entry has something the conversion does not know yet.\n\n${fence}json\n${raw}\n${fence}`;
+}
 
 function structure(value: unknown, depth = 0): string {
   if (depth > 64) throw new Error("JSON is nested too deeply");
@@ -124,14 +143,54 @@ function structure(value: unknown, depth = 0): string {
   );
 }
 
+/** Per-field forms (path and type, or unit value) and present paths of one JSON row. */
+function rowShape(value: unknown): { forms: string[]; present: string[]; hasEmpty: boolean } {
+  const forms = new Set<string>();
+  const present = new Set<string>();
+  let hasEmpty = false;
+  function visit(v: unknown, path: string[], inArray: boolean, depth: number) {
+    if (depth > 64) throw new Error("JSON is nested too deeply");
+    if (v === null || (typeof v === "string" && !v.trim())) {
+      hasEmpty = true;
+      return;
+    }
+    if (Array.isArray(v)) {
+      forms.add(hash(JSON.stringify(["field", path, "array"])));
+      for (const item of v)
+        if (item && typeof item === "object") visit(item, [...path, "[]"], true, depth + 1);
+      return;
+    }
+    if (typeof v !== "object") {
+      const key = path.at(-1);
+      const kind = key && unit.test(key) && typeof v === "string" ? ["unit", v] : [typeof v];
+      forms.add(hash(JSON.stringify(["field", path, ...kind])));
+      return;
+    }
+    for (const [k, child] of Object.entries(v)) {
+      const next = [...path, k];
+      if (!inArray) present.add(hash(JSON.stringify(["has", next])));
+      visit(child, next, inArray, depth + 1);
+    }
+  }
+  visit(value, [], false, 0);
+  return { forms: [...forms], present: [...present], hasEmpty };
+}
+
 const plain = (text: string): Input => ({ forms: ["text"], unproven: hash(text) });
 
-function linesOf(text: string): unknown[] | undefined {
-  const lines = text.split("\n").filter((line) => line.trim());
+function linesOf(text: string): { value: unknown; raw: string }[] | undefined {
+  const lines = text
+    .split("\n")
+    .map((line) => line.trim())
+    .filter(Boolean);
   if (!lines.length) return undefined;
   try {
-    const rows = lines.map((line) => (line.startsWith("{") ? JSON.parse(line) : null));
-    return rows.every((r) => r && typeof r === "object" && !Array.isArray(r)) ? rows : undefined;
+    const rows = lines.map((raw) => (raw.startsWith("{") ? { raw, value: JSON.parse(raw) } : null));
+    return rows.every((r): r is { value: unknown; raw: string } =>
+      Boolean(r && r.value && typeof r.value === "object" && !Array.isArray(r.value)),
+    )
+      ? rows
+      : undefined;
   } catch {
     return undefined;
   }
@@ -139,27 +198,62 @@ function linesOf(text: string): unknown[] | undefined {
 
 /** JSON with one list, or other text, such as one JSON value for each line. */
 function json(text: string): Input {
-  const list = (rows: unknown[], around: unknown): Input => ({
-    forms: [...new Set([structure(around), ...rows.map((row) => structure(row))])],
-    count: rows.length,
-  });
+  const build = (
+    entries: { value: unknown; raw: string; alone: string }[],
+    around: unknown,
+  ): Input => {
+    const times = new Map<string, number>();
+    const jsonRows: JsonRow[] = entries.map(({ value, raw, alone }) => {
+      const shape = rowShape(value);
+      for (const p of shape.present) times.set(p, (times.get(p) ?? 0) + 1);
+      return { raw, alone, ...shape };
+    });
+    return {
+      forms: [hash(JSON.stringify(["around", structure(around)]))],
+      times,
+      jsonRows,
+      count: entries.length,
+    };
+  };
   const parsed = linesOf(text);
   const lines = parsed?.length;
   let value: unknown;
   try {
     value = JSON.parse(text);
   } catch {
-    return parsed ? { forms: list(parsed, []).forms, lines } : { ...plain(text), lines };
+    if (!parsed) return { ...plain(text), lines };
+    const built = build(
+      parsed.map(({ value, raw }) => ({ value, raw, alone: raw })),
+      [],
+    );
+    return { forms: built.forms, times: built.times, jsonRows: built.jsonRows, lines };
   }
-  if (Array.isArray(value)) return list(value, []);
-  const object = value as Record<string, unknown>;
-  const lists = Object.entries(object).filter((entry): entry is [string, unknown[]] =>
-    Array.isArray(entry[1]),
-  );
-  const [name, rows] = lists[0] ?? [];
-  if (lists.length !== 1 || !name || !rows || !rows.some((row) => typeof row === "object"))
-    return { forms: list([value], []).forms, lines };
-  return list(rows, { ...object, [name]: [] });
+  if (Array.isArray(value))
+    return build(
+      value.map((row) => ({ value: row, raw: JSON.stringify(row), alone: JSON.stringify([row]) })),
+      [],
+    );
+  if (value && typeof value === "object") {
+    const object = value as Record<string, unknown>;
+    const lists = Object.entries(object).filter((entry): entry is [string, unknown[]] =>
+      Array.isArray(entry[1]),
+    );
+    const [name, rows] = lists[0] ?? [];
+    if (lists.length === 1 && name && rows && rows.some((row) => row && typeof row === "object")) {
+      const around = { ...object, [name]: [] };
+      return build(
+        rows.map((row) => ({
+          value: row,
+          raw: JSON.stringify(row),
+          alone: JSON.stringify({ ...around, [name]: [row] }),
+        })),
+        around,
+      );
+    }
+  }
+  const raw = parsed?.[0]?.raw ?? JSON.stringify(value);
+  const built = build([{ value, raw, alone: raw }], []);
+  return { forms: built.forms, times: built.times, jsonRows: built.jsonRows, lines };
 }
 
 /** With `csv()`, a conversion says that the input is a table. Otherwise a comma can also be one in a sentence. */
@@ -219,7 +313,13 @@ const worked = () => {
 async function run(
   code: string,
   text: string,
-  data: Input & { list?: number; row?: Row },
+  data: {
+    csv?: Input["csv"];
+    html?: Input["html"];
+    list?: number;
+    row?: Row;
+    alone?: string[];
+  },
   call: string,
 ): Promise<unknown> {
   // One that ran out of memory or stack can be damaged. Another one takes two milliseconds.
@@ -279,9 +379,10 @@ const isDay = (day: string) => {
 
 function validate(
   value: unknown,
-  { count, lines }: Input,
+  { count, lines }: Pick<Input, "count" | "lines">,
   allowEmpty: boolean,
   keys = new Set<string>(),
+  allowBlankBody = false,
 ): Row[] {
   if (!Array.isArray(value)) throw new Error("items must return a list");
   if (!value.length && !allowEmpty) throw new Error("Unexpected empty list");
@@ -292,15 +393,16 @@ function validate(
     const { id, title: said, body, date, detail } = (item ?? {}) as Partial<Row>;
     // It becomes one line in lists and in a terminal.
     const title = typeof said === "string" ? said.replace(/[\s\p{Cc}]+/gu, " ").trim() : "";
+    const text = allowBlankBody && (body === undefined || body === null) ? "" : body;
     if (
       typeof id !== "string" ||
       !id.trim() ||
       /\p{Cc}|^(undefined|null|NaN)$/u.test(id) ||
       !title ||
       /\b(undefined|NaN)\b/.test(title) ||
-      typeof body !== "string" ||
-      !body.trim() ||
-      /\b(undefined|NaN)\b/.test(body) ||
+      typeof text !== "string" ||
+      (!allowBlankBody && !text.trim()) ||
+      /\b(undefined|NaN)\b/.test(text) ||
       (date !== undefined &&
         (typeof date !== "string" ||
           !/^\d{4}-\d\d-\d\d(?:T|$)/.test(date) ||
@@ -312,7 +414,13 @@ function validate(
       throw new Error(`Entry ${i + 1} needs a string as detail, the id for the second command`);
     if (keys.has(id)) throw new Error("Duplicate id");
     keys.add(id);
-    return { id, title, body, ...(date !== undefined && { date }), ...(detail && { detail }) };
+    return {
+      id,
+      title,
+      body: text,
+      ...(date !== undefined && { date }),
+      ...(detail && { detail }),
+    };
   });
 }
 
@@ -352,39 +460,99 @@ export async function convert(
     // The first one has the same forms as the only one of another source.
     const named = (form: string) => (list ? `${list}:${form}` : form);
     let input = prepare(part, asTable);
-    const answer = await run(code, part, { ...input, list }, "items(sourceText, data.list)");
+    const answer = await run(
+      code,
+      part,
+      { csv: input.csv, html: input.html, list },
+      "items(sourceText, data.list)",
+    );
     // Lines that only look like a table, such as an export with a heading above it.
     if (input.csv && !asTable && Array.isArray(answer) && answer.length !== input.count)
       input = plain(part);
     // Of several lists, one can be empty from the beginning. Later this is held back.
     const isOne = lists.length > 1 && !allowEmpty;
     const mayBeEmpty = allowEmpty || (isOne && (!previous || seen.has(named("empty"))));
-    const rows = validate(answer, input, mayBeEmpty, keys);
-    const forms = [
+    const allowBlankBody = Boolean(previous && input.jsonRows?.length);
+    const rows = validate(answer, input, mayBeEmpty, keys, allowBlankBody);
+    const listForms = [
       ...input.forms,
       ...(!rows.length && input.unproven ? [input.unproven] : []),
       ...(!rows.length && isOne ? ["empty"] : []),
     ].map(named);
+    const rowForms = [...new Set(input.jsonRows?.flatMap((row) => row.forms.map(named)) ?? [])];
+    const common = previous?.common?.filter((form) =>
+      list ? form.startsWith(`${list}:`) : !form.includes(":"),
+    );
+    let isFromEmpty = false;
     if (previous) {
-      const has = new Set(forms);
-      const common = previous.common?.filter((form) =>
-        list ? form.startsWith(`${list}:`) : !form.includes(":"),
-      );
-      // Growing from an empty text list into JSON lines is no change; losing a line or adding a field is.
-      const isFromEmpty =
-        !previous.rows.length && rows.length === input.lines && seen.has(named("text"));
+      const has = new Set([...listForms, ...[...(input.times?.keys() ?? [])].map(named)]);
+      // Growing from an empty text list into JSON lines is no change; losing a line is.
+      isFromEmpty = !previous.rows.length && rows.length === input.lines && seen.has(named("text"));
       const dropped = Boolean(input.lines && rows.length < input.lines && !seen.has(named("text")));
       if (
         dropped ||
-        (!isFromEmpty && forms.some((form) => !seen.has(form))) ||
+        (!isFromEmpty && listForms.some((form) => !seen.has(form))) ||
         (rows.length && common?.some((form) => !has.has(form)))
       )
         throw new Error("Input structure changed");
+      if (input.jsonRows?.length && !isFromEmpty) {
+        const unknown = input.jsonRows.filter((row) =>
+          row.forms.some((form) => !seen.has(named(form))),
+        );
+        const emptyIds = new Set(rows.filter((row) => !row.body.trim()).map((row) => row.id));
+        if (unknown.length || emptyIds.size) {
+          const unknownSet = new Set(unknown);
+          const prefix = list ? `${list}:` : "";
+          const commonPlain = common?.map((c) => (prefix ? c.slice(prefix.length) : c)) ?? [];
+          const extra = emptyIds.size
+            ? input.jsonRows.filter(
+                (row) =>
+                  !unknownSet.has(row) &&
+                  (row.hasEmpty ||
+                    commonPlain.some((c) => !row.present.includes(c)) ||
+                    input.jsonRows!.length <= 200),
+              )
+            : [];
+          const candidates = [...unknown, ...extra];
+          const byId = new Map(rows.map((row) => [row.id, row]));
+          const mapped = (await run(
+            code,
+            part,
+            { list, alone: candidates.map((row) => row.alone) },
+            `data.alone.map((t) => { const r = items(t, data.list); return Array.isArray(r) && r.length === 1 && r[0] && typeof r[0].id === "string" ? r[0].id : null })`,
+          )) as (string | null)[];
+          if (!Array.isArray(mapped) || mapped.length !== candidates.length)
+            throw new Error("Input structure changed");
+          const matched = new Set<string>();
+          for (let i = 0; i < candidates.length; i++) {
+            const id = mapped[i];
+            const target = typeof id === "string" ? byId.get(id) : undefined;
+            if (i < unknown.length) {
+              if (!target || matched.has(id!)) throw new Error("Input structure changed");
+              matched.add(id!);
+              target.raw = candidates[i]!.raw;
+            } else if (target && emptyIds.has(id!) && !target.raw) {
+              target.raw = candidates[i]!.raw;
+            }
+          }
+        }
+      }
+      const bad = rows.findIndex((row) => !row.body.trim() && !row.raw);
+      if (bad !== -1)
+        throw new Error(
+          `Entry ${bad + 1} needs a string id, title and body, and an ISO date if given`,
+        );
     }
     all.rows.push(...rows);
-    all.forms.push(...forms);
+    all.forms.push(
+      ...listForms,
+      ...(!previous || isFromEmpty ? rowForms : rowForms.filter((form) => seen.has(form))),
+    );
+    const total = input.jsonRows ? input.jsonRows.length : rows.length;
+    const prevCommon = new Set(common ?? []);
     for (const [form, n] of input.times ?? [])
-      if (rows.length && n >= rows.length) all.common.push(named(form));
+      if (rows.length && n >= total && (!prevCommon.size || prevCommon.has(named(form))))
+        all.common.push(named(form));
   }
   const { rows } = all;
   if (!rows.length && !allowEmpty) throw new Error("Unexpected empty list");
@@ -398,12 +566,27 @@ export async function convert(
 
 /** What `detail(text, row)` makes of the whole text of an entry replaces what the list said. */
 export async function complete(code: string, row: Row, text: string): Promise<Row> {
-  const data = { ...prepare(text, false), row };
+  const base: Row = {
+    id: row.id,
+    title: row.title,
+    body: row.body,
+    ...(row.date !== undefined && { date: row.date }),
+    ...(row.detail && { detail: row.detail }),
+  };
+  const input = prepare(text, false);
+  const data = { csv: input.csv, html: input.html, row: base };
   const call = "[detail(sourceText, data.row), detail(sourceText, data.row)]";
   const [more, again] = (await run(code, text, data, call)) as unknown[];
   if (!more || typeof more !== "object")
     throw new Error("detail must return what replaces the title, date or body");
   if (JSON.stringify(more) !== JSON.stringify(again))
     throw new Error("The same input gave different entries.");
-  return validate([{ ...row, ...more, id: row.id, detail: row.detail }], { forms: [] }, false)[0]!;
+  const done = validate(
+    [{ ...base, ...more, id: row.id, detail: row.detail }],
+    {},
+    false,
+    undefined,
+    Boolean(row.raw),
+  )[0]!;
+  return row.raw ? { ...done, raw: row.raw } : done;
 }
