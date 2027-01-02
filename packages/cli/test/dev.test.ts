@@ -47,7 +47,8 @@ function run(
           log: log.trim(),
         }),
     );
-    child.stdin!.end(input);
+    // It can be over before it reads anything, which its exit code says already.
+    child.stdin!.on("error", () => {}).end(input);
   });
 }
 const dev = (cwd: string, ...args: string[]) => run(cwd, ["dev", ...args]);

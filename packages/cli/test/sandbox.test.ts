@@ -43,7 +43,7 @@ const start = (command: string, args: string[], more: NodeJS.ProcessEnv = {}) =>
     const child = execFile(command, args, options, (error, out, err) =>
       done({ code: error ? Number(error.code) : 0, out, err }),
     );
-    child.stdin?.end("{}");
+    child.stdin?.on("error", () => {}).end("{}");
   });
 type Way = (...args: string[]) => Promise<Result>;
 const outside: Way = (...args) => start(process.execPath, [CLI, ...args]);
