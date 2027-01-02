@@ -1218,8 +1218,8 @@ test("a page shows what the person wrote about it, and a link finds their words"
       `Check whether ${uri} still fits the code.`,
     ]);
   });
-  // Nothing stands there twice.
-  expect(await main.getByText("Referred to by").count()).toBe(0);
+  // Nothing stands there twice, once both lists know the same sessions.
+  await main.getByText("Referred to by").waitFor({ state: "detached" });
   await theirs.getByRole("button", { name: "Show all of it" }).click();
   await theirs.getByText("No clocks, please.").waitFor();
   await theirs.getByText("Leave out everything about accounts.").waitFor();
