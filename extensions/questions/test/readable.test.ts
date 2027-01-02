@@ -118,9 +118,10 @@ test("two answers in the same second keep their exact millisecond order, beside 
 
 test("go-on description stands on its own in English and Chinese without a dangling device reference", () => {
   const collector = fs.readFileSync(new URL("../src/collector.ts", import.meta.url), "utf8");
-  const zh = JSON.parse(
-    fs.readFileSync(new URL("../zh.json", import.meta.url), "utf8"),
-  ) as Record<string, string>;
+  const zh = JSON.parse(fs.readFileSync(new URL("../zh.json", import.meta.url), "utf8")) as Record<
+    string,
+    string
+  >;
   const match = /id:\s*"go-on"[\s\S]*?description:\s*"([^"]+)"/.exec(collector);
   expect(match).not.toBeNull();
   const description = match![1]!;
