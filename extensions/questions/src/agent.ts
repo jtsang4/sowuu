@@ -106,7 +106,7 @@ const QUESTION = object({
 });
 type FollowUp = Record<string, string | string[]>;
 
-type Settled = { card: string; because: string };
+type Settled = { card: string; because: string; happened?: boolean };
 const RESULT = object({
   result: text(
     "What you did and what the person has to know now, in one or two sentences in their language. They have not seen your work. A program shows your questions beside it, so do not promise any here",
@@ -117,6 +117,9 @@ const RESULT = object({
     items: object({
       card: text("Path of another open or missed question that nobody has to answer any more"),
       because: text("What settled it and where that stands, in one sentence for the person"),
+      happened: yesOrNo(
+        "Whether you read that what the card asks for has really happened. Not if only its time has passed",
+      ),
     }),
   },
 });
@@ -143,11 +146,13 @@ export async function goOn(question: Resource, call: Call, signal: AbortSignal):
       ...job,
       task,
     });
-    for (const { card, because } of settled) {
+    for (const { card, because, happened } of settled) {
       if (!card.trim() || !because.trim()) continue;
       const target = await addressOf(card, root, resources).catch(() => null);
       if (!target || target === uri) continue;
-      if ((await resources.read(target))?.meta.status !== "open") continue;
+      const other = await resources.read(target);
+      // Otherwise a missed one stays where the person sees that nothing was done.
+      if (other?.meta.status !== "open" || (isOver(other.meta) && !happened)) continue;
       await resources.update(target, takeBack(because.trim())).catch(() => {});
     }
     let refused = await fileAll(questions, question, root, signal);
@@ -257,8 +262,8 @@ async function taskFrom(question: Resource, { resources, skillDir }: Call): Prom
 - The answer decides what was asked; it never approves anything external, irreversible, or paid. Return a card with a step and exact text for that. You cannot do it yourself.
 - Keep lasting preferences in the person's words, linked to [${question.title.replace(/[[\]]/g, "")}](${question.uri}), following their arrangement. Never edit the instruction page that this serves. Without a clear place, leave it in the answer and note it in result. Record a standing permission only if explicitly given with scope.
 - Ask only what follows from this card and changes what the person must do now (at most three; usually none). Skip guesses, unrequested outreach, and reversible updates nobody asked for; use real dates, not “today”.
-- Never duplicate an open card. Replace one only if a yes would now do the wrong thing (or a missed deadline did harm), naming it in replaces.
-- If another open or missed card is settled, unnecessary, too early, or its moment passed, list it in settled with a one-sentence because.`,
+- Never duplicate an open card. Replace one only if a yes would now do the wrong thing, naming it in replaces. Replace a missed one if its matter still needs the person, and say first what was not done.
+- If another open card is settled, unnecessary or too early, list it in settled with a one-sentence because. A missed one only if what it asks for has happened; else the person has to see that nothing was done.`,
     `How to ask:\n${howToAsk}`,
   ]
     .filter(Boolean)

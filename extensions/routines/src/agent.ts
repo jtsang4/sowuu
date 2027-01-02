@@ -54,7 +54,7 @@ const question = {
 };
 type Lists = "about" | "instead" | "replaces";
 export type Question = { [K in keyof typeof question]: K extends Lists ? string[] : string };
-type Settled = { card: string; because: string };
+type Settled = { card: string; because: string; happened?: boolean };
 type Result = {
   title: string;
   report: string;
@@ -75,6 +75,11 @@ const schema = object({
     items: object({
       card: text("Address of an open or missed card that nobody has to answer any more"),
       because: text("What settled it and where that stands, in one sentence for the person"),
+      happened: {
+        type: "boolean",
+        description:
+          "Whether you read that what the card asks for has really happened. Not if only its time has passed",
+      },
     }),
   },
 });
@@ -232,7 +237,7 @@ Make only reversible edits to the person's own content here; leave the wish, rep
 Return a short report with a one-sentence title, most important questions first. Never claim a card or draft is waiting unless it fits in the open slots. Sowuu lists changed files. Leave title and report empty if nothing needs attention; never report all is well.
 Ask only what they must decide now: don't ask early while inputs can change, or for reversible unrequested steps. Give enough context for someone new, with real dates (never “today”/“tomorrow”), quoted evidence, and sowuu:// addresses in about (#file when useful).
 One event has one card. Open cards below come from any agent; never duplicate one or echo it in the report. Another matter on the same page gets its own.
-Put an open or missed card into settled if it is done, unnecessary, too early, or its moment passed. Replace an open card only if a yes would now do the wrong thing (not because something else is also needed), or if a missed deadline did harm and needs action now; because says what changed and where that stands. Leave unsure missed cards. Read any card ending with … before building on it.
+Put an open card into settled if it is done, unnecessary or too early. Replace it only if a yes would now do the wrong thing (not because something else is also needed). Put a missed card there only if what it asks for has happened; else the person has to see that nothing was done. Replace it if its matter still needs them, and say first what was not done. because says what changed and where that stands. Read any card ending with … before building on it.
 If an agreed step failed, re-propose it only when you change what was missing, noting only that difference.
 They have five minutes. Say each thing once on a card, and keep outgoing messages short and complete.
 Keep title, instead and otherwise free of paths, code and addresses. Name in title anything a yes gives up. Give otherwise, and in next what a fresh agent needs.
@@ -573,12 +578,14 @@ export async function work(
   ].join("\n");
   const result = await services.agent(root, task, signal);
   const parts = [result.report, result.notice ?? ""];
-  for (const { card, because } of result.settled) {
+  for (const { card, because, happened } of result.settled) {
     signal.throwIfAborted();
     const q = known.get(card);
     if (!q || !because.trim()) continue;
     // An answer that came during the run counts, and somebody goes on from it.
-    if ((await ctx.resources.read(q.uri))?.meta.status !== "open") continue;
+    const current = statusOf((await ctx.resources.read(q.uri))?.meta ?? {});
+    // Otherwise a missed one stays where the person sees that nothing was done.
+    if (current !== "open" && !(current === "missed" && happened)) continue;
     try {
       await services.withdraw(root, q, because.trim(), signal);
     } catch {

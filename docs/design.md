@@ -576,7 +576,8 @@ after a failed check.
   per device and shifts the sidebar out of green `Synced`. `sowuu status` reports the same in the same words.
 - **Deduplication and ordering.** Waiting items, missed deadlines, and conflicts are omitted from the changes section
   below; conflicts open for comparison before answering; missed deadlines stay in a quiet 7-day section at the bottom
-  and never enter the headline. Waiting items order by soonest `date`, then oldest resource (`overdue` types stay
+  and never enter the headline. An agent in the background closes a missed card only if what it asks for has happened, so
+  that the person learns what was not done. Waiting items order by soonest `date`, then oldest resource (`overdue` types stay
   waiting and marked after their date; other types move to missed; closed items ignore `date`). Non-card items with
   `overdue` dates show in a quiet section when due today, tomorrow, or overdue (soonest first, then overdue, up to 4
   shown) and never enter the headline count. Turning an extension off warns how many waiting or overdue items it would

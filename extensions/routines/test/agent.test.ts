@@ -377,16 +377,20 @@ test("next run files waiting drafts when room opens, or after settling, and re-c
   expect(res2.waiting).toBeUndefined();
 });
 
-test("news takes back a card that nobody has to answer any more, whoever asked, and never one with an answer", async () => {
+test("news takes back a card that nobody has to answer any more, whoever asked, and never one with an answer or that was missed", async () => {
   const question = (name: string, from = wish.uri) => ({
     title: `Question ${name}`,
     uri: `sowuu://personal/question/${name}`,
     dir: `/context/personal/question/${name}`,
-    meta: { from, status: "open" },
+    meta: { from, status: "open" } as Record<string, string>,
     files: [],
   });
   const all = ["moot", "stuck", "answered", "kept"].map((name) => question(name));
   const foreign = question("foreign", "sowuu://personal/note/other");
+  // Nothing was done by then, and only the person can know whether that is fine.
+  const missed = question("missed");
+  const until = new Date(Date.now() - 3600_000).toISOString();
+  all.push({ ...missed, meta: { ...missed.meta, until } });
   let isOver = false;
   const ctx = {
     resources: {
@@ -408,7 +412,7 @@ test("news takes back a card that nobody has to answer any more, whoever asked, 
       report: "",
       questions: [],
       settled: [
-        ...[foreign, all[0]!, all[1]!, all[2]!].map(({ uri }) => ({
+        ...[foreign, all[0]!, all[1]!, all[2]!, missed].map(({ uri }) => ({
           card: uri,
           because: "Rosa wrote.",
         })),
@@ -778,7 +782,7 @@ test("a card that takes the place of another needs no place of its own", async (
   expect(ask).toHaveBeenCalledWith(expect.any(String), wish.uri, next, signal);
 });
 
-test("recently expired open cards are shown to the routine as missed and can be withdrawn", async () => {
+test("recently expired open cards are shown to the routine as missed and can be withdrawn if the matter is done", async () => {
   vi.useFakeTimers({ toFake: ["Date"], now: new Date(2027, 2, 4, 16, 40) });
   onTestFinished(() => void vi.useRealTimers());
   const recent = {
@@ -813,7 +817,13 @@ test("recently expired open cards are shown to the routine as missed and can be 
       title: "",
       report: "",
       questions: [],
-      settled: [{ card: recent.uri, because: "Pete fitted the cylinder and Jess has hot water." }],
+      settled: [
+        {
+          card: recent.uri,
+          because: "Pete fitted the cylinder and Jess has hot water.",
+          happened: true,
+        },
+      ],
     };
   });
   const takeBack = vi.fn(async () => {});
@@ -976,7 +986,7 @@ Make only reversible edits to the person's own content here; leave the wish, rep
 Return a short report with a one-sentence title, most important questions first. Never claim a card or draft is waiting unless it fits in the open slots. Sowuu lists changed files. Leave title and report empty if nothing needs attention; never report all is well.
 Ask only what they must decide now: don't ask early while inputs can change, or for reversible unrequested steps. Give enough context for someone new, with real dates (never “today”/“tomorrow”), quoted evidence, and sowuu:// addresses in about (#file when useful).
 One event has one card. Open cards below come from any agent; never duplicate one or echo it in the report. Another matter on the same page gets its own.
-Put an open or missed card into settled if it is done, unnecessary, too early, or its moment passed. Replace an open card only if a yes would now do the wrong thing (not because something else is also needed), or if a missed deadline did harm and needs action now; because says what changed and where that stands. Leave unsure missed cards. Read any card ending with … before building on it.
+Put an open card into settled if it is done, unnecessary or too early. Replace it only if a yes would now do the wrong thing (not because something else is also needed). Put a missed card there only if what it asks for has happened; else the person has to see that nothing was done. Replace it if its matter still needs them, and say first what was not done. because says what changed and where that stands. Read any card ending with … before building on it.
 If an agreed step failed, re-propose it only when you change what was missing, noting only that difference.
 They have five minutes. Say each thing once on a card, and keep outgoing messages short and complete.
 Keep title, instead and otherwise free of paths, code and addresses. Name in title anything a yes gives up. Give otherwise, and in next what a fresh agent needs.

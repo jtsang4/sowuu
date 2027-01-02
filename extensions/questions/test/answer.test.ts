@@ -246,19 +246,24 @@ test("the status tells what waits for the person from what they decided and nobo
   expect(status.find((line) => line.includes(laptop.at(short)))).toMatch(/^Waiting: /);
 });
 
-test("go-on sees recently expired open questions and can withdraw one that an answer settled", async () => {
+test("go-on withdraws a question that an answer settled, and a missed one only if what it asks for has happened", async () => {
   const primary = await askForTime(laptop);
-  const expired = await askForTime(laptop, {
-    until: new Date(place.now() + 60 * 60_000).toISOString(),
-  });
+  const until = new Date(place.now() + 60 * 60_000).toISOString();
+  const expired = await askForTime(laptop, { until });
+  const tooLate = await askForTime(laptop, { until });
   place.advance(61 * 60_000);
   await answer(laptop, primary, "Done, Jo already knows.");
   agentSays(place, {
-    result: "Noted and withdrew the expired follow-up.",
+    result: "Noted.",
     questions: [],
-    settled: [{ card: laptop.at(expired), because: "Jo already knows the time." }],
+    settled: [
+      { card: laptop.at(expired), because: "Jo already knows the time.", happened: true },
+      { card: laptop.at(tooLate), because: "The time for it has passed.", happened: false },
+    ],
   });
   await goOn(laptop, primary);
   expect(asked(place)[0]!.prompt).toContain("(missed)");
   expect((await laptop.question(expired)).meta.status).toBe("withdrawn");
+  // Nothing was done by then, so it stays below the missed deadlines.
+  expect((await laptop.question(tooLate)).meta.status).toBe("open");
 });
