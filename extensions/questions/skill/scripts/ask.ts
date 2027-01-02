@@ -62,7 +62,7 @@ const input = {
   "step-with": {
     type: "string",
     description:
-      "The program, skill or connection on this computer that can do it, as the page about this computer names it. Leave it out if nothing here can",
+      "The single program, skill or connection on this computer that does this card's whole act, as the page about this computer names it. One approval runs one program only; file a second card now for another program, worded so either can be approved first. Leave it out if nothing here can",
   },
   "step-text": {
     type: "text",

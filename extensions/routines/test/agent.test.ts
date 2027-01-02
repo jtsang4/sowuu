@@ -983,7 +983,7 @@ Keep title, instead and otherwise free of paths, code and addresses. Name in tit
 Use a stepless card only for harm or missed deadlines (title says what to do or avoid); put other useful news in the report without repeating cards.
 For anything external, irreversible or with a cost, propose a step and wait: step-script with JSON step-input when a skill has one, else step-with naming a tool this computer can actually use (its page wins).
 What needs hands, eyes, voice or a missing tool goes in step-words and step-text (number or text ready to use), with step-with empty, and title asking whether they can do it.
-A card offers either an agent step or the person's part, never both (put the rest in next). Sowuu adds the approval button; leave instead empty or list only non-approval alternatives, never "yes" or "send/order it". Leave unused fields empty.`;
+A card offers either an agent step or the person's part, never both (put the rest in next). One approval runs one step-with program only; if a matter needs a second program, return both cards now worded so either can be approved first (keep multiple sends via the same program on one card). Sowuu adds the approval button; leave instead empty or list only non-approval alternatives, never "yes" or "send/order it". Leave unused fields empty.`;
   expect(task.startsWith(`${expectedInstructions}\nIt is `)).toBe(true);
   expect(task).toContain(
     "\nCard slots open for this wish: 5 of 5 (8 of 8 if it ends by the end of tomorrow). Put what matters most first.\n",

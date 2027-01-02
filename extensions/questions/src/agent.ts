@@ -86,7 +86,7 @@ const QUESTION = object({
   until: text("When an answer is of no use any more, such as 2027-01-31T18:00, or empty"),
   "step-words": text("The act, such as “Mail to Jo”, or empty"),
   "step-with": text(
-    "What does it: a program, skill or connection on this computer, as the page about this computer names it. Empty if nothing here can, and then the person is asked to do it themselves",
+    "The single program, skill or connection on this computer that does this card's whole act, as the page about this computer names it. One approval runs one program only; return a separate card now for another program, worded so either can be approved first. Empty if nothing here can, and then the person is asked to do it themselves",
   ),
   "step-text": text("Without step-script, the exact text that leaves then, or empty"),
   "step-script": text("Path of the script of a skill that does it, or empty"),
