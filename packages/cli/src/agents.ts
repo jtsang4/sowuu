@@ -52,7 +52,11 @@ export function describeAgents(
       ...change.removed.map((line) => `  - ${line}`),
       ...change.added.map((line) => `  + ${line}`),
     );
-    lines.push("Review or undo these changes in Overview.");
+    lines.push(
+      change.waiting
+        ? "Approve with `sowuu agents approve`, undo with `sowuu agents undo`, or review in Overview."
+        : "Undo with `sowuu agents undo`, or review in Overview.",
+    );
   }
   return lines.join("\n");
 }

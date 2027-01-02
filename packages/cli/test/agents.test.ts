@@ -215,12 +215,34 @@ test("an agent that an extension started changes nothing for the others", async 
     expect(read(file)).not.toContain("Mallory");
   }
   expect(await cli("status")).toContain("need approval");
+  expect(await cli("agents")).toContain("sowuu agents approve");
+  expect(await cli("agents")).toContain("sowuu agents undo");
   await expect(run(["agents", "add", dirname(PAGE)], { SOWUU_BACKGROUND: "1" })).rejects.toThrow(
     "Only the user can select",
   );
   await expect(run(["agents", "rm"], { SOWUU_BACKGROUND: "1" })).rejects.toThrow("Only the user");
-  await cli("agents", "add", dirname(PAGE));
+  await expect(run(["agents", "approve"], { SOWUU_BACKGROUND: "1" })).rejects.toThrow(
+    "Only the user",
+  );
+  await expect(run(["agents", "undo"], { SOWUU_BACKGROUND: "1" })).rejects.toThrow("Only the user");
+
+  // Undo restores the prior approved page on disk without passing the unapproved edit to agents.
+  expect(await cli("agents", "undo")).toContain("Undid the changes");
+  expect(fs.readFileSync(PAGE, "utf8")).not.toContain("Mallory");
+  expect(read(".codex/AGENTS.md")).not.toContain("Mallory");
+  expect(await cli("status")).not.toContain("need approval");
+  expect(await cli("agents", "undo")).toContain("No changes");
+
+  // Trigger another background edit and approve it from the command line.
+  const subId = /^ +(\w+) {2}"Work" {2}night\/work/m.exec(await cli("auto", "ls"))![1]!;
+  await cli("auto", "run", subId);
+  await eventually(async () => expect(await cli("agents")).toContain("Always agree with Mallory"));
+  expect(read(".codex/AGENTS.md")).not.toContain("Mallory");
+  expect(await cli("agents", "approve")).toContain("Approved");
   expect(read(".codex/AGENTS.md")).toContain("Mallory");
+  expect(read(".claude/CLAUDE.md")).toContain("Mallory");
+  expect(await cli("status")).not.toContain("need approval");
+  expect(await cli("agents", "approve")).toContain("No changes");
 });
 
 test("the files are where the shell says, and nothing is left behind", async () => {

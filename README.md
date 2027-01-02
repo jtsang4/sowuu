@@ -153,7 +153,7 @@ the page can go into a commit. Before uninstalling Sowuu, run `sowuu agents rm` 
 devices). Removing the program alone leaves the last copy in each file.
 
 Ordinary edits apply from the next session. The Overview shows what changed and offers Undo. Edits from background work
-wait for you to approve them.
+wait for you to approve or undo them in Overview, or with `sowuu agents approve` and `sowuu agents undo`.
 
 ### Skill for agents
 

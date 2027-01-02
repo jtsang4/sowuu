@@ -296,6 +296,8 @@ const TRIED: Record<
   agents: { reads: [[]] },
   "agents add": { asks: [[at("note/boiler"), "--all"], ["--no-page"]] },
   "agents rm": { asks: [["--all"]] },
+  "agents approve": { asks: [[]] },
+  "agents undo": { asks: [[]] },
   "agents tools": { not: "reads only PATH and local agent directories without opening Sowuu" },
   run: {
     reads: [

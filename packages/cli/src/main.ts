@@ -2900,6 +2900,50 @@ agents
       );
     }),
   );
+agents
+  .command("approve")
+  .description("Approve pending changes to the page for agents")
+  .action(
+    withClient(async (client) => {
+      if (inBackground())
+        throw new Error("Only the user can approve changes to the page for agents");
+      if (reader) throw new OutOfReach();
+      const known = await client.agents();
+      const change = known.page?.change;
+      if (!change) {
+        return print(withPlace(known), () => "No changes to the page are waiting.");
+      }
+      await client.acceptNote({ revision: change.revision });
+      const updated = await client.agents();
+      print(withPlace(updated), () =>
+        change.waiting
+          ? [
+              "Approved. Your agents will read the updated page in their next conversation.",
+              ...updated.devices.flatMap(describeDevice),
+            ].join("\n")
+          : "Dismissed.",
+      );
+    }),
+  );
+agents
+  .command("undo")
+  .description("Undo the latest change to the page for agents")
+  .action(
+    withClient(async (client) => {
+      if (inBackground()) throw new Error("Only the user can undo changes to the page for agents");
+      if (reader) throw new OutOfReach();
+      const known = await client.agents();
+      const change = known.page?.change;
+      if (!change) {
+        return print(withPlace(known), () => "No changes to the page to undo.");
+      }
+      await client.undoNote({ revision: change.revision, actor: actor() });
+      const updated = await client.agents();
+      print(withPlace(updated), () =>
+        ["Undid the changes to the page.", ...updated.devices.flatMap(describeDevice)].join("\n"),
+      );
+    }),
+  );
 
 agents
   .command("tools [names...]")
