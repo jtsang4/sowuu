@@ -109,7 +109,7 @@ export function prefixAt(root: string, given: string): string {
     return path.includes("/") ? inSpace(path) : path;
   }
   const path = within(root, text);
-  if (path === null) throw new Error(`${text} is not in the context directory, ${root}`);
+  if (path === null) throw new Error(`${text} is not in the Sowuu folder, ${root}`);
   return withoutIndex(path);
 }
 

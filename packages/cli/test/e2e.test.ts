@@ -949,7 +949,7 @@ test("content is named by its directory, from wherever somebody is", async () =>
   );
   await expect(laptop.cli("undelete", laptop.root)).rejects.toThrow("That would be everything");
   await expect(laptop.cli("read", "plan")).rejects.toThrow("There can be no content at plan");
-  await expect(laptop.cli("ls", dir)).rejects.toThrow("is not in the context directory");
+  await expect(laptop.cli("ls", dir)).rejects.toThrow("is not in the Sowuu folder");
   await expect(laptop.cli("read", join(laptop.root, "personal/note/none"))).rejects.toThrow(
     "There is no content at",
   );

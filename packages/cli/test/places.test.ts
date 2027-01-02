@@ -58,7 +58,7 @@ test("a short address means the same whatever exists, so that a command given tw
   process.chdir(join(dir, "project"));
   expect(uriAt(root, "todo/k3f9x2")).toBeNull();
   expect(prefixAt(root, "todo")).toBe("todo");
-  expect(() => prefixAt(root, "./todo")).toThrow("is not in the context directory");
+  expect(() => prefixAt(root, "./todo")).toThrow("is not in the Sowuu folder");
   // In a path, # belongs to the name, and not to one that is similar.
   at("My context/personal/todo/k3f9x2#old");
   for (const text of [join(root, "personal/todo/k3f9x2#old"), "todo/k3f9x2#old"])
@@ -122,7 +122,7 @@ test("shortPath turns short context paths into personal/... and leaves explicit 
   expect(prefixAt(root, "sowuu://personal/todo")).toBe("personal/todo");
   expect(prefixAt(root, join(root, "personal/todo"))).toBe("personal/todo");
   expect(prefixAt(root, root)).toBe("");
-  expect(() => prefixAt(root, dir)).toThrow("is not in the context directory");
+  expect(() => prefixAt(root, dir)).toThrow("is not in the Sowuu folder");
 });
 
 test("only a value that is a path of content becomes an address", () => {

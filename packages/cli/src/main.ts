@@ -307,7 +307,7 @@ function content(text: string): string {
   if (uri) return uri;
   const hint = isAddressPath(text)
     ? nearby(root(), text)
-    : "Give a path in the context directory, as `sowuu ls` prints it";
+    : "Give a path in the Sowuu folder, as `sowuu ls` prints it";
   throw new Error(`There can be no content at ${text}. ${hint}`);
 }
 
@@ -336,7 +336,7 @@ const fileAt = (uri: string, file: string) => shown(join(root(), pathOf(uri), fi
 function part(text: string): string {
   const prefix = prefixAt(root(), text);
   if (prefix) return prefix;
-  throw new Error("That would be everything. Name a type, or a directory in the context directory");
+  throw new Error("That would be everything. Name a type, or a folder in the Sowuu folder");
 }
 
 /** What an action or a script did. */
@@ -538,8 +538,8 @@ setupOptions(program.command("init").description("Set up this device")).action(
     }
     print(config, () =>
       previous?.device.id === config.device.id
-        ? `Already set up. Context directory: ${config.root}`
-        : `Context directory: ${config.root}\nThis device: ${config.device.name}`,
+        ? `Already set up. Sowuu folder: ${config.root}`
+        : `Sowuu folder: ${config.root}\nThis device: ${config.device.name}`,
     );
   },
 );
@@ -1642,7 +1642,7 @@ program
       const used = await client.storage();
       print(used, () =>
         [
-          `${megabytes(used.files)}  files in the context directory`,
+          `${megabytes(used.files)}  files in the Sowuu folder`,
           `${megabytes(used.history)}  versions of them`,
           `${megabytes(used.database)}  search index and records`,
           ...used.servers.map(({ server, usage }) => {

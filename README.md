@@ -48,7 +48,7 @@ To try it without installing, put `bunx`, `npx` or `pnpm dlx` in front of each c
 process.
 
 Before updating from 0.9.1 or older, stop Sowuu and copy both `~/.sowuu` (or `$SOWUU_HOME`) and your
-context directory (`~/sowuu`):
+Sowuu folder (`~/sowuu`):
 
 ```sh
 sowuu daemon stop
@@ -279,7 +279,7 @@ Sowuu is in early development. Formats and commands can still change, so keep a 
 - There are no spaces for teams. One person and their devices share one space.
 - Removing a device stops its access but does not change the encryption keys.
 - Old versions do not sync. A new device receives only the present version of each resource.
-- There is no built-in backup or export. Back up the context directory with other tools.
+- There is no built-in backup or export. Back up your Sowuu folder with other tools.
 - Agents need a shell or files on a device that runs Sowuu. A chat in a browser cannot use it.
 
 ## Develop
