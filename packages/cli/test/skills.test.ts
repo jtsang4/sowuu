@@ -97,6 +97,31 @@ test("the arrangement of a user shows the largest types and leads to their skill
   expect(read(CONTEXT)).not.toMatch(/PDFs|Office|pictures/);
 });
 
+test("authored types come before collected types in What is here, each sorted by count", () => {
+  const skills = [
+    { id: "mail", description: "Mail.", owns: ["mail"] },
+    { id: "sessions", description: "Sessions.", owns: ["session"] },
+  ];
+  const groups = [
+    { path: "personal/mail/work", count: 4000, collected: 4000 },
+    { path: "personal/session/desk", count: 3000, collected: 3000 },
+    { path: "personal/boat", count: 220, collected: 0 },
+    { path: "personal/season", count: 120, collected: 0 },
+    // A type with both written and collected resources still belongs with what people write here.
+    { path: "personal/note", count: 50, collected: 10 },
+  ];
+  const lines = describeArrangement(groups, skills)
+    .split("\n")
+    .filter((line) => /^\s+\d+\s+/.test(line));
+  expect(lines).toEqual([
+    "   220  personal/boat",
+    "   120  personal/season",
+    "    50  personal/note",
+    "  4000  personal/mail  (skill: mail)",
+    "  3000  personal/session  (skill: sessions)",
+  ]);
+});
+
 test("used skills keep descriptions even when every skill is in use or many skills are installed", () => {
   const custom = {
     id: "kiln-log",

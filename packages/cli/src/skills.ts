@@ -83,20 +83,30 @@ export const NOT_SET_UP =
  * otherwise describe the arrangement of somebody else.
  */
 export function describeArrangement(
-  groups: { path: string; count: number }[],
+  groups: { path: string; count: number; collected?: number }[],
   skills: { id: string; description: string; owns?: string[] }[],
   readable: { title: string; extensions: readonly string[] }[] = [],
 ): string {
   const owners = skills.flatMap(({ id, owns = [] }) => owns.map((place) => ({ id, place })));
-  const counts = new Map<string, { count: number; skill?: string }>();
-  for (const { path, count } of groups) {
+  const counts = new Map<string, { count: number; collected: number; skill?: string }>();
+  for (const { path, count, collected = 0 } of groups) {
     const start = path.indexOf("/") + 1;
     const name = path.slice(start);
     const owner = owners.find(({ place }) => isWithin(name, place));
     const type = owner ? path.slice(0, start) + owner.place : path;
-    counts.set(type, { count: (counts.get(type)?.count ?? 0) + count, skill: owner?.id });
+    const prev = counts.get(type);
+    counts.set(type, {
+      count: (prev?.count ?? 0) + count,
+      collected: (prev?.collected ?? 0) + collected,
+      skill: owner?.id,
+    });
   }
-  const types = [...counts].sort(([, a], [, b]) => b.count - a.count);
+  // What people and agents write here comes before purely collected types, each by count.
+  const isCollectedOnly = ({ count, collected }: { count: number; collected: number }) =>
+    count > 0 && collected >= count;
+  const types = [...counts].sort(
+    ([, a], [, b]) => Number(isCollectedOnly(a)) - Number(isCollectedOnly(b)) || b.count - a.count,
+  );
   const used: string[] = [];
   const seen = new Set<string>();
   const lines = types.slice(0, MOST_TYPES).map(([type, { count, skill }]) => {
