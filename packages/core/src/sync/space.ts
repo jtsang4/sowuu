@@ -294,6 +294,10 @@ export class SpaceSync {
           .map((r) => r.seq)
           .sort((a, b) => a - b)
       : [];
+    const initial =
+      !this.#store.db.kv<boolean>(`${this.#key}:synced`) &&
+      this.lastSync() === null &&
+      !this.#store.db.kv(`observed:${this.membership.name}`);
     let next = 0;
     let received = 0;
     let lastEmit = 0;
@@ -352,7 +356,7 @@ export class SpaceSync {
                 continue;
               }
             }
-            const message = await this.#receive(commit);
+            const message = await this.#receive(commit, initial);
             received++;
             emitProgress(total);
             if (seq <= start) next++;
@@ -382,6 +386,9 @@ export class SpaceSync {
           if (due && next === retry.length) this.#retried = Date.now();
         }
         if (!isBehind) {
+          if (initial && this.#store.db.sql.isOpen) {
+            this.#store.db.setKv(`${this.#key}:synced`, true);
+          }
           emitProgress(total, true);
           return rejected;
         }
@@ -411,7 +418,7 @@ export class SpaceSync {
   }
 
   /** Returns the reason for refusing a change, or null on success. */
-  async #receive(commit: Commit): Promise<string | null> {
+  async #receive(commit: Commit, initial = false): Promise<string | null> {
     // Looked up first: a network failure here must not count as a bad commit.
     const sender = await this.#device(commit.device);
     let revision: Revision;
@@ -440,7 +447,7 @@ export class SpaceSync {
     // The content of a revision that was just replaced may be gone. Its successor follows.
     if (lacking.length > 0 && !(await this.#find(commit))) return "replaced";
     this.#rememberUploaded(revision);
-    this.#store.integrate(revision, commit.seq, commit.mark);
+    this.#store.integrate(revision, commit.seq, commit.mark, initial);
     if (isPause(path)) this.#store.flush();
     this.#store.reportSync(path, null);
     return null;

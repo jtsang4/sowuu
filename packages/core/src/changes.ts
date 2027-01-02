@@ -47,6 +47,8 @@ interface Span {
   upto: number;
   /** What last changed from here on was in an earlier part of the same answer. */
   before: number;
+  /** Calendar day from which the request began, when not started from a device mark. */
+  day?: string;
 }
 
 /** How much of a text one resource may take. */
@@ -79,7 +81,7 @@ const ENTRY = 120;
 const TITLES = 3;
 
 const MARK =
-  /^(?<slug>[^/]+)-(?<base>\d+)-(?<code>[0-9a-f]{6})(?:\+(?<before>\d+)-(?<upto>\d+))?(?:\/(?<of>.+))?$/;
+  /^(?<slug>[^/]+)-(?<base>\d+)-(?<code>[0-9a-f]{6})(?:\+(?<before>\d+)-(?<upto>\d+)(?:@(?<day>\d{4}-\d{2}-\d{2}))?)?(?:\/(?<of>.+))?$/;
 /** For whoever only needs a mark to begin with. */
 const NOW = "now";
 const DAY = /^\d{4}-\d{2}-\d{2}$/;
@@ -112,7 +114,8 @@ export function changesSince(
   answered?: boolean;
 } {
   const prefix = given ? pathOf(given) : "";
-  const span = spanOf(store, since, prefix);
+  const span = spanOf(store, since, prefix, seenSeq);
+  const dayStart = span.day ? new Date(`${span.day}T00:00`).getTime() : undefined;
   const isAlone = isResourcePath(prefix) && store.row(prefix) !== undefined;
   const limits = isAlone ? ALONE : AMONG_MANY;
   const rows = store.db.all<Row>(
@@ -153,6 +156,12 @@ export function changesSince(
     ) {
       continue;
     }
+    const unseen =
+      seenSeq !== undefined &&
+      row.seq !== null &&
+      row.seq > seenSeq &&
+      isWithin(row.path, "personal");
+    if (dayStart !== undefined && row.time < dayStart && !unseen) continue;
     const now = store.revision(row.revision);
     const { change, before, beforePos } = compare(
       store,
@@ -162,6 +171,7 @@ export function changesSince(
       lastGap,
       seenSeq,
       Boolean(overview),
+      dayStart,
     );
     if (!change) {
       same.push(row.position);
@@ -233,6 +243,7 @@ export function changesSince(
       lastGap,
       seenSeq,
       Boolean(overview),
+      dayStart,
     );
     const title = titleOf(store, row, now);
     return {
@@ -278,11 +289,15 @@ export function changesSince(
     size += ENTRY + sizeOf(entry);
   }
   const unlisted = order.slice(listed.length);
-  const { base, upto } = span;
-  const start = markAt(store, startOf(base, upto), prefix);
+  const { base, upto, day } = span;
+  const start = markAt(store, startOf(base, upto, day), prefix);
   const last = listed.at(-1)?.position ?? 0;
   const goesOn = prefix !== "" && unlisted.length > 0;
-  const mark = markAt(store, goesOn ? { base, upto, before: last } : stateAt(upto), prefix);
+  const mark = markAt(
+    store,
+    goesOn ? { base, upto, before: last, ...(day && { day }) } : stateAt(upto),
+    prefix,
+  );
   const notedFrom = store.movesNotedFrom(
     base,
     DAY.test(since) ? Date.parse(`${since}T00:00`) : undefined,
@@ -418,24 +433,29 @@ function yesterday(): string {
 }
 
 /** All that changed between the two. */
-const startOf = (base: number, upto: number): Span => ({ base, upto, before: upto + 1 });
+const startOf = (base: number, upto: number, day?: string): Span => ({
+  base,
+  upto,
+  before: upto + 1,
+  ...(day && { day }),
+});
 /** Nothing came after it yet. */
 const stateAt = (position: number): Span => startOf(position, position);
 
 /** The name of the device is for people. The code says whether the mark is from here, and from this history. */
 function markAt(store: Store, span: Span, prefix: string): string {
-  const { base, before, upto } = span;
-  const rest = base !== upto ? `+${before}-${upto}` : "";
+  const { base, before, upto, day } = span;
+  const rest = base !== upto ? `+${before}-${upto}${day ? `@${day}` : ""}` : "";
   return `${store.device.slug}-${base}-${codeOf(store, span, prefix, true)}${rest}${prefix && `/${prefix}`}`;
 }
 
 /** Two devices can have noted the same, and still differ after it. */
-function codeOf(store: Store, { base, before, upto }: Span, prefix: string, issue: boolean) {
+function codeOf(store: Store, { base, before, upto, day }: Span, prefix: string, issue: boolean) {
   const name = store.historyAt(upto, issue ? base : undefined);
   return (
     name &&
     createHash("sha256")
-      .update([store.device.id, name, base, before, upto, prefix].join(" "))
+      .update([store.device.id, name, base, before, upto, prefix, ...(day ? [day] : [])].join(" "))
       .digest("hex")
       .slice(0, 6)
   );
@@ -466,16 +486,20 @@ export function resolveMark(store: Store, value: string): number | null {
   );
 }
 
-function spanOf(store: Store, since: string, prefix: string): Span {
+function spanOf(store: Store, since: string, prefix: string, seenSeq?: number): Span {
   const last = store.lastMove();
   if (since === NOW) return stateAt(last);
   const mark = MARK.exec(since)?.groups;
-  if (!mark) return startOf(beforeDay(store, since), last);
-  const { slug, code, of } = mark;
+  if (!mark) {
+    const dayBase = beforeDay(store, since);
+    const base = seenSeq !== undefined ? Math.min(dayBase, beforeUnseen(store, seenSeq)) : dayBase;
+    return startOf(base, last, since);
+  }
+  const { slug, code, of, day } = mark;
   const base = Number(mark.base);
   const isPart = mark.before !== undefined;
-  const span = isPart
-    ? { base, upto: Number(mark.upto), before: Number(mark.before) }
+  const span: Span = isPart
+    ? { base, upto: Number(mark.upto), before: Number(mark.before), ...(day && { day }) }
     : stateAt(base);
   const instead = `Give a day instead, such as ${yesterday()}`;
   if (codeOf(store, span, of ?? "", false) !== code) {
@@ -521,6 +545,19 @@ function beforeDay(store: Store, day: string): number {
   )!.base;
 }
 
+/** The last move before any move that arrived on the server after `seenSeq`. */
+function beforeUnseen(store: Store, seenSeq: number): number {
+  return store.db.get<{ base: number }>(
+    `SELECT ifnull(max(position), 0) AS base FROM moves
+     WHERE position < ifnull(
+       (SELECT min(position) FROM moves WHERE seq IS NOT NULL AND seq > ? AND instr(path, 'personal/') = 1),
+       ?
+     )`,
+    seenSeq,
+    Number.MAX_SAFE_INTEGER,
+  )!.base;
+}
+
 // One resource
 
 interface Before {
@@ -542,17 +579,25 @@ function compare(
   lastGap: () => number,
   seenSeq?: number,
   showNewDeleted = false,
+  dayStart?: number,
 ): { change?: ChangeKind; before: Before; beforePos: number } {
   const seen = seenSeq !== undefined && isWithin(path, "personal") ? seenSeq : -1;
   const find = (condition: string) =>
     store.db.get<Move>(
       `SELECT * FROM moves
-       WHERE path = ? AND position < ? AND (position <= ? OR (seq IS NOT NULL AND seq <= ?))
+       WHERE path = ? AND position < ?
+         AND (position <= ?
+           OR (seq IS NOT NULL AND seq <= ?)
+           OR (? IS NOT NULL AND time < ? AND (? < 0 OR seq IS NULL OR seq <= ?)))
          ${condition}
        ORDER BY position DESC LIMIT 1`,
       path,
       position,
       base,
+      seen,
+      dayStart ?? null,
+      dayStart ?? 0,
+      seen,
       seen,
     );
   const was = find("");

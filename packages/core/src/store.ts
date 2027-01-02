@@ -1467,7 +1467,7 @@ export class Store {
   }
 
   /** Records the server's latest revision and combines it with local changes. */
-  integrate(theirs: Revision, seq?: number, mark?: string): void {
+  integrate(theirs: Revision, seq?: number, mark?: string, initial = false): void {
     const { path } = theirs;
     // Without this, an edit is merged later, when the files are written.
     const state = this.#attempt(path, () => this.#absorb(path));
@@ -1480,7 +1480,7 @@ export class Store {
         if (row && theirs.merged && theirs.kind === "authored") {
           this.#reportReturns(this.revision(row.head)!, theirs);
         }
-        this.#setHead(theirs);
+        this.#setHead(theirs, initial && !row ? Math.min(theirs.time, Date.now()) : undefined);
       } else {
         const base = row.server ? this.revision(row.server) : null;
         const ours = this.revision(row.head) as Revision;
@@ -3300,7 +3300,7 @@ export class Store {
   }
 
   /** The disk is behind from here on. `writing` says so in the same step, whatever happens next. */
-  #setHead(revision: Revision): void {
+  #setHead(revision: Revision, moveTime?: number): void {
     const { path } = revision;
     const doc = parse(this.#indexText(revision) ?? "");
     const row = this.row(path);
@@ -3365,7 +3365,7 @@ export class Store {
         this.db.run(
           `UPDATE moves SET time = ?
            WHERE position = (SELECT max(position) FROM moves WHERE path = ? AND revision = ?)`,
-          Date.now(),
+          moveTime ?? Date.now(),
           path,
           revision.id,
         );

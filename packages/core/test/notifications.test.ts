@@ -1144,3 +1144,36 @@ test("immediate reminders ignore said.jsonl-only updates on synced content and r
   later(MINUTE);
   expect(core.notifyHere({ inUse: true }).show?.title).toBe("Old session");
 });
+
+test("first sync on a joining device dates movedAt to written time so old items do not trigger immediate reminders", async () => {
+  const dir = tempDir();
+  const { laptop, server: home, join: connect } = await twoDevices(dir);
+  await connect();
+  await met(laptop, home);
+
+  const oldTime = Date.now() - 60 * 24 * HOUR;
+  laptop.write({ uri: "personal/kiln-alerts/ancient", files: { "index.md": "# Ancient alarm\n" } });
+  laptop.store.db.run(
+    "UPDATE revisions SET data = json_set(data, '$.time', ?) WHERE id = ?",
+    oldTime,
+    laptop.store.head("personal/kiln-alerts/ancient")!.id,
+  );
+  laptop.notify({ target: "kiln-alerts", on: true, now: true, why: "urgent alerts" });
+  later(2 * MINUTE);
+  laptop.write({ uri: "personal/kiln-alerts/fresh", files: { "index.md": "# Fresh alarm\n" } });
+  await laptop.sync();
+
+  // A new device joins and pulls both items in its first sync.
+  const tablet = await startCore(dir, "tablet", { builtinDir: join(dir, "none") });
+  await tablet.join({ invite: await laptop.invite() });
+  await tablet.sync();
+
+  expect(tablet.store.movedAt("personal/kiln-alerts/ancient", true)).toBe(oldTime);
+  later(MINUTE);
+  const shown = tablet.notifyHere({ inUse: true }).show;
+  expect(shown?.title).toBe("Fresh alarm");
+  expect(shown?.uris).toEqual(["sowuu://personal/kiln-alerts/fresh"]);
+  await tablet.stop();
+  await home.stop();
+  await laptop.stop();
+});

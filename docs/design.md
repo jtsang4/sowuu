@@ -152,7 +152,10 @@ synced and derived resources keep only the current version because their source 
   saves appear once and reverted edits only count. Callers pass a calendar day or a stateless mark (`changes` refuses
   marks from another device, from before a restored backup, or for a different path). Without a path it round-robins
   top-level folders so bulk collections do not hide small ones; below a path it paginates from one snapshot without
-  dropping items silently. Synced updates that change only Sowuu's own `said.jsonl` keep history but create no new
+  dropping items silently. Content arriving during a device's first sync is dated to when it was written (clamped to
+  now) so day-based `changes`, Overview, and immediate reminders do not announce old history as today's news, while
+  changes newer than another device's last Overview visit stay visible and mark-based `changes` still names everything
+  that arrived after the mark. Synced updates that change only Sowuu's own `said.jsonl` keep history but create no new
   move, so Overview, `changes`, reminders, processors, and routines stay quiet. Diffs and changed-file indexes are
   bounded and built lazily (`packages/core/src/history.ts`).
 

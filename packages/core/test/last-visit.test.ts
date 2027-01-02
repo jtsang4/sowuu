@@ -455,3 +455,58 @@ test("a visit recorded before local edits finish syncing is sent once sync assig
     ]),
   );
 });
+
+test("on a newly joined device, what arrived after another device's last visit stays new even if written earlier", async () => {
+  const dir = tempDir();
+  const { laptop, server: home, join } = await twoDevices(dir);
+  await join();
+  await met(laptop, home);
+
+  const oldTime = Date.now() - 90 * 24 * HOUR;
+  const recentDay = new Date(Date.now() - 6 * 24 * HOUR).toLocaleDateString("sv");
+  // Old notes from months ago, already seen on laptop.
+  for (let n = 1; n <= 3; n++) {
+    writeNote(laptop, `old-seen-${n}`);
+    laptop.store.db.run(
+      "UPDATE revisions SET data = json_set(data, '$.time', ?) WHERE id = ?",
+      oldTime,
+      laptop.store.head(`personal/note/old-seen-${n}`)!.id,
+    );
+  }
+  await laptop.sync();
+  await home.sync();
+  await eventually(() =>
+    expect(home.read({ uri: "sowuu://personal/note/old-seen-3" })).toBeTruthy(),
+  );
+  await laptop.sync();
+  const seenView = laptop.changes({ since: "2020-01-01", overview: OVERVIEW });
+  const { seq: seenSeq } = laptop.seen({ mark: seenView.mark });
+  expect(seenSeq).toBeGreaterThan(0);
+  await laptop.sync();
+
+  // Two genuinely new notes arrive on the server AFTER laptop looked: one written now, one backdated 20 days ago.
+  writeNote(laptop, "new-fresh");
+  writeNote(laptop, "new-offline-old");
+  laptop.store.db.run(
+    "UPDATE revisions SET data = json_set(data, '$.time', ?) WHERE id = ?",
+    Date.now() - 20 * 24 * HOUR,
+    laptop.store.head("personal/note/new-offline-old")!.id,
+  );
+  await laptop.sync();
+
+  // A third device joins fresh from scratch.
+  const tablet = await startCore(dir, "tablet");
+  await tablet.join({ invite: await laptop.invite() });
+  await tablet.sync();
+  await eventually(() => expect(tablet.status().looked?.seq).toBe(seenSeq));
+
+  // Overview since last visit shows both genuinely new notes (even the 20-day-old offline one) and none of the old seen ones.
+  expect(titles(tablet.changes({ since: recentDay, overview: OVERVIEW }).changes)).toEqual([
+    "new-fresh",
+    "new-offline-old",
+  ]);
+  // Switching to Past 7 days (not lastVisit) shows only what was written in the last 7 days.
+  expect(
+    titles(tablet.changes({ since: recentDay, overview: { shown: [], cards: [] } }).changes),
+  ).toEqual(["new-fresh"]);
+});

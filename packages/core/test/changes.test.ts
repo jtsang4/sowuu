@@ -7,7 +7,7 @@ import { changesSince } from "../src/changes.ts";
 import type { Store } from "../src/store.ts";
 import { install, met, publish, twoDevices } from "./mail.ts";
 import { eventually, openStore, startCore, tempDir, write } from "./helpers.ts";
-import { twoMachines } from "./sync-helpers.ts";
+import { twoMachines, World } from "./sync-helpers.ts";
 
 const DIARY = "personal/note/diary";
 const pulled = { kind: "synced", origin: { extension: "feeds", source: "feed" } } as const;
@@ -1484,4 +1484,80 @@ test("automatic synced updates that only add or renew said.jsonl are not news, s
   expect(
     ask(server.store, { since: markB, prefix: "personal/agent-session" }).changes,
   ).toMatchObject([{ uri: `sowuu://${path}`, change: "changed" }]);
+});
+
+test("first sync on a joining device dates history by written time, keeps marks faithful, and paginates days cleanly", async () => {
+  const world = new World(4);
+  const a = await world.add("laptop");
+  const backdate = (store: Store, path: string, time: number) =>
+    store.db.run(
+      "UPDATE revisions SET data = json_set(data, '$.time', ?) WHERE id = ?",
+      time,
+      store.head(path)!.id,
+    );
+  const oldTime = Date.now() - 120 * 86_400_000;
+  const recentTime = Date.now() - 2 * 86_400_000;
+  // Interleave recent and old paths so server seq order is NOT chronological.
+  a.store.put("personal/note/a-recent", { "index.md": "# Recent A\n\nFresh.\n" });
+  backdate(a.store, "personal/note/a-recent", recentTime);
+  for (let i = 1; i <= 5; i++) {
+    const path = `personal/note/m-old-${i}`;
+    a.store.put(path, { "index.md": `# Old ${i}\n\nMonths ago.\n` });
+    backdate(a.store, path, oldTime + i * 1000);
+  }
+  a.store.put("personal/note/z-deleted", { "index.md": "# Deleted long ago\n" });
+  a.store.delete("personal/note/z-deleted");
+  backdate(a.store, "personal/note/z-deleted", oldTime);
+  a.store.put("personal/note/z-recent", { "index.md": "# Recent Z\n\nAlso fresh.\n" });
+  backdate(a.store, "personal/note/z-recent", recentTime + 5000);
+  await a.cycle();
+
+  // Brand new device joins and runs its first sync.
+  const b = await world.add("boatyard-laptop");
+  await b.cycle();
+
+  // Day-based changes (past 7 days) and Overview only see the two recent notes, never the 5 old notes or old deletion.
+  const weekStart = day(-6);
+  const weekChanges = ask(b.store, { since: weekStart });
+  expect(weekChanges.changes.map((c) => c.title).sort()).toEqual(["Recent A", "Recent Z"]);
+  expect(
+    changesSince(b.store, { since: weekStart, overview: { shown: [], cards: [] } }, (id) => id)
+      .changes.map((c) => c.title)
+      .sort(),
+  ).toEqual(["Recent A", "Recent Z"]);
+  // Today shows nothing from the backfilled year.
+  expect(ask(b.store, { since: day(0) }).changes).toEqual([]);
+  // Asking from before the old items still finds them on their written day.
+  expect(ask(b.store, { since: day(-130) }).changes.map((c) => c.title)).toContain("Old 1");
+
+  // Re-asking with `since` from a day query keeps the day filter and does not leak earlier out-of-order notes.
+  expect(
+    ask(b.store, { since: weekChanges.since, prefix: "personal/note" })
+      .changes.map((c) => c.title)
+      .sort(),
+  ).toEqual(["Recent A", "Recent Z"]);
+
+  // Editing an old backfilled note today reports "changed" against its backfilled version, not "new".
+  const markBeforeEdit = markOf(b.store);
+  b.store.put("personal/note/m-old-1", { "index.md": "# Old 1\n\nMonths ago.\nUpdated today.\n" });
+  const afterEdit = ask(b.store, { since: weekStart });
+  const edited = afterEdit.changes.find((c) => c.uri.endsWith("m-old-1"))!;
+  expect(edited.change).toBe("changed");
+  expect(edited.files?.[0]?.places?.flatMap((p) => p.added)).toEqual(["Updated today."]);
+
+  // After the first sync is done, a late backdated note from another device counts on arrival AND after a device mark.
+  a.store.put("personal/note/late-arrival", { "index.md": "# Late arrival\n\nOffline note.\n" });
+  backdate(a.store, "personal/note/late-arrival", oldTime);
+  await a.cycle();
+  await b.cycle();
+  expect(
+    ask(b.store, { since: markBeforeEdit })
+      .changes.map((c) => c.title)
+      .sort(),
+  ).toEqual(["Late arrival", "Old 1"]);
+  expect(
+    ask(b.store, { since: day(0) })
+      .changes.map((c) => c.title)
+      .sort(),
+  ).toEqual(["Late arrival", "Old 1"]);
 });
