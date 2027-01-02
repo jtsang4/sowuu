@@ -105,6 +105,7 @@ export default defineScript({
       }
     } else {
       const match = matchRule(url, localDir);
+      let justAllowed = false;
       if (match) {
         const { rule, args, consent } = match;
         const path = state.allowed(consent) ?? findProgram(rule.program);
@@ -121,12 +122,13 @@ export default defineScript({
                 "If they say yes, run this again with --approved.",
             );
           state.allow(consent, path);
+          justAllowed = true;
         }
       }
       const program = match?.consent ?? "";
       state.add(id, url, program, now);
       state.ask(id, now, accept);
-      await collect(program, () => !state.page(id)?.due);
+      await collect(program, () => !state.page(id)?.due, justAllowed);
     }
 
     if (watch) state.watch(id);

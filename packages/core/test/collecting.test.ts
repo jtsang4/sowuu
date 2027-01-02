@@ -162,6 +162,9 @@ test("two devices that collect the same do not disturb each other", async () => 
   for (const core of [laptop, server]) {
     expect(core.status()).toMatchObject({ conflicts: [], notices: [] });
   }
+  // Taking back local data on one of two collectors leaves the subscription turned on.
+  await laptop.forgetSourceLocal({ id });
+  expect(laptop.listSubscriptions().find((s) => s.id === id)?.enabled).toBe(true);
   // The one that stays has shown that it can do it, so nobody has to wait.
   laptop.updateSubscription({ id, devices: [idOf(server)] });
   expect(collectors(laptop)).toEqual(["server"]);
@@ -317,9 +320,15 @@ test("source local describe/forget works lazily, while paused, and reports missi
   expect(await core.sourceLocal({ id })).toEqual(["/usr/local/bin/demo · https://demo.example"]);
   expect(fs.readFileSync(describeLog, "utf8")).toBe("1");
 
-  // forgetSourceLocal works while both automatic runs AND the subscription are paused.
+  // forgetSourceLocal turns off an enabled source when this device is the only collector.
+  expect(core.listSubscriptions().find((s) => s.id === id)?.enabled).toBe(true);
+  await core.forgetSourceLocal({ id });
+  expect(await core.sourceLocal({ id })).toEqual([]);
+  expect(core.listSubscriptions().find((s) => s.id === id)?.enabled).toBe(false);
+
+  // forgetSourceLocal also works while both automatic runs AND the subscription are paused.
+  fs.writeFileSync(join(dataDir, "allowed.txt"), "/usr/local/bin/demo · https://demo.example");
   await core.pause();
-  core.updateSubscription({ id, enabled: false });
   await core.forgetSourceLocal({ id });
   expect(await core.sourceLocal({ id })).toEqual([]);
   core.updateSubscription({ id, enabled: true });

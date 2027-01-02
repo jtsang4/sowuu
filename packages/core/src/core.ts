@@ -3107,6 +3107,10 @@ export class Core {
   }
   async forgetSourceLocal({ id }: { id: string }): Promise<void> {
     await this.subscriptions.forgetLocal(id);
+    const sub = this.listSubscriptions().find((s) => s.id === id);
+    if (sub?.enabled && sub.collectors.length === 1 && sub.collectors[0]!.here) {
+      this.subscriptions.update(id, { enabled: false });
+    }
     this.events.emit("status");
   }
   async runSubscription({ id }: { id: string }) {

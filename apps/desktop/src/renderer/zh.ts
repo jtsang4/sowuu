@@ -72,6 +72,8 @@ export default {
   "Take back": "收回许可",
   "Could not check what it may use here": "无法检查这台设备允许它使用什么",
   "Take back permission for {name}?": "收回“{name}”的许可？",
+  "Future checks on this device will not use this until you allow it again, and this turns it off. What is already here stays.":
+    "之后这台设备上的检查将不再使用这些内容，并会关闭这个来源，直到你重新允许。已保存的内容会保留。",
   "Future checks on this device will not use this until you allow it again. What is already here stays.":
     "之后这台设备上的检查将不再使用这些内容，直到你重新允许。已保存的内容会保留。",
   "Removed, but local data on this device could not be cleared ({reason}). Files may still be in {dir}.":

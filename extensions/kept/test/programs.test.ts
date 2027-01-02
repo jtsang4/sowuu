@@ -1,6 +1,7 @@
 import * as fs from "node:fs";
 import { join } from "node:path";
 import { expect, test } from "vite-plus/test";
+import { createClient } from "../../../packages/core/src/ipc.ts";
 import { onePlace, page, troubleOf } from "./place.ts";
 
 const { place, web } = await onePlace();
@@ -180,10 +181,32 @@ test("program permission is shown in auto and rules, revocable in one step, refu
   expect(await device.keep(url)).toContain("Ask the person first");
   expect(place.calls("harbour-tool")).toHaveLength(callsAfterAllow);
 
-  // Re-approving works, and removing the source while paused also revokes permission.
+  // Re-approving works; taking back via forgetSourceLocal turns the source off with no trouble,
+  // and re-allowing via keep.ts --approved resumes it so future checks continue.
   tool.answer("# Berth fees\n\nSummer rate is 450.");
   expect(await device.keep(url, "--approved")).toContain("Summer rate is 450.");
   expect(place.calls("harbour-tool")).toHaveLength(callsAfterAllow + 1);
+
+  await createClient(device.home).forgetSourceLocal({ id: harbourSub!.id });
+  const afterForget = (await device.json<{ id: string; enabled: boolean }[]>("auto", "ls")).find(
+    (s) => s.id === harbourSub!.id,
+  );
+  expect(afterForget?.enabled).toBe(false);
+  expect(await device.cli("status")).not.toContain(
+    "This program may no longer run on this device.",
+  );
+
+  tool.answer("# Berth fees\n\nSummer rate is 475.");
+  expect(await device.keep(url, "--approved")).toContain("Summer rate is 475.");
+  const afterReallow = (await device.json<{ id: string; enabled: boolean }[]>("auto", "ls")).find(
+    (s) => s.id === harbourSub!.id,
+  );
+  expect(afterReallow?.enabled).toBe(true);
+  tool.answer("# Berth fees\n\nSummer rate is 490.");
+  place.clock(24);
+  await device.cli("auto", "run", harbourSub!.id);
+  expect((await device.copy(url)).text).toContain("Summer rate is 490.");
+
   await device.cli("auto", "pause");
   try {
     await device.cli("auto", "rm", harbourSub!.id);
@@ -191,5 +214,5 @@ test("program permission is shown in auto and rules, revocable in one step, refu
     await device.cli("auto", "resume");
   }
   expect(await device.keep(url)).toContain("Ask the person first");
-  expect((await device.copy(url)).text).toContain("Summer rate is 450.");
+  expect((await device.copy(url)).text).toContain("Summer rate is 490.");
 });

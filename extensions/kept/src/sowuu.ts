@@ -23,15 +23,20 @@ async function sowuu<T>(...args: string[]): Promise<T> {
  * Each device checks the pages that were kept on it, so each has a subscription of its own, and one more for
  * each program. So a login that is missing marks only the pages that need it.
  */
-async function subscription(program: string): Promise<string> {
+async function subscription(program: string, resume = false): Promise<string> {
   const all = (await sowuu<Subscription[]>("auto", "ls")).filter(
     (s) => s.extension === "kept" && (s.params.program ?? "") === program,
   );
   const paused = all.find((s) => !s.enabled);
-  if (paused)
+  if (paused) {
+    if (resume && paused.here) {
+      await sowuu("auto", "resume", paused.id);
+      return paused.id;
+    }
     throw new Error(
       `The person paused the saved copies. If they agree, \`sowuu auto resume ${paused.id}\` goes on.`,
     );
+  }
   const own =
     all.find((s) => s.here) ??
     (await sowuu<Subscription>(
@@ -44,8 +49,12 @@ async function subscription(program: string): Promise<string> {
 }
 
 /** Runs the collector until `isDone`, because a run that had already begun can miss what was asked. */
-export async function collect(program: string, isDone: () => boolean): Promise<void> {
-  const id = await subscription(program);
+export async function collect(
+  program: string,
+  isDone: () => boolean,
+  resume = false,
+): Promise<void> {
+  const id = await subscription(program, resume);
   let problem: unknown;
   for (let i = 0; i < 4; i++) {
     problem = undefined;

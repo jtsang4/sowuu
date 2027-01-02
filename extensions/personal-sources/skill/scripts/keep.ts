@@ -1,6 +1,40 @@
+import { execFile } from "node:child_process";
 import { randomUUID } from "node:crypto";
+import { promisify } from "node:util";
+import { sowuuCommand } from "@sowuu/sdk";
 import { defineScript } from "@sowuu/sdk/script";
 import { open } from "../../src/state.ts";
+
+const run = promisify(execFile);
+
+interface Subscription {
+  id: string;
+  extension: string;
+  source: string;
+  enabled: boolean;
+  here: boolean;
+  params: { name?: string };
+}
+
+async function startCommand(kind: string, name: string): Promise<string> {
+  const add = `sowuu auto add personal-sources/${kind} name=${name}`;
+  try {
+    const [program, args] = sowuuCommand(["--json", "auto", "ls"]);
+    const { stdout } = await run(program, args, { windowsHide: true, maxBuffer: 1024 * 1024 });
+    const all = JSON.parse(stdout) as Subscription[];
+    const existing = all.find(
+      (s) => s.extension === "personal-sources" && s.source === kind && s.params.name === name,
+    );
+    if (!existing) return add;
+    if (existing.here)
+      return existing.enabled
+        ? `sowuu auto run ${existing.id}`
+        : `sowuu auto resume ${existing.id}`;
+    return existing.enabled ? add : `${add} && sowuu auto resume ${existing.id}`;
+  } catch {
+    return add;
+  }
+}
 
 export default defineScript({
   description: "Keep a preview on this device. Prints the command that starts regular checks.",
@@ -38,6 +72,6 @@ export default defineScript({
     });
     console.log(`Kept on ${call.device.name}: ${JSON.stringify(input)}`);
     console.log("To check it hourly here, run:");
-    console.log(`sowuu auto add personal-sources/${input.kind} name=${name}`);
+    console.log(await startCommand(input.kind, name));
   },
 });

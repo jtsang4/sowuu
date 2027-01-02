@@ -5,6 +5,7 @@ import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { promisify } from "node:util";
 import { afterAll, beforeAll, expect, test } from "vite-plus/test";
+import { createClient } from "../../core/src/ipc.ts";
 import { removeDir } from "../../core/test/remove-dir.ts";
 
 const dir = fs.realpathSync(fs.mkdtempSync(join(tmpdir(), "sources ")));
@@ -432,6 +433,44 @@ function detail(text) { return { body: fmt(JSON.parse(text)) } }`;
   expect(await readTitle("Photo")).toContain("Photo: cat.jpg");
   expect(await readTitle("Photo")).not.toContain("```");
   expect(await run("sub", "run", id)).toContain("Nothing new");
+
+  // Taking back local permission turns off a single-collector source and leaves no trouble;
+  // re-approving via try.ts + keep.ts prints the resume command and brings checks back to life.
+  await createClient(home).forgetSourceLocal({ id });
+  const paused = (
+    JSON.parse(await run("--json", "auto", "ls")) as { id: string; enabled: boolean }[]
+  ).find((s) => s.id === id);
+  expect(paused?.enabled).toBe(false);
+  const statusAfter = JSON.parse(await run("--json", "status")) as {
+    forAgent: { id: string }[];
+  };
+  expect(statusAfter.forAgent.filter((item) => item.id === id)).toEqual([]);
+
+  const retry = await inbox(
+    "try",
+    "--command",
+    JSON.stringify(argv("list")),
+    "--detail",
+    JSON.stringify(argv("show", "{id}")),
+    "--approved",
+    "--reader",
+    draft,
+  );
+  const kept = await inbox("keep", "--preview", retry.match(/Preview: (\S+)/)![1]!);
+  const cmdLine = kept
+    .split("\n")
+    .map((l) => l.trim())
+    .find((l) => l.startsWith("sowuu auto "));
+  expect(cmdLine).toBe(`sowuu auto resume ${id}`);
+  await run(...cmdLine!.split(" ").slice(1));
+  const resumed = (
+    JSON.parse(await run("--json", "auto", "ls")) as { id: string; enabled: boolean }[]
+  ).find((s) => s.id === id);
+  expect(resumed?.enabled).toBe(true);
+  await run("sub", "run", id);
+  write([...batch, { id: "m6", subject: "Back online", text: "Checks resumed", currency: "EUR" }]);
+  await run("sub", "run", id);
+  expect(await readTitle("Back online")).toContain("Checks resumed");
 
   await run("sub", "rm", id);
   await expect(inbox("forget")).rejects.toThrow("There is no source or preview called inbox");

@@ -514,13 +514,20 @@
   <RemoveSource item={removing} onclose={() => (removing = null)} />
 {/if}
 {#if revoking}
+  {const turnsOff = $derived(
+    revoking.item.enabled &&
+      revoking.item.collectors.length === 1 &&
+      revoking.item.collectors[0]!.here,
+  )}
   <Dialog
     title={t("Take back permission for {name}?", { name: nameOf(revoking.item) })}
     onclose={() => (revoking = null)}
   >
     <p class="text-muted">
       {t(
-        "Future checks on this device will not use this until you allow it again. What is already here stays.",
+        turnsOff
+          ? "Future checks on this device will not use this until you allow it again, and this turns it off. What is already here stays."
+          : "Future checks on this device will not use this until you allow it again. What is already here stays.",
       )}
     </p>
     <div class="mt-3 space-y-1 rounded bg-sunken px-3 py-2 font-mono text-small select-text">

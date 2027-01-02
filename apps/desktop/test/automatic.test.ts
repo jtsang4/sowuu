@@ -615,15 +615,26 @@ export default defineCollector((ctx) => {
     // Local permission line + Take back button + confirmation dialog.
     const toolRow = p.locator("div.min-h-14").filter({ has: p.getByText("Harbour tool") });
     await toolRow.getByText("/usr/local/bin/harbour · https://harbour.example").waitFor();
+    expect(
+      await toolRow.getByRole("switch", { name: "Turned on" }).getAttribute("aria-checked"),
+    ).toBe("true");
     await toolRow.getByRole("button", { name: "Take back" }).click();
     const dlg = p.getByRole("dialog");
-    await dlg.getByText(/Future checks on this device will not use this/).waitFor();
+    await dlg
+      .getByText(
+        /Future checks on this device will not use this until you allow it again, and this turns it off\./,
+      )
+      .waitFor();
     await dlg.getByRole("button", { name: "Take back" }).click();
     await dlg.waitFor({ state: "detached" });
     await toolRow
       .getByText("/usr/local/bin/harbour · https://harbour.example")
       .waitFor({ state: "detached" });
     expect(await toolRow.getByRole("button", { name: "Take back" }).count()).toBe(0);
+    await toolRow.getByText(/^Paused/).waitFor();
+    expect(
+      await toolRow.getByRole("switch", { name: "Turned on" }).getAttribute("aria-checked"),
+    ).toBe("false");
 
     // When describe fails, Automatic shows the plain fallback line instead of nothing.
     fs.writeFileSync(failDescribe, "1");
