@@ -82,7 +82,7 @@ const input = {
     description:
       "For the agent that goes on from the answer: what this is part of, what was tried, what remains",
   },
-  from: { type: "string", description: "Path of the wish or the question that it serves" },
+  from: { type: "string", description: "Path of the note or question that this serves" },
   replaces: {
     type: "list",
     description:

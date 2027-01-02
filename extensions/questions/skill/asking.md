@@ -10,7 +10,7 @@ Cards are read on a phone without your context. Check files and past answers (`s
 - **text**: tradeoff and recommendation (50–80 words) with real dates (never “today”), quoted evidence, unknowns, where you looked, confirmation order. With a step, **<= 2 sentences (40 words)** covering only what title and message omit.
 - **choices / instead**: <= 4 short options (<= 60 chars). With a step, use **instead** only for non-approval alternatives — never “yes”, “send it”, or “order it”.
 - **otherwise** (required): consequence of no answer. **until**: real future cutoff (`2027-05-07T18:00`); omit for past events.
-- **about**: source paths (`#file`). **from**: saved wish path only.
+- **about**: source paths (`#file`). **from**: source note path only.
 - **next**: goal, attempts, files, and remaining work for a fresh agent.
 
 ## Steps

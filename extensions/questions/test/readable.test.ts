@@ -66,7 +66,7 @@ test("no text for agents names a button, because its label depends on the langua
   expect(titles).toContain("Do it");
   const named = new RegExp(`(\\*\\*|["“「])(${titles.join("|")})(\\*\\*|["”」])`);
   const root = new URL("../..", import.meta.url);
-  const files = ["questions/skill", "routines/skill"].flatMap((dir) =>
+  const files = ["questions/skill"].flatMap((dir) =>
     fs
       .readdirSync(new URL(dir, root), { recursive: true, encoding: "utf8" })
       .filter((file) => /\.(md|ts)$/.test(file))
@@ -75,6 +75,22 @@ test("no text for agents names a button, because its label depends on the langua
   expect(files).toContain("questions/skill/scripts/ask.ts");
   for (const file of [...files, "questions/src/agent.ts"]) {
     expect(fs.readFileSync(new URL(file, root), "utf8"), file).not.toMatch(named);
+  }
+});
+
+test("questions skill and code do not use words belonging to another extension", () => {
+  const root = new URL("../", import.meta.url);
+  const files = ["skill", "src"].flatMap((dir) =>
+    fs
+      .readdirSync(new URL(dir, root), { recursive: true, encoding: "utf8" })
+      .filter((file) => /\.(md|ts|svelte)$/.test(file))
+      .map((file) => `${dir}/${file.replaceAll("\\", "/")}`),
+  );
+  expect(files).toContain("skill/asking.md");
+  for (const file of files) {
+    expect(fs.readFileSync(new URL(file, root), "utf8"), file).not.toMatch(
+      /\b(wish|wishes|routines?)\b/i,
+    );
   }
 });
 
