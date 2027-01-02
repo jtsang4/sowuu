@@ -80,13 +80,16 @@ import {
   fileNamesOf,
   foldSearch,
   hasForms,
+  hasNumber,
   indexableFields,
   indexedText,
   isCjkBigram,
   MAX_FILES_OF_ONE,
   MAX_INDEXED,
+  numberParts,
   pickWordForms,
   previews,
+  searchTerms,
   sharedLimit,
   withCjkBigrams,
   wordFormRange,
@@ -348,9 +351,12 @@ export class Store {
     const fns: Record<string, (...args: never[]) => number | string> = {
       in_fields: (m: string, w: string) =>
         Number(fieldWith(JSON.parse(m) as Values, w) !== undefined),
+      in_fields_num: (m: string, w: string) =>
+        Number(fieldWith(JSON.parse(m) as Values, w, false, true) !== undefined),
       fold_search: (s: unknown) => (typeof s === "string" ? foldSearch(s) : ""),
       has_file: (p: string | null, o: string | null, q: string) =>
         Number(foldSearch(fileNamesOf(p, o)).includes(q)),
+      has_number: (s: unknown, q: string) => (typeof s === "string" ? Number(hasNumber(s, q)) : 0),
     };
     for (const [name, fn] of Object.entries(fns))
       this.db.sql.function(name, { deterministic: true }, fn as () => number | string);
@@ -3559,9 +3565,7 @@ export class Store {
   }
 }
 
-const termsOf = (query: string) => [
-  ...new Set(query.normalize().trim().split(/\s+/).filter(Boolean)),
-];
+const termsOf = searchTerms;
 const jsonPath = (field: string) => `$.${JSON.stringify(field)}`;
 
 const WORDS_PER_QUERY = 50;
@@ -3654,7 +3658,21 @@ function withWords(
     if (terms.length > 1 && !isPair)
       ways.push(and("SELECT rowid AS id FROM search WHERE search MATCH ?", quoted(term)));
     const pieces = word.match(/[\p{L}\p{N}]+/gu) ?? [];
-    if (pieces[0] === word) {
+    const num = numberParts(word);
+    if (num) {
+      const same = "(has_number(c.c1 || char(10) || c.c2, ?) OR in_fields_num(r.meta, ?))";
+      if (num.grouped) {
+        ways.push(inWords("title body fields", [num.plain], " ") + and(` AND ${same}`, word, word));
+      } else {
+        ways.push(inWords("title body fields", [word], " OR "));
+      }
+      ways.push(inWords("title body fields", num.groups, " ") + and(` AND ${same}`, word, word));
+      if (word.includes(".") && pieces.length) {
+        ways.push(
+          inWords("files", pieces, " ") + and(" AND has_file(f.parts, f.omitted, ?)", word),
+        );
+      }
+    } else if (pieces[0] === word) {
       const forms = (tier === 2 && variants?.get(word)) || [];
       ways.push(inWords("title body fields", [word, ...forms], " OR "));
     } else if (/^\p{L}+(?:[-'’]\p{L}+)+$/u.test(word)) {

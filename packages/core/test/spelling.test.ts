@@ -632,3 +632,121 @@ test("stale search_w freshness also covers recognised text and pages of a PDF", 
   expect(store.indexing).toBe(true);
   store.close();
 });
+
+test("grouped and plain numbers match each other in queries while exact hits rank first and codes/versions/dates stay exact", () => {
+  const store = openStore(tempDir());
+  const add = (id: string, body: string, meta = "") =>
+    store.put(`personal/note/${id}`, { "index.md": `${meta}# ${id}\n\n${body}\n` });
+
+  add("comma", "Winter indoor storage is 1,790 NOK per month.");
+  add("dot", "European price 1.790 EUR or length 1.790 m.");
+  add("space", "Quote total 1 790 kr.");
+  add("narrow", "French invoice 1\u202f790 €.");
+  add("swiss", "Swiss quote 1’790 CHF.");
+  add("plain", "Plain ledger row 1790.");
+  add("million", "Budget 2,027,100 approved.");
+  add("field-comma", "See price field.", "---\nprice: 1,790\n---\n");
+  add("field-plain", "See price field.", "---\nprice: 1790\n---\n");
+  // Non-matches that must stay exact: invalid groups, versions, dates, phones, larger numbers, codes.
+  add("bad-group", "Release 2027.100 is live.");
+  add("version", "Upgraded to v1.790 and 1.790.2.");
+  add("phone-space", "Call 555 1 790.");
+  add("phone-dash", "Call 555-1790.");
+  add("date", "Dated 1790-01-02 in archive.");
+  add("bigger-comma", "Total is 21,790 and 1,790,000.");
+  add("bigger-other", "Total is 21790 and 21.790 and 1.790.000.");
+  add("apart", "Section 1 mentions boat 790.");
+
+  const ids = (query: string) => store.search(query).map((r) => r.title);
+
+  // Plain 4-digit query finds exact hits first, then all valid 3-digit grouped forms (including fields) without marking similar.
+  const forPlain = store.search("1790");
+  const plainTitles = forPlain.map((r) => r.title);
+  expect(plainTitles.slice(0, 5).sort()).toEqual([
+    "bigger-other",
+    "date",
+    "field-plain",
+    "phone-dash",
+    "plain",
+  ]);
+  expect(plainTitles.slice(5).sort()).toEqual([
+    "comma",
+    "dot",
+    "field-comma",
+    "narrow",
+    "space",
+    "swiss",
+  ]);
+  expect(forPlain.every((r) => !r.similar)).toBe(true);
+  for (const excluded of ["version", "phone-space", "bigger-comma", "apart", "bad-group"]) {
+    expect(plainTitles).not.toContain(excluded);
+  }
+
+  // Grouped input matches exact first, then plain and other grouped separators, never dates/phones/versions.
+  const forComma = store.search("1,790");
+  const commaTitles = forComma.map((r) => r.title);
+  expect(commaTitles.slice(0, 3).sort()).toEqual(["bigger-comma", "comma", "field-comma"]);
+  expect(commaTitles.slice(3).sort()).toEqual([
+    "dot",
+    "field-plain",
+    "narrow",
+    "plain",
+    "space",
+    "swiss",
+  ]);
+  for (const excluded of [
+    "version",
+    "phone-space",
+    "phone-dash",
+    "date",
+    "bigger-other",
+    "apart",
+  ]) {
+    expect(commaTitles).not.toContain(excluded);
+  }
+
+  // European dot form matches exact dot hits first, then plain/comma/space/narrow/swiss 1790.
+  const forDot = ids("1.790");
+  expect(forDot.slice(0, 3).sort()).toEqual(["bigger-other", "dot", "version"]);
+  expect(forDot.slice(3).sort()).toEqual([
+    "comma",
+    "field-comma",
+    "field-plain",
+    "narrow",
+    "plain",
+    "space",
+    "swiss",
+  ]);
+
+  // Space-grouped, narrow-space, and Swiss apostrophe queries also match plain and other grouped forms.
+  expect(ids("1 790")).toEqual(
+    expect.arrayContaining(["space", "plain", "comma", "dot", "narrow", "swiss"]),
+  );
+  expect(ids("1\u202f790")[0]).toBe("narrow");
+  expect(ids("1\u202f790")).toEqual(expect.arrayContaining(["plain", "comma"]));
+  expect(ids("1’790")[0]).toBe("swiss");
+  expect(ids("1’790")).toEqual(expect.arrayContaining(["plain", "comma"]));
+
+  // Invalid grouping `2027.100` stays exact: never matches `2,027,100` and vice versa.
+  expect(ids("2027.100")).toEqual(["bad-group"]);
+  expect(ids("2027100")).toEqual(["million"]);
+  expect(ids("2,027,100")).toEqual(["million"]);
+
+  // Multi-word queries combine grouped numbers with other words.
+  expect(ids("winter 1790")).toEqual(["comma"]);
+  expect(ids("ledger 1,790")).toEqual(["plain"]);
+
+  // Highlighting marks both plain and grouped matches.
+  expect(splitMatches("Storage is 1,790 NOK", "1790")).toEqual([
+    { text: "Storage is ", found: false },
+    { text: "1,790", found: true },
+    { text: " NOK", found: false },
+  ]);
+  expect(splitMatches("Plain 1790 here", "1\u202f790")).toEqual([
+    { text: "Plain ", found: false },
+    { text: "1790", found: true },
+    { text: " here", found: false },
+  ]);
+
+  store.close();
+});

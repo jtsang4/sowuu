@@ -191,7 +191,10 @@ Sources bring in thousands of resources, so search, listing, and bulk actions fo
 
 - **Word matching and ranking.** Search folds accents and common Latin/Cyrillic equivalents while keeping CJK, Korean,
   Russian `й`, and Japanese dakuten distinct, and treats NFC and NFD as equal. Whole words match, and longer words also
-  match close forms ranked after exact hits; numbers, codes, links, filenames, and ALL-CAPS tokens stay exact. Resources
+  match close forms ranked after exact hits; 4+-digit numbers match across valid 3-digit grouping separators (`,`, `.`,
+  spaces, narrow spaces, apostrophes) in both directions ranked after exact hits (matching both European grouping and
+  decimals for forms like `1.790`), while codes, dates, phone numbers, versions, links, filenames, and ALL-CAPS tokens
+  stay exact. Resources
   matching every query word exactly (titles first) rank ahead of partial or close-form hits; close-form and
   conflict-copy lines are marked.
 - **What search reads.** Collection and folder names, filename stems (exact filenames when the query has a dot),

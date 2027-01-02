@@ -27,6 +27,66 @@ const FOLD_CLUSTER =
 const CJK_RUN = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}]{2,}/gu;
 const PURE_ALPHA = /^[\p{Script=Latin}\p{Script=Cyrillic}\p{Script=Greek}]+$/u;
 const WORD_CHAR = /[\p{L}\p{N}_]/u;
+const PLAIN_NUMBER = /^[1-9]\d{3,}$/;
+const GROUPED_NUMBER = /^[1-9]\d{0,2}([,.'’ \u00a0\u202f\u2009])(?:\d{3}\1)*\d{3}$/;
+const NUMBER_SEP = /[,.'’ \u00a0\u202f\u2009]/g;
+const QUERY_TOKEN = /[1-9]\d{0,2}(?:[\u00a0\u202f\u2009]\d{3})+(?=$|\s)|\S+/g;
+
+/** Splits a query into terms while keeping narrow/non-breaking-space grouped numbers intact. */
+export const searchTerms = (query: string): string[] => [
+  ...new Set(query.normalize().trim().match(QUERY_TOKEN) ?? []),
+];
+
+/**
+ * Splits a 4+-digit plain number or valid 3-digit grouped number (comma, dot, space, narrow space,
+ * or apostrophe) into its plain digits and groups of three. Codes, dates, versions, and invalid
+ * groupings such as `2027.100` return null and stay exact.
+ */
+export function numberParts(
+  term: string,
+): { plain: string; groups: string[]; grouped: boolean } | null {
+  if (PLAIN_NUMBER.test(term)) {
+    const groups: string[] = [];
+    for (let i = term.length; i > 0; i -= 3) groups.unshift(term.slice(Math.max(0, i - 3), i));
+    return { plain: term, groups, grouped: false };
+  }
+  if (GROUPED_NUMBER.test(term)) {
+    const plain = term.replace(NUMBER_SEP, "");
+    const groups = term.split(NUMBER_SEP);
+    return { plain, groups, grouped: true };
+  }
+  return null;
+}
+
+/** Matches of a plain or grouped number in text across thousand-grouping separators, bounded against codes/versions/dates. */
+export function numberRanges(text: string, term: string): [number, number][] {
+  const parsed = numberParts(term);
+  if (!parsed) return [];
+  const grouped = `${parsed.groups[0]}(?<sep>[,.'’ \\u00a0\\u202f\\u2009])${parsed.groups.slice(1).join("\\k<sep>")}`;
+  const pattern = new RegExp(`${grouped}|${parsed.plain}`, "g");
+  const ranges: [number, number][] = [];
+  for (const match of text.matchAll(pattern)) {
+    const start = match.index;
+    const end = start + match[0].length;
+    const sep = match[1] ?? "";
+    const prev = start > 0 ? text[start - 1]! : "";
+    const next = end < text.length ? text[end]! : "";
+    if (/[\p{L}\d]/u.test(prev) || /\d/.test(next)) continue;
+    if (sep) {
+      if ((prev === sep || prev === "-") && start >= 2 && /\d/.test(text[start - 2]!)) continue;
+      if ((next === sep || next === "-") && end + 1 < text.length && /\d/.test(text[end + 1]!))
+        continue;
+    } else {
+      if ((prev === "-" || prev === ".") && start >= 2 && /\d/.test(text[start - 2]!)) continue;
+      if (next === "-" && end + 1 < text.length && /\d/.test(text[end + 1]!)) continue;
+    }
+    ranges.push([start, end]);
+  }
+  return ranges;
+}
+
+export const hasNumber = (text: string, term: string): boolean =>
+  numberRanges(text, term).length > 0;
 
 function foldCluster(cluster: string): string {
   const nfc = cluster.normalize("NFC");
@@ -114,11 +174,16 @@ export const pickWordForms = (f: string, rows: { term: string; doc: number }[]):
     .slice(0, 48)
     .map((r) => r.term);
 
-/** Folded ranges where a word matches `folded` either directly or as a close word form. */
+/** Folded ranges where a word matches `folded` directly, as a grouped/plain number, or as a close word form. */
 function variantRanges(folded: string, term: string, similar: boolean): [number, number][] {
   const ranges: [number, number][] = [];
   for (let at = folded.indexOf(term); at >= 0; at = folded.indexOf(term, at + term.length))
     ranges.push([at, at + term.length]);
+  if (numberParts(term)) {
+    for (const range of numberRanges(folded, term)) {
+      if (!ranges.some(([s, e]) => s === range[0] && e === range[1])) ranges.push(range);
+    }
+  }
   const prefix = !similar || ranges.length ? null : wordFormRange(term)?.[0];
   if (!prefix) return ranges;
   for (let at = folded.indexOf(prefix); at >= 0;) {
@@ -132,16 +197,22 @@ function variantRanges(folded: string, term: string, similar: boolean): [number,
   return ranges;
 }
 
-const matchKind = (folded: string, term: string, similar: boolean): 0 | 1 | 2 =>
-  folded.includes(term) ? 2 : similar && variantRanges(folded, term, true).length ? 1 : 0;
+const matchKind = (folded: string, term: string, similar: boolean): 0 | 1 | 2 | 3 =>
+  folded.includes(term)
+    ? 3
+    : numberParts(term) && hasNumber(folded, term)
+      ? 2
+      : similar && variantRanges(folded, term, true).length
+        ? 1
+        : 0;
 
-/** Whether `text` matches a query word (folded exact, or a close word form when eligible). */
+/** Whether `text` matches a query word (folded exact, grouped/plain number, or a close word form when eligible). */
 export const matchesWord = (text: string, word: string): boolean =>
   !foldSearch(word) || variantRanges(foldSearch(text), foldSearch(word), hasForms(word)).length > 0;
 
 /** Matching pieces of a text for highlighting search words, folded and including close word forms. */
 export function splitMatches(text: string, words: string): { text: string; found: boolean }[] {
-  const terms = words.trim().split(/\s+/).filter(Boolean);
+  const terms = searchTerms(words);
   if (!terms.length || !text) return [{ text, found: false }];
   const { folded, toOrig } = foldWithOffsets(text);
   const ranges = terms
@@ -435,11 +506,13 @@ export const fileNamesOf = (parts: string | null, omitted: string | null): strin
     .slice(0, MAX_INDEXED);
 
 /** Only simple values and lists of them. A record inside a field is for programs. */
-export function fieldWith(meta: Values, word: string, similar = false) {
+export function fieldWith(meta: Values, word: string, similar = false, allowNumber = false) {
   const wanted = foldSearch(word);
   if (!wanted) return undefined;
   const needsStart = wordStartScript.test(wanted[0]!);
   const allowSim = similar && wordFormRange(wanted) !== null;
+  const isNum = allowNumber && numberParts(wanted) !== null;
+  let numFallback: { name: string; value: string; at: number; similar: false } | undefined;
   let fallback: { name: string; value: string; at: number; similar: true } | undefined;
   for (const [name, value] of searchableFields(meta)) {
     const { folded, toOrig } = foldWithOffsets(value);
@@ -449,12 +522,16 @@ export function fieldWith(meta: Values, word: string, similar = false) {
         if (!needsStart || at === 0 || !wordStartScript.test(folded[at - 1]!))
           return { name, value, at: toOrig ? toOrig[at]! : at, similar: false };
     }
+    if (isNum && !numFallback && !isDay) {
+      const hit = numberRanges(folded, wanted)[0];
+      if (hit) numFallback = { name, value, at: toOrig ? toOrig[hit[0]]! : hit[0], similar: false };
+    }
     if (allowSim && !fallback && !isDay) {
       const hit = variantRanges(folded, wanted, true)[0];
       if (hit) fallback = { name, value, at: toOrig ? toOrig[hit[0]]! : hit[0], similar: true };
     }
   }
-  return fallback;
+  return numFallback ?? fallback;
 }
 
 /** Conflict copies are of the same file, `conflicts/<copy>/` is only where they are. */
@@ -569,6 +646,7 @@ export function excerpts(
     (a, b) =>
       count(b.kinds, 1) - count(a.kinds, 1) ||
       count(b.kinds, 2) - count(a.kinds, 2) ||
+      count(b.kinds, 3) - count(a.kinds, 3) ||
       Number(isCopy(a.file)) - Number(isCopy(b.file)) ||
       timeOf(b) - timeOf(a),
   );
@@ -576,7 +654,11 @@ export function excerpts(
   if (limit > 0 && hits.length > limit) {
     const needed = new Set(
       terms.flatMap(
-        (_, i) => hits.find((h) => h.kinds[i] === 2) ?? hits.find((h) => h.kinds[i]! > 0) ?? [],
+        (_, i) =>
+          hits.find((h) => h.kinds[i] === 3) ??
+          hits.find((h) => h.kinds[i] === 2) ??
+          hits.find((h) => h.kinds[i]! > 0) ??
+          [],
       ),
     );
     let others = limit - needed.size;
@@ -608,7 +690,7 @@ export function excerpts(
   let fieldSimilar = false;
   for (const [i, term] of terms.entries()) {
     const covered = titleKinds[i]! > 0 || hits.some((h) => h.kinds[i]! > 0);
-    const found = covered ? undefined : fieldWith(meta, term, similar(term));
+    const found = covered ? undefined : fieldWith(meta, term, similar(term), true);
     if (!found) continue;
     if (found.similar) fieldSimilar = true;
     const text = snippet(found.value, found.at);
