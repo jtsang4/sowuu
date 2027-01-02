@@ -340,12 +340,12 @@ function part(text: string): string {
 }
 
 /** What an action or a script did. */
-async function printOutcome(client: Client, outcome: unknown): Promise<void> {
+async function printOutcome(client: Client, outcome: unknown, reminds = false): Promise<void> {
   const [{ receiveOnly }, { describeOutcome }] = await Promise.all([
     client.status(),
     import("./script.ts"),
   ]);
-  print(outcome, () => describeOutcome(outcome, receiveOnly));
+  print(outcome, () => describeOutcome(outcome, receiveOnly, reminds));
 }
 
 /** For `--where`, which can be there several times. */
@@ -1696,7 +1696,7 @@ Find the topic with \`sowuu skills\`. Follow its instructions and put --help aft
           if (trial && done) dev!.noteScript(trial, pathAt(file));
           if (done?.outcome) {
             await drain();
-            await printOutcome(client, done.outcome);
+            await printOutcome(client, done.outcome, done.reminds);
           }
         } finally {
           await drain();

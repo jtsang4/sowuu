@@ -479,6 +479,7 @@ export interface ScriptApi extends Pick<
       result: Omit<ActionResult, "files"> & { files?: SentFiles };
     },
   ): ReturnType<Place["change"]>;
+  reminds(call: { uri: string }): boolean;
 }
 
 /** One device's complete Sowuu, without any user interface. */
@@ -1261,6 +1262,13 @@ export class Core {
     return [...items.values()].sort(
       (a, b) => (a.date?.end ?? Infinity) - (b.date?.end ?? Infinity) || a.updated - b.updated,
     );
+  }
+
+  #willRemind(uri: string): boolean {
+    if (this.subscriptions.isPaused) return false;
+    if (!this.#notifications.isOn(barePath(uri))) return false;
+    const now = Date.now();
+    return this.#endings().some((item) => item.uri === uri && item.date && item.end > now);
   }
 
   /** Whether this device knows what was seen and said elsewhere. After its sleep, it has to ask first. */
@@ -2642,6 +2650,7 @@ export class Core {
         checkUri(call.uri);
         return this.actions.change({ ...call, result: { ...result, files: decodeFiles(files) } });
       },
+      reminds: ({ uri }) => this.#willRemind(uri),
     };
     if (!Object.hasOwn(api, method)) throw new Error(`Unknown method: ${method}`);
     return api[method as keyof ScriptApi](params as never);

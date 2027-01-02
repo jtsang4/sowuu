@@ -101,7 +101,7 @@ export async function runScript(
     inputJson,
     readOnly,
   }: { ifVersion?: string; inputJson?: boolean; readOnly?: boolean } = {},
-): Promise<{ outcome: unknown } | null> {
+): Promise<{ outcome: unknown; reminds: boolean } | null> {
   // In the trial space, an error shows the line in the source.
   const inTrial = process.env.SOWUU_DEV === "1";
   if (inTrial) process.setSourceMapsEnabled(true);
@@ -138,7 +138,16 @@ export async function runScript(
       skillDir,
       ...services,
     });
-    return { outcome: outcome ?? null };
+    const saved = outcome as Partial<Outcome> | null | undefined;
+    const reminds =
+      typeof saved?.dir === "string" && typeof saved?.uri === "string"
+        ? Boolean(
+            await client
+              .answerScript({ id, method: "reminds", params: { uri: saved.uri } })
+              .catch(() => false),
+          )
+        : false;
+    return { outcome: outcome ?? null, reminds };
   } catch (error) {
     // Only what the author did not mean to throw needs a trace.
     const isMeant =
@@ -267,7 +276,7 @@ async function checkExists(
  * The path comes first, because the next command needs it. By now the work is done, so a script that returns
  * something else must not look as if it had failed, or somebody does the work twice.
  */
-export const describeOutcome = (outcome: unknown, isOnlyHere: boolean): string => {
+export const describeOutcome = (outcome: unknown, isOnlyHere: boolean, reminds = false): string => {
   const { dir, message, tentative } = Object(outcome) as Partial<Outcome>;
   if (typeof dir !== "string") {
     const text = message ?? outcome;
@@ -276,6 +285,7 @@ export const describeOutcome = (outcome: unknown, isOnlyHere: boolean): string =
   return [
     shown(dir),
     message,
+    reminds && "A reminder comes 4 hours before, unless they have seen it then.",
     tentative && "Offline: another device may have been first.",
     isOnlyHere && "Only on this device: it receives changes and sends none.",
   ]

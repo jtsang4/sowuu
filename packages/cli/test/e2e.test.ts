@@ -2333,3 +2333,64 @@ test("sowuu daemon status reports running state without starting it, and failed 
     expect(await slow.cli("daemon", "status")).toBe("The background process is running"),
   );
 });
+
+test("scripts state as a fact when a saved item will get a reminder, and omit it when it will not", async () => {
+  const d = new Device("remind-line");
+  onTestFinished(async () => void (await d.cli("daemon", "stop").catch(() => {})));
+  await d.cli("init", "--root", d.root, "--name", "Desk");
+  const nextYear = `${new Date().getFullYear() + 1}-05-10T18:00`;
+  const reminderLine = "A reminder comes 4 hours before, unless they have seen it then.";
+  const script = (path: string, ...args: string[]) =>
+    d.cli("run", join(d.root, "skills", path), ...args);
+
+  // Dated open task prints the factual reminder line; undated task does not.
+  const dated = await script(
+    "todo/scripts/add.ts",
+    "--title",
+    "Return hall key",
+    "--due",
+    nextYear,
+  );
+  expect(dated).toContain(reminderLine);
+  const undated = await script("todo/scripts/add.ts", "--title", "Sort nails");
+  expect(undated).not.toContain(reminderLine);
+  const undatedPath = undated.split("\n")[0]!;
+
+  // Adding a due date via edit.ts prints the line; marking done does not.
+  expect(await script("todo/scripts/edit.ts", "--task", undatedPath, "--due", nextYear)).toContain(
+    reminderLine,
+  );
+  expect(await script("todo/scripts/done.ts", "--task", undatedPath)).not.toContain(reminderLine);
+
+  // Question card with future --until keeps the line even though ask.ts replaces message; without --until omits it.
+  const asked = await script(
+    "questions/scripts/ask.ts",
+    "--title",
+    "Accept the gas offer?",
+    "--otherwise",
+    "The offer expires.",
+    "--until",
+    nextYear,
+  );
+  expect(asked).toContain("Asked.");
+  expect(asked).toContain(reminderLine);
+  const noUntil = await script(
+    "questions/scripts/ask.ts",
+    "--title",
+    "Paint the shed green?",
+    "--otherwise",
+    "It stays grey.",
+  );
+  expect(noUntil).not.toContain(reminderLine);
+
+  // Muting todo or pausing automatic runs suppresses the line because no reminder will come.
+  await d.cli("auto", "mute", "todo");
+  expect(
+    await script("todo/scripts/add.ts", "--title", "Muted task", "--due", nextYear),
+  ).not.toContain(reminderLine);
+  await d.cli("auto", "unmute", "todo");
+  await d.cli("auto", "pause");
+  expect(
+    await script("todo/scripts/add.ts", "--title", "Paused task", "--due", nextYear),
+  ).not.toContain(reminderLine);
+});
