@@ -13,7 +13,7 @@ import { defineTypes } from "@sowuu/sdk";
 export default defineTypes((ctx) => {
   ctx.type({ id: "bill", title: "Bill", filters: ["date", "paid"], date: { field: "截止", overdue: { paid: [false] } } });
   ctx.type({ id: "concert", title: "Concert", date: { field: "start" } });
-  ctx.type({ id: "request", title: "Request", date: { field: "until" }, overview: [{ status: ["open"] }, { status: ["answered"], hasNext: [true] }] });
+  ctx.type({ id: "request", title: "Request", date: { field: "until", open: [{ status: ["open"] }, { status: ["answered"], hasNext: [true] }] } });
 });`;
 const collector = `import { defineCollector } from "@sowuu/sdk"; export default defineCollector(() => {});`;
 const plans = { name: "plans", owns: ["bill", "concert", "request"], collector, types: TYPES };
@@ -237,7 +237,7 @@ test("localIso writes local time with offset across DST, and old Z pages sort be
   expect(titles(core, "concert")).toEqual(["First", "Middle", "Last"]);
 });
 
-test("for a dated type with overview, open items come before settled ones even when settled dates are sooner", async () => {
+test("where a type says what is open, settled items come last even when their dates are sooner", async () => {
   const dir = tempDir();
   const core = await startCore(dir, "laptop");
   await install(core, publish(dir, plans));

@@ -1,6 +1,13 @@
 import { defineTypes } from "@sowuu/sdk";
+import type { OverviewCondition } from "@sowuu/sdk";
 import { agree, answer, withdraw } from "./changes.ts";
 import { GO_ON } from "./go-on.ts";
+
+/** What is not settled yet. An answer that leads to more is not. */
+const OPEN: OverviewCondition = [
+  { status: ["open", "agreed", "doing", "blocked"] },
+  { status: ["answered"], hasNext: [true] },
+];
 
 export default defineTypes((ctx) => {
   ctx.type({
@@ -8,11 +15,8 @@ export default defineTypes((ctx) => {
     title: "Question",
     plural: "Questions",
     filters: ["date", "status"],
-    date: { field: "until" },
-    overview: [
-      { status: ["open", "agreed", "doing", "blocked"] },
-      { status: ["answered"], hasNext: [true] },
-    ],
+    date: { field: "until", open: OPEN },
+    overview: OPEN,
     inProgress: { when: { status: ["doing"] }, until: "workingUntil", source: GO_ON },
     actions: {
       agree: {

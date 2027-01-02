@@ -440,6 +440,11 @@ export interface TypeDate {
    * passes, as that of a concert does.
    */
   overdue?: Record<string, readonly Json[]>;
+  /**
+   * Without `overdue`: which ones the date still matters for. All others are closed and come last in lists, for example
+   * an answered question whose last day is still ahead. As in `overview`, an unset field does not match.
+   */
+  open?: OverviewCondition;
 }
 
 export type OverviewCondition =

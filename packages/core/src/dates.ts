@@ -17,13 +17,6 @@ export type Standing =
   /** It does not count any more, for example because a task is done. */
   | { state: "closed" };
 
-/** Date ordering rule for a type: `overdue` decides open vs closed when set; otherwise `open` (from `overview`) does. */
-export type DateRule = TypeDate & { open?: OverviewCondition };
-
-export function dateRule(date: TypeDate, overview?: OverviewCondition): DateRule {
-  return date.overdue || !overview ? date : { ...date, open: overview };
-}
-
 /** As in `when` of an action, a field that is not set rules nothing out. */
 export function matches(meta: Values, when: Record<string, readonly Json[]>): boolean {
   return Object.entries(when).every(([field, values]) => {
@@ -72,7 +65,7 @@ export const needsPerson = ({ inProgress, left }: Pick<OverviewItem, "inProgress
 
 export function standingOf(
   meta: Values,
-  { field, overdue, open }: DateRule,
+  { field, overdue, open }: TypeDate,
   now: number = Date.now(),
 ): Standing {
   if (overdue ? !matches(meta, overdue) : open !== undefined && !matchesAmong(meta, open)) {
@@ -89,7 +82,7 @@ export function standingOf(
  * what has no date, then open items whose date passed (latest first), and at the end what is closed
  * (in its incoming date order). Where no date decides, the present order stays.
  */
-export function inOrder<T extends { meta: Values }>(items: T[], date: DateRule): T[] {
+export function inOrder<T extends { meta: Values }>(items: T[], date: TypeDate): T[] {
   const now = Date.now();
   const placeOf = ({ meta }: T): [part: number, time: number] => {
     const standing = standingOf(meta, date, now);
@@ -140,7 +133,7 @@ export function localDate({ start, precision }: DateValue): string {
 export const lastOf = ({ start, end }: DateValue): number => Math.max(start, end - 1);
 
 /** The date that matters with the name of its field, for agents. What is there instead of a date is for them too. */
-export function dateText(meta: Values, date: DateRule | undefined): string | null {
+export function dateText(meta: Values, date: TypeDate | undefined): string | null {
   const value = date && meta[date.field];
   if (typeof value !== "string" || !value.trim()) return null;
   const standing = standingOf(meta, date!);
@@ -152,15 +145,15 @@ export function dateText(meta: Values, date: DateRule | undefined): string | nul
 }
 
 /** What the types say about the date that matters. */
-export type TypeDates = { extension: string; id: string; date?: DateRule }[];
+export type TypeDates = { extension: string; id: string; date?: TypeDate }[];
 
 /** The date for a type such as `agent-session/codex`. The most specific type counts. */
-export function dateOfType(types: TypeDates | undefined, type: string): DateRule | undefined {
+export function dateOfType(types: TypeDates | undefined, type: string): TypeDate | undefined {
   return typeOf(types, type)?.date;
 }
 
 /** The same for a place, where the space can be left out: `todo` or `personal/todo`. */
-export function dateAt(types: TypeDates | undefined, prefix: string): DateRule | undefined {
+export function dateAt(types: TypeDates | undefined, prefix: string): TypeDate | undefined {
   const bare = prefix.split("/").slice(1).join("/");
   return (typeOf(types, prefix) ?? typeOf(types, bare))?.date;
 }

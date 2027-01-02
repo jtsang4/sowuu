@@ -70,7 +70,7 @@ export default defineTypes((ctx) => {
 
 ## Dates, filters, and groups
 
-- **`date`**: `{ field: "start" }` (passes after that date) or `{ field: "due", overdue: { status: ["open", "doing"] } }` (overdue while matching). Affects list ordering, `LIST.md`, `--since`/`--until`, and Overview urgency. Values must be ISO dates (`2027-01-31`) or timestamps (`2027-01-31T18:00`, with zone if global).
+- **`date`**: `{ field: "start" }` (passes after that date) or `{ field: "due", overdue: { status: ["open", "doing"] } }` (overdue while matching). Without `overdue`, `open: { status: ["open"] }` names which ones the date still matters for; the others count as closed and come last. Affects list ordering, `LIST.md`, `--since`/`--until`, and Overview urgency. Values must be ISO dates (`2027-01-31`) or timestamps (`2027-01-31T18:00`, with zone if global).
 - **`filters`**: e.g. `["date", "directory", "model"]` adds filter controls above lists in the app (`sowuu ls --where` works on any field; `--where due=` finds unset values).
 - **`groupBy`**: `{ field: "project", plural: "Projects" }` adds a grouped view beside the main list (use device-independent values).
 

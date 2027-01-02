@@ -10,12 +10,12 @@ import type {
   Resource,
   ResourceSummary,
   Said,
+  TypeDate,
   Values,
 } from "@sowuu/sdk";
 import { Blobs, sha256 } from "./blobs.ts";
 import { parseDate } from "@sowuu/ui/dates";
 import confusables from "unicode-confusables/data/confusables.json" with { type: "json" };
-import type { DateRule } from "./dates.ts";
 import { dateText, inOrder, localDate, localDay } from "./dates.ts";
 import { Db } from "./db.ts";
 import { linksIn, parse, titleOf } from "./document.ts";
@@ -136,7 +136,7 @@ export interface StoreOptions {
   /** The skill that says how to work with the resources in a directory, by its ID. */
   skillFor?: (path: string) => string | undefined;
   /** The date that matters for the resources below a prefix, if their type names one. */
-  dateFor?: (prefix: string) => DateRule | undefined;
+  dateFor?: (prefix: string) => TypeDate | undefined;
 }
 
 /** What Sowuu has put into the directory of one skill. */
@@ -323,7 +323,7 @@ export class Store {
   policy: DiskPolicy;
   readonly #isReserved: (path: string) => boolean;
   readonly #skillFor: (path: string) => string | undefined;
-  readonly #dateFor: (prefix: string) => DateRule | undefined;
+  readonly #dateFor: (prefix: string) => TypeDate | undefined;
   readonly #problems: Record<Noticed, Map<string, Problem[]>> = {
     looks: new Map(),
     scan: new Map(),
@@ -3755,7 +3755,7 @@ const MOVED = "moved";
 function matching(
   filter: Filter,
   system = false,
-  date?: DateRule,
+  date?: TypeDate,
   arePairsReady = false,
   variants?: ReadonlyMap<string, readonly string[]>,
 ) {
