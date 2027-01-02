@@ -1,6 +1,6 @@
 ---
 name: todo
-description: Tasks and projects, for users who keep them here or ask for one. Use it to record, claim, continue or finish one.
+description: Tasks and projects, for users who keep them here, ask for one, or must not forget something by a date. Use it to record, claim, continue or finish one.
 ---
 
 # Tasks and projects
