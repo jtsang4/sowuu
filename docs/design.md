@@ -527,6 +527,8 @@ never displayed.
   limited rights, off by default, enabled only by the person. Words typed on a card with a step usually correct it
   (“yes, but after the 13th”), so an agent goes on from them even when the one who asked left no `next.md`, and returns
   the corrected step as a new card; choosing an offered alternative ends the matter.
+  Enter never consents. Where a reply could be a yes with a change, Enter asks which of the two it is, so that the
+  person settles the card in the same visit instead of agreeing to a corrected one later.
 - **Running the user's agent (`agent-providers`).** Invokes Claude Code, Codex, Antigravity, or Pi directly (keeping
   existing logins and honoring unmodified-program terms) without keeping a session. Limited rights are the default,
   restricted by allowlists (writable paths under `personal/` only; unknown flags fail closed; Antigravity and Pi refuse

@@ -175,6 +175,8 @@
 
   let busy = $state(false);
   let error = $state<string | null>(null);
+  /** The question whose reply was entered without saying what it is. */
+  let asksHow = $state<string | null>(null);
   let typed = $state<Record<string, string>>({});
   const readDraft = (target: string) => {
     try {
@@ -229,10 +231,12 @@
     }
   }
   function onReplyKeydown(event: KeyboardEvent) {
-    // Enter submits a plain answer only, never consent.
+    // Enter submits a plain answer only, never consent. Where these words could also be a yes with a change, a plain
+    // answer would bring the same card back later, so the person says which of the two they mean.
     if (event.key !== "Enter" || event.shiftKey || event.isComposing) return;
     event.preventDefault();
-    void submitReply(false);
+    if (canChange && reply.trim()) asksHow = uri;
+    else void submitReply(false);
   }
 </script>
 
@@ -374,6 +378,9 @@
             </Button>
           {/if}
         </div>
+        {#if asksHow === uri && canChange && reply.trim()}
+          <p class="note how" role="alert">{t("Do it with this change, or only answer?")}</p>
+        {/if}
       </form>
     {/if}
 
@@ -476,6 +483,9 @@
   .sentence:focus-visible {
     outline: 2px solid var(--accent);
     outline-offset: -1px;
+  }
+  .how {
+    flex: 1 0 100%;
   }
   .reply-actions {
     display: flex;

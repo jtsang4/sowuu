@@ -1104,6 +1104,11 @@ test("typing on a step card offers 'Do it with this change', shows progress then
     await eventually(async () =>
       expect(await shown.getByRole("button", { name: "Dismiss" }).isEnabled()).toBe(true),
     );
+    // Enter neither agrees nor files these words as a mere answer. It asks which of the two they are.
+    expect(await shown.getByRole("alert").count()).toBe(0);
+    await box.press("Enter");
+    await shown.getByRole("alert").getByText("Do it with this change, or only answer?").waitFor();
+    expect(await state(path)).toMatchObject({ status: "open", consent: "asked" });
     await changeBtn.click();
     await eventually(async () => expect((await state(path)).status).toBe("agreed"));
     expect((await state(path)).agreed).toMatchObject({
