@@ -473,9 +473,12 @@ beforeAll(async () => {
   await sure("scan");
   named.set(LAST, await version());
   expect(named.get(LAST)).not.toBe(named.get(FIRST));
+  const recentPast = new Date();
+  recentPast.setDate(recentPast.getDate() - 1);
+  const yesterday = `${recentPast.getFullYear()}-${String(recentPast.getMonth() + 1).padStart(2, "0")}-${String(recentPast.getDate()).padStart(2, "0")}`;
   for (const [id, until] of [
     ["repair", "2999-01-01"],
-    ["order", "2000-01-01"],
+    ["order", yesterday],
   ] as const) {
     await client.write({
       uri: `personal/question/${id}`,

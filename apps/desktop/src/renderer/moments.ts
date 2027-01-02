@@ -1,3 +1,4 @@
+import { weekStart } from "@sowuu/core/dates";
 import type { DateValue } from "@sowuu/ui/dates";
 import { clockTime, localDateFormat, locale, monthName, now, t, yearName } from "@sowuu/ui";
 
@@ -46,7 +47,7 @@ export const PERIODS = [
   { name: "Past year", before: 364 },
 ];
 /** When the past seven days began. */
-export const weekAgo = (): number => new Date(`${dayBefore(6)}T00:00`).getTime();
+export const weekAgo = (): number => weekStart(now());
 
 /** The local date some days ago, as `2027-01-31`. */
 export function dayBefore(days: number): string {

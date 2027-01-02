@@ -113,6 +113,14 @@ export function localDay(time: number): string {
   return `${String(d.getFullYear()).padStart(4, "0")}-${two(d.getMonth() + 1)}-${two(d.getDate())}`;
 }
 
+/** Local midnight six days ago: the start of the 7-day window shared by Overview and `sowuu status`. */
+export function weekStart(now: number = Date.now()): number {
+  const d = new Date(now);
+  d.setHours(0, 0, 0, 0);
+  d.setDate(d.getDate() - 6);
+  return d.getTime();
+}
+
 /** The local day and minute, as `2027-01-31 14:00`. */
 export function localTime(time: number): string {
   const d = new Date(time);

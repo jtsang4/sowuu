@@ -1629,9 +1629,17 @@ export default defineTypes((ctx) => {
     expect(before).toContain("Nothing known waits for the user.");
     expect(before).not.toContain("firing");
     await device.cli("ext", "add", source, "--yes");
+    const recentMissed = new Date();
+    recentMissed.setDate(recentMissed.getDate() - 1);
+    const yesterday = `${recentMissed.getFullYear()}-${String(recentMissed.getMonth() + 1).padStart(2, "0")}-${String(recentMissed.getDate()).padStart(2, "0")}`;
     device.write(
       "personal/firing/cup/index.md",
-      vase.replace("2999", "2026").replace("two vases", "a cup"),
+      vase.replace("2999-03-10", yesterday).replace("two vases", "a cup"),
+    );
+    // A deadline missed more than seven days ago drops out of `sowuu status`, matching Overview.
+    device.write(
+      "personal/firing/old-cup/index.md",
+      vase.replace("2999", "2026").replace("two vases", "an old cup"),
     );
     device.write("personal/firing/plate/index.md", vase.replace("asked", "done"));
     await device.cli("scan");
@@ -1643,14 +1651,15 @@ export default defineTypes((ctx) => {
         "    # Keep upright",
         "    40 cm high.",
         "    When the user has decided: sowuu skills kiln",
-        `Missed: ${device.at("personal/firing/cup")}  Fire a cup?  (pickup: 2026-03-10 18:00)`,
+        `Missed: ${device.at("personal/firing/cup")}  Fire a cup?  (pickup: ${yesterday} 18:00)`,
       ].join("\n"),
     );
+    expect(status).not.toContain("Fire an old cup?");
     expect(listed).toContain(
       `${device.at("personal/firing/vase")}  Fire two vases?  (pickup: 2999-03-10 18:00)`,
     );
     expect(listed).toContain(
-      `${device.at("personal/firing/cup")}  Fire a cup?  (pickup: 2026-03-10 18:00)`,
+      `${device.at("personal/firing/cup")}  Fire a cup?  (pickup: ${yesterday} 18:00)`,
     );
     expect(await device.json("status")).toMatchObject({
       overview: { open: { count: 1, items: [{ title: "Fire two vases?" }] }, ended: { count: 1 } },

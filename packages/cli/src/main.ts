@@ -21,6 +21,7 @@ import {
   needsPerson,
   parseDate,
   standingOf,
+  weekStart,
 } from "@sowuu/core/dates";
 import type { TypeDates } from "@sowuu/core/dates";
 import type { InstallPlan } from "@sowuu/core/extensions/manager";
@@ -587,10 +588,27 @@ program
       const limit = Number(flags.limit ?? 10);
       if (!Number.isSafeInteger(limit) || limit <= 0)
         throw new Error("Use a positive whole number for --limit.");
-      const { open, ended, overdue, off, starting } = await client.overview({
+      const {
+        open,
+        ended: allEnded,
+        overdue,
+        off,
+        starting,
+      } = await client.overview({
         complete: true,
         limit,
       });
+      const recentCutoff = weekStart();
+      const ended = allEnded && {
+        ...allEnded,
+        items: allEnded.items.filter(({ date }) => !date || date.end > recentCutoff),
+        ...(allEnded.deadlines && {
+          deadlines: allEnded.deadlines.filter(({ end }) => end > recentCutoff),
+        }),
+        count: allEnded.deadlines
+          ? allEnded.deadlines.filter(({ end }) => end > recentCutoff).length
+          : allEnded.items.filter(({ date }) => !date || date.end > recentCutoff).length,
+      };
       const urgentRevs =
         !inBackground() && open ? urgentWaiting(open.items).map((i) => i.revision) : [];
       if (urgentRevs.length) isNewUrgent(home, urgentRevs);
