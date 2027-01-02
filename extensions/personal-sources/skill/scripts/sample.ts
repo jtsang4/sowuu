@@ -31,10 +31,27 @@ export default defineScript({
     };
     show("Last good", live.good);
     if (!live.failed) {
+      if (live.unread) {
+        console.log(
+          `The last read brought no input, so the conversion is not the cause: ${JSON.stringify(live.unread)}`,
+        );
+        return;
+      }
+      const raw = live.good.rows.filter((row) => row.raw);
+      if (!raw.length) {
+        console.log("No failed input saved.");
+        return;
+      }
+      if (live.pending) {
+        console.log("A repair is waiting for the next check. See sowuu auto ls.");
+        return;
+      }
+      const script = JSON.stringify(join(call.skillDir, "scripts/repair.ts").replaceAll("\\", "/"));
       console.log(
-        live.unread
-          ? `The last read brought no input, so the conversion is not the cause: ${JSON.stringify(live.unread)}`
-          : "No failed input saved.",
+        `${raw.length} ${raw.length === 1 ? "entry has" : "entries have"} something the conversion does not know yet. Only those entries may change; preserve all others exactly.`,
+      );
+      console.log(
+        `sowuu run ${script} --name ${name} --reader ./${name}.js --expect ${live.good.rows.length}`,
       );
       return;
     }

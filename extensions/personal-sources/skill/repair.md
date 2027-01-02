@@ -11,3 +11,6 @@ input yourself, checking for a second layout or changed units. Edit `fix.js` and
     sowuu run <directory of this skill>/scripts/repair.ts --name club --reader ./fix.js --expect 2
 
 Both samples must pass. Run `sowuu auto run <id>` once to apply the saved input and again for a live check.
+
+If entries carry a raw JSON row for an unknown field, type or unit, the same two commands teach the conversion without a
+failed input: those entries may change, all others must stay identical, and the raw row disappears.

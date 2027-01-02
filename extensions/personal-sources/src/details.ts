@@ -15,7 +15,7 @@ type Details = Record<string, Detail>;
 const at = (details: Details, id: string) => (Object.hasOwn(details, id) ? details[id] : undefined);
 
 /** What the list says about each entry that a second command reads, by its ID there. */
-function listed(rows: Row[]): Map<string, string> {
+export function listed(rows: Row[]): Map<string, string> {
   const all = new Map<string, string>();
   for (const row of rows)
     if (row.detail) all.set(row.detail, hash((all.get(row.detail) ?? "") + JSON.stringify(row)));
