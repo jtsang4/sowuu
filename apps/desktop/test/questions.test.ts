@@ -152,7 +152,7 @@ test("all of a step is on the page, and one click agrees to exactly that", async
     return around;
   });
   expect(hidden).toEqual([]);
-  expect(await main().getByRole("link", { name: "Friday post" }).count()).toBe(1);
+  await main().getByRole("link", { name: "Friday post" }).waitFor();
   expect(await main().getByText("About", { exact: true }).count()).toBe(0);
   // Nobody would do it yet, so the page offers to change that first.
   await main()
