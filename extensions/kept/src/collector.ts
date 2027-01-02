@@ -103,7 +103,7 @@ export default defineCollector((ctx) => {
       const program = typeof params.program === "string" ? params.program : "";
       if (program && !state.allowed(program)) {
         throw new Unavailable(
-          `Permission to run \`${program}\` is not allowed on this device. Ask an agent to allow it again.`,
+          "This program may no longer run on this device. Ask an agent to allow it again.",
           "sowuu skills kept",
         );
       }

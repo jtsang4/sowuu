@@ -78,8 +78,6 @@ export default {
     "已移除，但这台设备上的本地数据未能清除（{reason}）。文件可能仍在 {dir}。",
   "Removed. Its extension is not running here, so any local data stays in {dir}.":
     "已移除。它的扩展未在这台设备运行，本地数据仍留在 {dir}。",
-  "Permission to run `{program}` is not allowed on this device. Ask an agent to allow it again.":
-    "这台设备没有运行 `{program}` 的许可。请让 Agent 重新请求允许。",
   // Sidebar and list
   Back: "后退",
   Forward: "前进",

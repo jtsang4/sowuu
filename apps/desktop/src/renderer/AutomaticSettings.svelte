@@ -226,19 +226,13 @@
   }
   const showsOf = (value: unknown) => SHOWS[value as keyof typeof SHOWS] ?? SHOWS.title;
 
-  function menuOf(item: ListedSubscription, copyHint?: string): MenuItem[] {
+  function menuOf(item: ListedSubscription, allowed: string[] = []): MenuItem[] {
     const extension = extensions.data?.find((e) => e.id === item.extension);
     const source = sourceOf(item);
     return [
-      copyHint && {
-        label: t("Copy for agent"),
-        run: () =>
-          copy(
-            t("Repair my Sowuu source {name}: {hint}", {
-              name: nameOf(item),
-              hint: copyHint.replaceAll("~/sowuu", status.data!.root),
-            }),
-          ),
+      allowed.length > 0 && {
+        label: t("Take back"),
+        run: () => (revoking = { item, lines: allowed }),
       },
       item.here &&
         item.enabled &&
@@ -344,8 +338,6 @@
       <Button disabled={collectHere.busy} onclick={() => collectHere.run(item.id)}>
         {item.notifies ? t("Send from here") : t("Collect here")}
       </Button>
-    {:else if localLines.length > 0}
-      <Button onclick={() => (revoking = { item, lines: localLines })}>{t("Take back")}</Button>
     {:else if hint}
       <Button
         onclick={() =>
@@ -359,8 +351,10 @@
       >
         {t("Copy for agent")}
       </Button>
+    {:else if localLines.length > 0}
+      <Button onclick={() => (revoking = { item, lines: localLines })}>{t("Take back")}</Button>
     {/if}
-    <Menu label={t("More actions")} items={menuOf(item, localLines.length > 0 ? hint : undefined)}>
+    <Menu label={t("More actions")} items={menuOf(item, hint ? localLines : [])}>
       <Ellipsis size={15} strokeWidth={1.6} />
     </Menu>
     <!-- While everything is paused, it says what happens afterwards. When the extension is off, nothing runs. -->
@@ -536,7 +530,7 @@
     </div>
     <Problem text={revokeLocal.error} />
     <div class="mt-5 flex justify-end gap-2">
-      <Button onclick={() => (revoking = null)}>{t("Cancel")}</Button>
+      <Button autofocus onclick={() => (revoking = null)}>{t("Cancel")}</Button>
       <Button
         kind="danger"
         disabled={revokeLocal.busy}

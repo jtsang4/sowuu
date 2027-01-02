@@ -171,12 +171,8 @@ test("program permission is shown in auto and rules, revocable in one step, refu
   await expect(device.cli("auto", "run", harbourSub!.id)).rejects.toThrow();
   expect(place.calls("harbour-tool")).toHaveLength(callsAfterAllow);
   const autoAfterRevoke = await device.cli("auto");
-  expect(autoAfterRevoke).toContain(
-    "Permission to run `harbour-tool` is not allowed on this device.",
-  );
-  expect(await device.cli("status")).toContain(
-    "Permission to run `harbour-tool` is not allowed on this device.",
-  );
+  expect(autoAfterRevoke).toContain("This program may no longer run on this device.");
+  expect(await device.cli("status")).toContain("This program may no longer run on this device.");
 
   // Copy stays intact, `sowuu auto` no longer lists the allowed path, and asking again needs new consent.
   expect((await device.copy(url)).text).toContain("Summer rate is 420.");
