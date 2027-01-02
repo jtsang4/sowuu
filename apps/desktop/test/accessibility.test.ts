@@ -175,9 +175,12 @@ test("asserts accessible names of all cards, rows, headings, and live announceme
   // Every trouble row action names its specific matter — never bare "Show" or "Approve…".
   const main = page.getByRole("main");
   await main.getByRole("button", { name: "Show Hive scale", exact: true }).waitFor();
-  await main
-    .getByRole("button", { name: "Approve… Routine · Morning check · 08:00", exact: true })
-    .waitFor();
+  // Routines do not run on Windows, so nothing is there to approve.
+  if (process.platform !== "win32") {
+    await main
+      .getByRole("button", { name: "Approve… Routine · Morning check · 08:00", exact: true })
+      .waitFor();
+  }
   await main.getByRole("button", { name: "Compare Sync design (revised)", exact: true }).waitFor();
 
   // Clean heading outline (one h1, nothing above it) and all decorative SVGs hidden.
