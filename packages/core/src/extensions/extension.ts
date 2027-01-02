@@ -14,7 +14,7 @@ import type { Contributions, HostApi, Observed, PartInit, WorkerApi } from "./pr
 import { checkSummary } from "../summary.ts";
 
 /** An author sees what their extension has done as long as they try it. */
-const IDLE = process.env.SOWUU_DEV === "1" ? null : 5 * 60_000;
+const IDLE = process.env.SOWUU_DEV === "1" ? null : 60_000;
 /** A parser can leak with every file, and the one after a hostile file gets a fresh process soon. */
 const FILES_PER_PROCESS = 10;
 

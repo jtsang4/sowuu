@@ -434,8 +434,8 @@ even when disabled.
 - **Confirmation and lazy workers.** Users confirm version, owned paths, and permissions on every install and update; a
   new version must compile and start before replacing the old one. Capabilities sync at install so devices display
   sources and actions without running collectors. Workers start on first call, load only the needed part, exit after
-  idle, and restart on crash. Bundled npm reads the user's `.npmrc` and ignores any `.npmrc` inside an extension.
-  Removing an extension keeps its content.
+  idle (as does the background compiler), and restart on crash. Bundled npm reads the user's `.npmrc` and ignores any
+  `.npmrc` inside an extension. Removing an extension keeps its content.
 - **Contract (`@sowuu/sdk`, `api: 1`).** One integer replaces core/app version ranges. `collector` has full device
   access; `types` compiles without Node/device modules so mistakes fail at build time.
 - **Sources, settings, and processors.** Sowuu owns scheduling, retries, and storage, saving cursors only after all

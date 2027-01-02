@@ -5,8 +5,51 @@ import { linkKey, localIso, shortPath, sowuuCommand, windowsShell } from "@sowuu
 import { build, stop, transform } from "esbuild";
 import type { BuildOptions, BuildResult, Plugin } from "esbuild";
 
-/** Ends the background esbuild service so a daemon leaves no child process behind on exit. */
-export const stopCompiler = (): Promise<void> => stop();
+const COMPILER_IDLE = 15_000;
+let compilerIdle: number | null = COMPILER_IDLE;
+let activeBuilds = 0;
+let idleTimer: NodeJS.Timeout | undefined;
+let stopping: Promise<void> | undefined;
+
+/** For tests: milliseconds without a build before esbuild exits, or null for never. */
+export function setCompilerIdle(ms: number | null): void {
+  compilerIdle = ms;
+  clearTimeout(idleTimer);
+  idleTimer = undefined;
+}
+
+function scheduleStop(): void {
+  if (compilerIdle === null || activeBuilds > 0) return;
+  clearTimeout(idleTimer);
+  idleTimer = setTimeout(() => {
+    idleTimer = undefined;
+    if (activeBuilds === 0) void stopCompiler();
+  }, compilerIdle).unref();
+}
+
+async function withCompiler<T>(work: () => Promise<T>): Promise<T> {
+  clearTimeout(idleTimer);
+  idleTimer = undefined;
+  if (stopping) await stopping;
+  activeBuilds++;
+  try {
+    return await work();
+  } finally {
+    if (--activeBuilds === 0) scheduleStop();
+  }
+}
+
+/** Ends the background esbuild service so a daemon leaves no child process behind on exit or at rest. */
+export function stopCompiler(): Promise<void> {
+  clearTimeout(idleTimer);
+  idleTimer = undefined;
+  if (stopping) return stopping;
+  const done = stop().finally(() => {
+    if (stopping === done) stopping = undefined;
+  });
+  stopping = done;
+  return done;
+}
 
 const SDK: Record<string, string> = {
   "@sowuu/sdk": `export const defineCollector = (setup) => setup;
@@ -78,10 +121,12 @@ const svelte: Plugin = {
     b.onLoad({ filter: /\.svelte\.[jt]s$/ }, async ({ path }) => {
       const { compileModule } = await import("svelte/compiler");
       const source = fs.readFileSync(path, "utf8");
-      const { code } = await transform(source, {
-        loader: path.endsWith("ts") ? "ts" : "js",
-        target: "esnext",
-      });
+      const { code } = await withCompiler(() =>
+        transform(source, {
+          loader: path.endsWith("ts") ? "ts" : "js",
+          target: "esnext",
+        }),
+      );
       return compiled(path, () => compileModule(code, { filename: path, generate: "client" }));
     });
   },
@@ -170,7 +215,9 @@ export async function buildUi(packageDir: string, entry: string): Promise<string
 
 async function run(options: BuildOptions): Promise<BuildResult> {
   try {
-    return await build({ bundle: true, format: "esm", logLevel: "silent", ...options });
+    return await withCompiler(() =>
+      build({ bundle: true, format: "esm", logLevel: "silent", ...options }),
+    );
   } catch (error) {
     const { errors } = error as {
       errors?: { text: string; location?: { file: string; line: number } }[];

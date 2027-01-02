@@ -8,6 +8,7 @@ import { pathToFileURL } from "node:url";
 import { expect, onTestFinished, test, vi } from "vite-plus/test";
 import { z } from "zod";
 import { createConfig } from "../src/config.ts";
+import { setCompilerIdle } from "../src/extensions/build.ts";
 import { Core } from "../src/core.ts";
 import type { CoreOptions } from "../src/core.ts";
 import { Installer } from "../src/extensions/installer.ts";
@@ -964,4 +965,27 @@ test("commands wait while extensions start, never block pausing, and say honestl
   expect(report.errors).toEqual([]);
   expect(exts.find((e) => e.id === "slow-ext")?.state).toBe("ready");
   expect(subs.some((s) => s.id === sub.id)).toBe(true);
+});
+
+test("esbuild stops after idle and restarts cleanly for the next build", async () => {
+  const dir = tempDir();
+  setCompilerIdle(50);
+  onTestFinished(() => setCompilerIdle(15_000));
+  files(join(dir, "ext-a"), {
+    "package.json": feed("ext-a", "1.0.0", { owns: ["ext-a"] }),
+    "src/index.ts": FEED_SOURCE,
+  });
+  files(join(dir, "ext-b"), {
+    "package.json": feed("ext-b", "1.0.0", { owns: ["ext-b"] }),
+    "src/index.ts": FEED_SOURCE,
+  });
+  const core = await startCore(dir, "laptop");
+  const a = await core.inspectExtension({ source: join(dir, "ext-a") });
+  await core.installExtension({ token: a.token });
+  // Wait past the 50 ms idle timer so the background esbuild service exits.
+  await new Promise((r) => setTimeout(r, 150));
+  // Installing a second extension compiles cleanly by transparently restarting esbuild.
+  const b = await core.inspectExtension({ source: join(dir, "ext-b") });
+  await core.installExtension({ token: b.token });
+  expect(core.listExtensions().filter((e) => ["ext-a", "ext-b"].includes(e.id))).toHaveLength(2);
 });
