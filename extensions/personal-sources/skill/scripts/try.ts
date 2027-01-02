@@ -8,6 +8,10 @@ import type { Result } from "../../src/convert.ts";
 
 const SHOWN = 20;
 
+/** Whether a line ends like "and we will… (cut, see show)", or is long and ends with dots. */
+const isCut = (text: string) =>
+  /(?:…|\.{3}) ?(?:\([^()\n]{1,40}\)|\[[^[\]\n]{1,40}\])\s*$|^.{40,}(?:…|\.{3})\s*$/m.test(text);
+
 export default defineScript({
   description: "Preview a read on this device or try a conversion on the saved sample.",
   input: {
@@ -97,6 +101,11 @@ export default defineScript({
       const reasons = [...new Set(unread)].join(" ");
       console.log(`${unread.length} have only what the list says: ${reasons}`);
     }
+    const cut = result.rows.filter((row) => !row.detail && isCut(row.body));
+    if (source.input.kind === "program" && cut.length)
+      console.log(
+        `${cut.length} without detail ${cut.length === 1 ? "ends" : "end"} as if cut off, such as ${JSON.stringify(cut[0]!.id)}. With --detail, a second command reads each one whole.`,
+      );
     console.log("External material:");
     for (const row of result.rows.slice(0, SHOWN)) console.log(JSON.stringify(row));
     if (result.rows.length > SHOWN) console.log(`and ${result.rows.length - SHOWN} more`);

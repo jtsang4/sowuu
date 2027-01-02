@@ -217,10 +217,21 @@ function detail(text, row) { return { body: JSON.parse(text).text } }`;
   read.push("--detail", JSON.stringify(argv("show", "{id}")), "--approved");
 
   write(["m2"], [mail("m1", "Bike for 65 EUR"), mail("m2", "Cake for 42 EUR")]);
+  const plain = join(dir, "plain.js");
+  fs.writeFileSync(
+    plain,
+    code.replace(", detail: x.id", "").replace("x.text", 'x.text + "… (cut)"'),
+  );
+  const list = [...read.slice(0, 2), "--approved", "--reader", plain];
+  const short = join(root, "skills/personal-sources/scripts/try.ts");
+  expect(await run("run", short, "--name", "short", ...list)).toContain(
+    '2 without detail end as if cut off, such as "m1". With --detail,',
+  );
   const trial = await box("try", ...read, "--reader", reader);
   expect(trial).toContain("3 entries");
   expect(trial).toContain("Bike for 65 EUR");
   expect(trial).toContain("1 have only what the list says");
+  expect(trial).not.toContain("cut off");
   await box("keep", "--preview", trial.match(/Preview: (\S+)/)![1]!);
   const sub = await run("sub", "add", "personal-sources/program", "name=box");
   const id = sub.match(/Added: (\w+)/)![1]!;
