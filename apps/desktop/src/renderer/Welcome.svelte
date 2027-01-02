@@ -36,7 +36,7 @@
     },
     { inForm: true },
   );
-  const busyLabel = $derived.by(() => {
+  const received = $derived.by(() => {
     const progress = mode === "join" ? app.setupProgress : null;
     if (progress?.total !== undefined && progress.total > 0) {
       return t("Receiving {received} of {total}…", {
@@ -47,7 +47,7 @@
     if (progress && progress.received > 0) {
       return t("Receiving {received}…", { received: count(progress.received) });
     }
-    return t("Setting up…");
+    return null;
   });
   const other = locale.startsWith("zh")
     ? ({ id: "en", name: "English" } as const)
@@ -163,14 +163,11 @@
           </Labeled>
         </div>
         <div class="mt-5 empty:hidden"><Problem text={setUp.error} /></div>
-        <Button
-          kind="primary"
-          type="submit"
-          class="mt-7 h-9 w-full tabular-nums"
-          disabled={setUp.busy}
-        >
-          {setUp.busy ? busyLabel : mode === "join" ? t("Join") : t("Create")}
+        <Button kind="primary" type="submit" class="mt-7 h-9 w-full" disabled={setUp.busy}>
+          {setUp.busy ? t("Setting up…") : mode === "join" ? t("Join") : t("Create")}
         </Button>
+        <!-- Not in the button, whose text fades while it cannot be pressed. -->
+        <p class="mt-3 text-center text-muted tabular-nums empty:hidden">{received}</p>
       </form>
     </div>
   </div>

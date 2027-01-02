@@ -1460,7 +1460,7 @@ test("Welcome join mentions sowuu invite, supports recovery code, and Sync warns
     await fresh.cli("first", "sync");
 
     // Welcome -> Join my other devices: mentions sowuu invite and can join with recovery code.
-    const { page: p1, close: close1 } = await fresh.open("recovered");
+    const { app: a1, page: p1, close: close1 } = await fresh.open("recovered");
     p1.setDefaultTimeout(process.env.CI ? 20_000 : 10_000);
     await p1.getByRole("tab", { name: "Join my other devices" }).click();
     await p1.getByText(/sowuu invite/).waitFor();
@@ -1469,6 +1469,16 @@ test("Welcome join mentions sowuu invite, supports recovery code, and Sync warns
     await p1.getByLabel("Recovery code").fill(connected.recoveryCode);
     await p1.getByLabel("Sowuu folder").fill(fresh.root("recovered"));
     await p1.getByLabel("Name of this device").fill("Recovered Laptop");
+    // So little arrives here that nobody would see it, so the number comes from the main process.
+    await a1.evaluate(({ BrowserWindow }) =>
+      BrowserWindow.getAllWindows()[0]!.webContents.send("event", {
+        type: "progress",
+        space: "personal",
+        received: 2000,
+        total: 12_056,
+      }),
+    );
+    await p1.getByText("Receiving 2,000 of 12,056…", { exact: true }).waitFor();
     await p1.getByRole("button", { name: "Join" }).click();
     await p1
       .getByRole("navigation")
