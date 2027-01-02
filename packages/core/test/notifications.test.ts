@@ -1198,7 +1198,7 @@ export default defineTypes((ctx) => {
   await install(core, publish(dir, loans));
   await eventually(() => expect(core.extensions.get("caretaker")).toBeDefined());
 
-  const save = (path: string, meta: Record<string, unknown>) => {
+  const save = (path: string, meta: Record<string, string | boolean>) => {
     core.store.put(`personal/${path}`, { "index.md": format(meta, "") });
     return `personal/${path}`;
   };
