@@ -354,6 +354,37 @@ test("reordering in items still attaches raw JSON to the right entry by id, and 
   expect(next.rows[1]?.raw).toBeUndefined();
   expect(next.rows[2]?.raw).toContain('"cancelled":true');
 
+  // Nor may it get to another entry, because a row alone has the number of the first one.
+  const numbered = `function items(text) {
+    return JSON.parse(text).map((r, i) => ({ id: "n" + i, title: r.id, body: r.text }))
+  }`;
+  const rows = [
+    { id: "a", text: "one" },
+    { id: "b", text: "two" },
+  ];
+  await expect(
+    convert(
+      numbered,
+      JSON.stringify([...rows, { id: "c", text: "three", urgent: 1 }]),
+      await convert(numbered, JSON.stringify(rows)),
+    ),
+  ).rejects.toThrow(/structure/);
+
+  const reverse = numbered
+    .replace(".map(", ".reverse().map(")
+    .replace("title: r.id", "title: r.what");
+  const day = [
+    { what: "Lunch", text: "Paid" },
+    { what: "Coffee", text: "Paid" },
+  ];
+  await expect(
+    convert(
+      reverse,
+      JSON.stringify([{ ...day[0], fee: 1 }, day[1]]),
+      await convert(reverse, JSON.stringify(day)),
+    ),
+  ).rejects.toThrow(/structure/);
+
   // If converting a row alone does not yield an id present in the list, hold back.
   const needsAll = `function items(text) {
     const arr = JSON.parse(text);
@@ -433,6 +464,10 @@ test("each of several lists may say in words that it is empty until its first en
     line("c", { fee: 3 }).trim(),
   ]);
   expect((await convert(code, [line("a"), none], next, false, known)).rows).toHaveLength(1);
+  const empty = await convert(code, [line("a"), none], next, false, known);
+  expect(empty.rows).toHaveLength(1);
+  const back = await convert(code, [line("a"), line("d", { fee: 1 })], empty, false, known);
+  expect(back.rows[1]?.raw).toBe(line("d", { fee: 1 }).trim());
   // The other list had entries, so words in its place are a change, and so is a first line that gets lost.
   await expect(convert(code, [none, line("b")], first)).rejects.toThrow(/structure|empty/);
   const loses = code.replace(".map((l)", ".slice(0, 1).map((l)");
@@ -467,6 +502,10 @@ test("a conversion may skip lines on purpose, and what set-up accepts passes the
   await expect(convert(wants, text + renamed, await trial(wants, text, false))).rejects.toThrow(
     /structure/,
   );
+  const other = JSON.stringify({ id: "7", system: "joined" }) + "\n";
+  await expect(
+    convert(wants, text + other + renamed, await trial(wants, text + other, false)),
+  ).rejects.toThrow(/structure/);
   // So is the first line that gets lost where none was skipped before.
   const all = await trial(code, line("1", "Ana") + line("3", "Ben"), false);
   await expect(convert(code, text, all)).rejects.toThrow(/structure/);
@@ -485,6 +524,14 @@ test("a row without a field that the conversion expects comes in with its raw ro
   expect(next.rows[2]).toMatchObject({ id: "3", title: "Card 5,00" });
   // At set-up it is a mistake in the conversion.
   await expect(trial(code, text + pending, false)).rejects.toThrow(/Entry 3 needs/);
+  const note = line("4", { balance: "1", what: "undefined" });
+  await expect(trial(code, text + pending + note, false)).rejects.toThrow(/Entry 3 needs/);
+  // Nor does a long list stop at the check after that.
+  const many = Array.from({ length: 1200 }, (_, i) => line(`n${i}`, { balance: "1,00" })).join("");
+  const long = await convert(code, many + pending, await trial(code, many, false));
+  const again = await convert(code, many + pending, long);
+  for (const { rows } of [long, again])
+    expect(rows.filter((row) => row.raw).map((row) => row.id)).toEqual(["3"]);
   // Without a raw row, nothing would show what is missing.
   const table = `function items() { return csv().map((r) => ({ id: r.id, title: r.id, body: "At " + Number(r.at) })) }`;
   await expect(
@@ -502,6 +549,26 @@ test("a source can itself say undefined or NaN", async () => {
   expect((await trial(code, both, false)).rows).toEqual(next.rows);
   const lines = `function items(text) { return text.split("\\n").map((l) => ({ id: l, title: l, body: l })) }`;
   expect((await trial(lines, "Result: NaN\nDone", false)).rows).toHaveLength(2);
+  // It has to say so in the same place.
+  const noon = `function items() { return csv().map((r) => ({ id: r.id, title: r.note, body: "At " + Number(r.at) })) }`;
+  expect((await trial(noon, "id,note,at\n1,saw undefined,10\n", false)).rows).toHaveLength(1);
+  await expect(trial(noon, "id,note,at\n1,saw NaN,10\n2,ok,noon\n", false)).rejects.toThrow(
+    /Entry 2/,
+  );
+  const broken = JSON.stringify([{ id: "3", from: "Ben", text: 'Error:\n"undefined"' }]);
+  expect(
+    (await convert(code, broken, await trial(code, broken, false))).rows[0],
+  ).not.toHaveProperty("raw");
+  // A whole text that lacks something does not hide behind such a title.
+  const detail = `function detail(text) { return { body: "Total: " + JSON.parse(text).amount } }`;
+  const row = { id: "1", title: "Fix undefined bug", body: "Preview", detail: "d1" };
+  await expect(complete(detail, row, '{"total":50}')).rejects.toThrow(/Entry 1/);
+  await expect(complete(detail, { ...row, raw: "{}" }, '{"total":50}')).rejects.toThrow(/Entry 1/);
+  expect((await complete(detail, row, '{"amount":50}')).body).toBe("Total: 50");
+  // What a script in a page says proves nothing.
+  const page = `function items() { return html("li").map((li) => ({ id: li.text, title: li.text, body: "Price " + li.attrs.price })) }`;
+  const script = "<script>if (x === undefined) y()</script>";
+  await expect(trial(page, `<ul><li>Oak</li></ul>${script}`, false)).rejects.toThrow(/Entry 1/);
 });
 
 test("rawSection prevents breakout from fenced code blocks and complete preserves raw", async () => {

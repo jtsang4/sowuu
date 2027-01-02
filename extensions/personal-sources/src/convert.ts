@@ -441,6 +441,8 @@ ${code}
 }
 
 const MOST = 5000;
+/** Rows that a conversion gets one by one in the same engine. */
+const AT_ONCE = 500;
 /** From here on a list that lost half of its entries was probably cut off. */
 const LONG = 10;
 /** `Date.parse` takes 31 February for a day in March. */
@@ -449,18 +451,43 @@ const isDay = (day: string) => {
   return Number.isFinite(time) && new Date(time).toISOString().startsWith(day);
 };
 
-/** What JavaScript writes for a value that is missing. */
-const missing = /\b(undefined|NaN)\b/;
-const isLacking = ({ title, body }: Row) =>
-  !body.trim() || missing.test(title) || missing.test(body);
+const shown = (nodes: (string | Element)[]): string =>
+  nodes.map((node) => (typeof node === "string" ? node : shown(node.children))).join(" ");
+/** What a source says, in a page without its scripts. */
+const sourceOf = (text: string, html?: Element[]) =>
+  /undefined|NaN/.test(text) ? plainly(html ? shown(html) : text) : "";
+/** Without the marks of JSON and CSV. */
+const plainly = (text: string) =>
+  text
+    .replace(/\\[nrt]/g, " ")
+    .replace(/[\\"]/g, "")
+    .replace(/\s+/g, " ");
+/** Whether it has what JavaScript writes for a missing value, and the source does not say that in the same place. */
+function isMissing(value: string, source: string): boolean {
+  for (const [whole, before = "", , after = ""] of plainly(value).matchAll(
+    /(\S+ )?\b(undefined|NaN)\b( \S+)?/g,
+  )) {
+    const word = whole.slice(before.length, whole.length - after.length);
+    const near = [before && before + word, after && word + after].filter(Boolean);
+    if (!(near.length ? near : [word]).some((words) => source.includes(words))) return true;
+  }
+  return false;
+}
+const isLacking = ({ title, body }: Row, source: string) =>
+  !body.trim() || isMissing(title, source) || isMissing(body, source);
+const oneLine = (title: unknown) =>
+  typeof title === "string" ? title.replace(/[\s\p{Cc}]+/gu, " ").trim() : "";
+const incomplete = (index: number) =>
+  new Error(`Entry ${index + 1} needs a string id, title and body, and an ISO date if given`);
 
 function validate(
   value: unknown,
   { count, lines }: Pick<Input, "count" | "lines">,
   allowEmpty: boolean,
   keys = new Set<string>(),
-  allowBlankBody = false,
-  allowMissing = false,
+  source = "",
+  /** An entry that lacks something gets its raw row later. */
+  allowLacking = false,
 ): Row[] {
   if (!Array.isArray(value)) throw new Error("items must return a list");
   if (!value.length && !allowEmpty) throw new Error("Unexpected empty list");
@@ -470,24 +497,22 @@ function validate(
   return value.map((item: unknown, i) => {
     const { id, title: said, body, date, detail } = (item ?? {}) as Partial<Row>;
     // It becomes one line in lists and in a terminal.
-    const title = typeof said === "string" ? said.replace(/[\s\p{Cc}]+/gu, " ").trim() : "";
-    const text = allowBlankBody && (body === undefined || body === null) ? "" : body;
+    const title = oneLine(said);
+    const text = allowLacking && (body === undefined || body === null) ? "" : body;
     if (
       typeof id !== "string" ||
       !id.trim() ||
       /\p{Cc}|^(undefined|null|NaN)$/u.test(id) ||
       !title ||
-      (!allowMissing && missing.test(title)) ||
       typeof text !== "string" ||
-      (!allowBlankBody && !text.trim()) ||
-      (!allowMissing && missing.test(text)) ||
+      (!allowLacking && isLacking({ id, title, body: text }, source)) ||
       (date !== undefined &&
         (typeof date !== "string" ||
           !/^\d{4}-\d\d-\d\d(?:T|$)/.test(date) ||
           !isDay(date.slice(0, 10)) ||
           !Number.isFinite(Date.parse(date))))
     )
-      throw new Error(`Entry ${i + 1} needs a string id, title and body, and an ISO date if given`);
+      throw incomplete(i);
     if (detail && typeof detail !== "string")
       throw new Error(`Entry ${i + 1} needs a string as detail, the id for the second command`);
     if (keys.has(id)) throw new Error("Duplicate id");
@@ -553,8 +578,8 @@ export async function convert(
     const mayBeEmpty = allowEmpty || (isOne && (!previous || seen.has(named("empty"))));
     // Such an entry gets its raw row below.
     const canShowRaw = Boolean(previous && input.jsonRows?.length);
-    const isSaid = missing.test(part);
-    const rows = validate(answer, input, mayBeEmpty, keys, canShowRaw, canShowRaw || isSaid);
+    const source = sourceOf(part, input.html);
+    const rows = validate(answer, input, mayBeEmpty, keys, source, canShowRaw);
     // A conversion can skip lines on purpose, such as one conversation. That is known from the first input.
     const skips = Boolean(input.lines && rows.length < input.lines);
     const listForms = [
@@ -573,7 +598,7 @@ export async function convert(
       isFromEmpty =
         ["none", "text"].every((form) => previous.forms.includes(named(form))) &&
         rows.length === input.jsonRows?.length &&
-        listForms.some((form) => !seen.has(form));
+        !seen.has(named("rows"));
       const dropped = skips && !seen.has(named("skips"));
       const unknown =
         input.jsonRows?.filter((row) => row.forms.some((form) => !seen.has(named(form)))) ?? [];
@@ -586,62 +611,73 @@ export async function convert(
         (rows.length && !isByChance && common?.some((form) => !has.has(form)))
       )
         throw new Error("Input structure changed");
-      const lacking = new Set(canShowRaw ? rows.filter(isLacking).map((row) => row.id) : []);
-      if (input.jsonRows?.length && !isFromEmpty) {
-        if (unknown.length || lacking.size) {
-          const unknownSet = new Set(unknown);
-          const prefix = list ? `${list}:` : "";
-          const commonPlain = common?.map((c) => (prefix ? c.slice(prefix.length) : c)) ?? [];
-          const extra = lacking.size
-            ? input.jsonRows.filter(
-                (row) =>
-                  !unknownSet.has(row) &&
-                  (row.hasEmpty ||
-                    missing.test(row.raw) ||
-                    commonPlain.some((c) => !row.present.includes(c)) ||
-                    input.jsonRows!.length <= 200),
-              )
-            : [];
-          const candidates = [...unknown, ...extra];
-          const byId = new Map(rows.map((row) => [row.id, row]));
-          const mapped = (await run(
+      const lacking = new Set(
+        canShowRaw ? rows.filter((row) => isLacking(row, source)).map((row) => row.id) : [],
+      );
+      const news = isFromEmpty ? [] : unknown;
+      if (input.jsonRows && (news.length || lacking.size)) {
+        const prefix = list ? `${list}:` : "";
+        const usual = common?.map((form) => form.slice(prefix.length)) ?? [];
+        const isWhole = (row: JsonRow) => usual.every((form) => row.present.includes(form));
+        const isLikely = (row: JsonRow) => row.hasEmpty || !isWhole(row);
+        const others = lacking.size ? input.jsonRows.filter((row) => !news.includes(row)) : [];
+        const candidates = [
+          ...news,
+          ...others.filter(isLikely),
+          ...others.filter((row) => !isLikely(row)),
+        ];
+        /** What each row becomes by itself. */
+        const alone = async (some: JsonRow[]) =>
+          (await run(
             code,
-            part,
-            { list, alone: candidates.map((row) => row.alone) },
-            `data.alone.map((t) => { const r = items(t, data.list); return !Array.isArray(r) ? null : !r.length ? false : r.length === 1 && r[0] && typeof r[0].id === "string" ? r[0].id : null })`,
-          )) as (string | false | null)[];
-          if (!Array.isArray(mapped) || mapped.length !== candidates.length)
-            throw new Error("Input structure changed");
-          const matched = new Set<string>();
-          for (let i = 0; i < candidates.length; i++) {
-            const id = mapped[i];
-            const { raw, present } = candidates[i]!;
-            const target = typeof id === "string" ? byId.get(id) : undefined;
-            if (i < unknown.length) {
-              // Skipped, and not because the field that decides it has another name now.
-              if (id === false && skips && commonPlain.every((c) => present.includes(c))) continue;
-              if (!target || matched.has(target.id)) throw new Error("Input structure changed");
-              matched.add(target.id);
-              target.raw = raw;
-            } else if (target && lacking.has(target.id) && !target.raw) {
-              // A message can also be about "undefined".
-              if (target.body.trim() && missing.test(raw)) lacking.delete(target.id);
-              else target.raw = raw;
-            }
+            "",
+            { list, alone: some.map((row) => row.alone) },
+            `data.alone.map((t) => { const r = items(t, data.list); return Array.isArray(r) && r.length < 2 ? r : null })`,
+          )) as (Partial<Row>[] | null)[];
+        const byId = new Map(rows.map((row) => [row.id, row]));
+        const matched = new Set<Row>();
+        let kept: JsonRow[] | undefined;
+        for (let from = 0; from < candidates.length; from += AT_ONCE) {
+          const isDone = ![...lacking].some((id) => !byId.get(id)!.raw);
+          if (from >= news.length && isDone) break;
+          const some = candidates.slice(from, from + AT_ONCE);
+          const answers = await alone(some);
+          for (const [i, row] of some.entries()) {
+            const own = answers[i]?.[0];
+            // By itself, a row can get the id of another one, such as its number in the list.
+            const found = typeof own?.id === "string" ? byId.get(own.id) : undefined;
+            const isSame =
+              found?.body === (own?.body ?? "") &&
+              found.title === oneLine(own?.title) &&
+              found.date === own?.date;
+            const target = isSame ? found : undefined;
+            if (from + i < news.length) {
+              if (skips && answers[i]?.length === 0) {
+                // Skipped. With the fields of one that is kept, no renamed field was the reason.
+                if (!kept) {
+                  const old = input.jsonRows.filter((row) => !news.includes(row)).slice(0, AT_ONCE);
+                  const all = await alone(old);
+                  kept = old.filter((_, i) => all[i]?.length);
+                }
+                if (kept.some((old) => old.present.every((form) => row.present.includes(form))))
+                  continue;
+              }
+              if (!target || matched.has(target)) throw new Error("Input structure changed");
+              matched.add(target);
+              target.raw = row.raw;
+            } else if (target && lacking.has(target.id)) target.raw ??= row.raw;
           }
         }
       }
       const bad = rows.findIndex((row) => lacking.has(row.id) && !row.raw);
-      if (bad !== -1)
-        throw new Error(
-          `Entry ${bad + 1} needs a string id, title and body, and an ISO date if given`,
-        );
+      if (bad !== -1) throw incomplete(bad);
     }
     all.rows.push(...rows);
     all.forms.push(
       ...listForms,
       ...(skips ? [named("skips")] : []),
       ...(rows.length ? [] : [named("none")]),
+      ...(rows.length && input.jsonRows ? [named("rows")] : []),
       ...(!previous || isFromEmpty ? rowForms : rowForms.filter((form) => seen.has(form))),
     );
     const total = input.jsonRows ? input.jsonRows.length : rows.length;
@@ -678,13 +714,15 @@ export async function complete(code: string, row: Row, text: string): Promise<Ro
     throw new Error("detail must return what replaces the title, date or body");
   if (JSON.stringify(more) !== JSON.stringify(again))
     throw new Error("The same input gave different entries.");
+  const whole: Partial<Row> = { ...base, ...more, id: row.id, detail: row.detail };
   const done = validate(
-    [{ ...base, ...more, id: row.id, detail: row.detail }],
+    [whole],
     {},
     false,
     undefined,
-    Boolean(row.raw),
-    isLacking(row) || missing.test(text),
+    // What the list says stays as it is, also where it lacks something.
+    sourceOf([input.html ? shown(input.html) : text, row.title, row.body].join("\n")),
+    Boolean(row.raw) && !whole.body?.trim(),
   )[0]!;
   return row.raw ? { ...done, raw: row.raw } : done;
 }
