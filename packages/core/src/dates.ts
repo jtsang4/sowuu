@@ -17,6 +17,13 @@ export type Standing =
   /** It does not count any more, for example because a task is done. */
   | { state: "closed" };
 
+/** Date ordering rule for a type: `overdue` decides open vs closed when set; otherwise `open` (from `overview`) does. */
+export type DateRule = TypeDate & { open?: OverviewCondition };
+
+export function dateRule(date: TypeDate, overview?: OverviewCondition): DateRule {
+  return date.overdue || !overview ? date : { ...date, open: overview };
+}
+
 /** As in `when` of an action, a field that is not set rules nothing out. */
 export function matches(meta: Values, when: Record<string, readonly Json[]>): boolean {
   return Object.entries(when).every(([field, values]) => {
@@ -65,10 +72,12 @@ export const needsPerson = ({ inProgress, left }: Pick<OverviewItem, "inProgress
 
 export function standingOf(
   meta: Values,
-  { field, overdue }: TypeDate,
+  { field, overdue, open }: DateRule,
   now: number = Date.now(),
 ): Standing {
-  if (overdue && !matches(meta, overdue)) return { state: "closed" };
+  if (overdue ? !matches(meta, overdue) : open !== undefined && !matchesAmong(meta, open)) {
+    return { state: "closed" };
+  }
   const date = parseDate(meta[field]);
   if (!date) return { state: "undated" };
   if (date.end > now) return { state: "ahead", date };
@@ -77,17 +86,18 @@ export function standingOf(
 
 /**
  * Overdue items come first (most recently overdue first), then what comes next (soonest first), then
- * what has no date, and at the end what has passed (latest first) or is closed. Where no date decides,
- * the present order stays.
+ * what has no date, then open items whose date passed (latest first), and at the end what is closed
+ * (in its incoming date order). Where no date decides, the present order stays.
  */
-export function inOrder<T extends { meta: Values }>(items: T[], date: TypeDate): T[] {
+export function inOrder<T extends { meta: Values }>(items: T[], date: DateRule): T[] {
   const now = Date.now();
   const placeOf = ({ meta }: T): [part: number, time: number] => {
     const standing = standingOf(meta, date, now);
     if (standing.state === "overdue") return [0, -standing.date.end];
     if (standing.state === "ahead") return [1, standing.date.end];
     if (standing.state === "undated") return [2, 0];
-    return standing.state === "past" ? [3, -standing.date.end] : [3, 0];
+    if (standing.state === "past") return [3, -standing.date.end];
+    return [4, 0];
   };
   return items
     .map((item) => ({ item, place: placeOf(item) }))
@@ -122,7 +132,7 @@ export function localDate({ start, precision }: DateValue): string {
 export const lastOf = ({ start, end }: DateValue): number => Math.max(start, end - 1);
 
 /** The date that matters with the name of its field, for agents. What is there instead of a date is for them too. */
-export function dateText(meta: Values, date: TypeDate | undefined): string | null {
+export function dateText(meta: Values, date: DateRule | undefined): string | null {
   const value = date && meta[date.field];
   if (typeof value !== "string" || !value.trim()) return null;
   const standing = standingOf(meta, date!);
@@ -134,15 +144,15 @@ export function dateText(meta: Values, date: TypeDate | undefined): string | nul
 }
 
 /** What the types say about the date that matters. */
-export type TypeDates = { extension: string; id: string; date?: TypeDate }[];
+export type TypeDates = { extension: string; id: string; date?: DateRule }[];
 
 /** The date for a type such as `agent-session/codex`. The most specific type counts. */
-export function dateOfType(types: TypeDates | undefined, type: string): TypeDate | undefined {
+export function dateOfType(types: TypeDates | undefined, type: string): DateRule | undefined {
   return typeOf(types, type)?.date;
 }
 
 /** The same for a place, where the space can be left out: `todo` or `personal/todo`. */
-export function dateAt(types: TypeDates | undefined, prefix: string): TypeDate | undefined {
+export function dateAt(types: TypeDates | undefined, prefix: string): DateRule | undefined {
   const bare = prefix.split("/").slice(1).join("/");
   return (typeOf(types, prefix) ?? typeOf(types, bare))?.date;
 }

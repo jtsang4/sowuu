@@ -27,7 +27,14 @@ import {
 } from "./changes.ts";
 import { runUndo, type UndoRequest, type UndoResult } from "./undo.ts";
 import type { DateValue } from "@sowuu/ui/dates";
-import { dateAt, inProgressUntil, matchesAmong, needsPerson, standingOf } from "./dates.ts";
+import {
+  dateAt,
+  dateRule,
+  inProgressUntil,
+  matchesAmong,
+  needsPerson,
+  standingOf,
+} from "./dates.ts";
 import type { TypeDates } from "./dates.ts";
 import { AgentNote } from "./agent-note.ts";
 import type { AgentReport } from "./agent-note.ts";
@@ -347,8 +354,12 @@ function startOf(day: string): Date {
 }
 
 /** The date that decides whether it still waits. What its type calls closed has none. */
-function overviewDate({ date }: TypeInfo, meta: Values, now: number): OverviewItem["date"] {
-  const standing = date && standingOf(meta, date, now);
+function overviewDate(
+  { date, overview }: TypeInfo,
+  meta: Values,
+  now: number,
+): OverviewItem["date"] {
+  const standing = date && standingOf(meta, dateRule(date, overview), now);
   if (!standing || !("date" in standing)) return null;
   return { ...standing.date, isOverdue: standing.state === "overdue" };
 }
@@ -3125,7 +3136,11 @@ export class Core {
   #rememberDates(): void {
     const on = this.extensions.skills();
     const dates = [
-      ...this.actions.types().map(({ extension, id, date }) => ({ extension, id, date })),
+      ...this.actions.types().map(({ extension, id, date, overview }) => ({
+        extension,
+        id,
+        date: date && dateRule(date, overview),
+      })),
       ...this.dates().filter(({ extension }) => on.get(extension) === null),
     ].sort((a, b) => (a.id < b.id ? -1 : 1));
     if (JSON.stringify(dates) === JSON.stringify(this.dates())) return;

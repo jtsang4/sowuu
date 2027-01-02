@@ -1,5 +1,6 @@
 import { lastOf, standingOf } from "@sowuu/core/dates";
-import type { ResourceSummary, TypeDate, Values } from "@sowuu/sdk";
+import type { DateRule } from "@sowuu/core/dates";
+import type { ResourceSummary, Values } from "@sowuu/sdk";
 import {
   fullDate,
   fullMonth,
@@ -42,7 +43,7 @@ export interface ShownDate {
  */
 export function shownDate(
   item: Pick<ResourceSummary, "meta" | "updated">,
-  typeDate: TypeDate | undefined,
+  typeDate: DateRule | undefined,
   isInItsOrder = false,
 ): ShownDate | null {
   const value = typeDate && item.meta[typeDate.field];
@@ -80,7 +81,7 @@ function periodOf(ms: number, today = t("Today")): string {
 /** The heading above a resource in a list, which is in the order of the same date. */
 export function sectionOf(
   { meta, updated }: { meta: Values; updated: number },
-  typeDate: TypeDate | undefined,
+  typeDate: DateRule | undefined,
 ): string {
   if (!typeDate) return periodOf(parseDate(meta.date)?.start ?? updated);
   const standing = standingOf(meta, typeDate, now());

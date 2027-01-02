@@ -13,9 +13,10 @@ import { defineTypes } from "@sowuu/sdk";
 export default defineTypes((ctx) => {
   ctx.type({ id: "bill", title: "Bill", filters: ["date", "paid"], date: { field: "截止", overdue: { paid: [false] } } });
   ctx.type({ id: "concert", title: "Concert", date: { field: "start" } });
+  ctx.type({ id: "request", title: "Request", date: { field: "until" }, overview: [{ status: ["open"] }, { status: ["answered"], hasNext: [true] }] });
 });`;
 const collector = `import { defineCollector } from "@sowuu/sdk"; export default defineCollector(() => {});`;
-const plans = { name: "plans", owns: ["bill", "concert"], collector, types: TYPES };
+const plans = { name: "plans", owns: ["bill", "concert", "request"], collector, types: TYPES };
 
 const day = (offset: number) => localDay(new Date().setHours(12 + 24 * offset));
 
@@ -234,4 +235,39 @@ test("localIso writes local time with offset across DST, and old Z pages sort be
     Last: "start: 2029-01-01T20:00:00Z",
   });
   expect(titles(core, "concert")).toEqual(["First", "Middle", "Last"]);
+});
+
+test("for a dated type with overview, open items come before settled ones even when settled dates are sooner", async () => {
+  const dir = tempDir();
+  const core = await startCore(dir, "laptop");
+  await install(core, publish(dir, plans));
+  await eventually(() => expect(core.dates().some(({ id }) => id === "request")).toBe(true));
+
+  put(core, "request", {
+    "Settled earlier": `until: ${day(0)}\nstatus: done`,
+    "Open missed": `until: ${day(-1)}\nstatus: open`,
+    "Open later": `until: ${day(5)}\nstatus: open`,
+    "Open undated": "status: open",
+    "Settled later": `until: ${day(2)}\nstatus: withdrawn`,
+    "Answered with next": `until: ${day(3)}\nstatus: answered\nhasNext: true`,
+  });
+
+  // Open items come first (soonest ahead, then undated, then open past), followed by settled items newest-first by date.
+  expect(titles(core, "request")).toEqual([
+    "Answered with next",
+    "Open later",
+    "Open undated",
+    "Open missed",
+    "Settled later",
+    "Settled earlier",
+  ]);
+  // Settled items omit their declared deadline in LIST.md and show their own date instead.
+  expect(listFile(core, "request")).toEqual([
+    `Answered with next | until: ${day(3)} · status: answered`,
+    `Open later | until: ${day(5)} · status: open`,
+    `Open undated | ${localDay(Date.parse("2026-01-01T00:00:03Z"))} · status: open`,
+    `Open missed | until: ${day(-1)} · status: open`,
+    `Settled later | ${localDay(Date.parse("2026-01-01T00:00:04Z"))} · status: withdrawn`,
+    `Settled earlier | ${localDay(Date.parse("2026-01-01T00:00:00Z"))} · status: done`,
+  ]);
 });

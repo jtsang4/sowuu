@@ -207,7 +207,8 @@ Sources bring in thousands of resources, so search, listing, and bulk actions fo
   a truncation warning whenever older passages are dropped because a ban or decision may be omitted.
 - **Lists, dates, and bulk actions.** Lists, searches, counts, and selections share one filter model (type/path, words,
   whole-day local periods matching displayed dates, and field values). Types may declare `filters`, `groupBy`, and
-  `date`/`overdue` (sorting upcoming items first; Overview and multi-type lists sort by last change; `LIST.md` omits
+  `date`/`overdue` (sorting open items first — overdue, upcoming, undated, then open past — and settled items outside
+  `overdue` or `overview` after them by date; Overview and multi-type lists sort by last change; `LIST.md` omits
   `overdue`). Multi-address delete and restore run in small batches so other requests stay responsive. `sowuu storage`
   reports local and server space.
 
