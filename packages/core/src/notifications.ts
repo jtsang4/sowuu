@@ -33,7 +33,6 @@ export const notifiedSchema = z.record(
   z.object({
     end: z.number(),
     seen: z.boolean().optional(),
-    seenAt: z.number().optional(),
     /** The last attempt, by way. */
     said: z.record(z.string(), attemptSchema).default({}),
   }),
@@ -159,13 +158,12 @@ export class Notifications {
     for (const item of this.#endings()) {
       const { uri, end } = item;
       if (report[uri]?.end !== end) continue;
-      const { seen, seenAt, said } = this.about(item, [own, report]);
+      const { seen, said } = this.about(item, [own, report]);
       const delivered = [...said].filter(([, attempt]) => !attempt.error);
       if (seen || delivered.length)
         own[uri] = {
           end,
           ...(seen && { seen }),
-          ...(seenAt !== undefined && { seenAt }),
           said: Object.fromEntries(delivered),
         };
     }
@@ -178,10 +176,7 @@ export class Notifications {
   }
 
   /** What all devices know about it. Without `end`, uses any active record for `uri`. */
-  about(
-    { uri, end, seenAfter }: { uri: string; end?: number; seenAfter?: number },
-    reports: Notified[],
-  ) {
+  about({ uri, end }: { uri: string; end?: number }, reports: Notified[]) {
     const known = reports.flatMap((all) => {
       const entry = all[uri];
       return entry && (end === undefined || entry.end === end) ? [entry] : [];
@@ -193,20 +188,7 @@ export class Notifications {
       if (!other || (other.error && (!attempt.error || attempt.at > other.at)))
         said.set(way, attempt);
     }
-    const qualifying = known.filter(
-      ({ seen, seenAt }) =>
-        seen && (seenAfter === undefined || seenAt === undefined || seenAt >= seenAfter),
-    );
-    const seenAt = qualifying.reduce<number | undefined>(
-      (latest, entry) =>
-        entry.seenAt === undefined
-          ? latest
-          : latest === undefined
-            ? entry.seenAt
-            : Math.max(latest, entry.seenAt),
-      undefined,
-    );
-    return { seen: qualifying.length > 0, seenAt, said };
+    return { seen: known.some((entry) => entry.seen), said };
   }
 
   /** Read each report and the rules once for the whole batch. */
@@ -302,12 +284,11 @@ export class Notifications {
 
   #note(items: Ending[], news: { seen: true } | { way: string; attempt: Attempt }): void {
     const all = this.own;
-    const now = Date.now();
     for (const { uri, end } of items) {
       const entry = all[uri]?.end === end ? all[uri] : { end, said: {} };
       all[uri] =
         "seen" in news
-          ? { ...entry, seen: true, seenAt: now }
+          ? { ...entry, seen: true }
           : { ...entry, said: { ...entry.said, [news.way]: news.attempt } };
     }
     this.#store.db.setKv("notified", all);

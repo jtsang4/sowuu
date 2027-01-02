@@ -1185,8 +1185,8 @@ test("scripts of the skills that come with Sowuu work with what is there", async
     const two = (n: number) => String(n).padStart(2, "0");
     return `${date.getFullYear()}-${two(date.getMonth() + 1)}-${two(date.getDate())}`;
   };
-  const add = (title: string, date: string) =>
-    devbox.script("todo/add", "--title", title, "--due", date);
+  const add = async (title: string, date: string) =>
+    (await devbox.script("todo/add", "--title", title, "--due", date)).split("\n")[0]!;
   const late = await add("Late", day(-3));
   await add("Soon", day(3));
   await add("Far", day(30));
@@ -2339,7 +2339,8 @@ test("scripts state as a fact when a saved item will get a reminder, and omit it
   onTestFinished(async () => void (await d.cli("daemon", "stop").catch(() => {})));
   await d.cli("init", "--root", d.root, "--name", "Desk");
   const nextYear = `${new Date().getFullYear() + 1}-05-10T18:00`;
-  const reminderLine = "A reminder comes 4 hours before, unless they have seen it then.";
+  const reminderLine =
+    "A reminder comes 4 hours before, unless they have already seen it on the Overview.";
   const script = (path: string, ...args: string[]) =>
     d.cli("run", join(d.root, "skills", path), ...args);
 

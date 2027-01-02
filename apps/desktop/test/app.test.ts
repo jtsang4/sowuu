@@ -479,7 +479,7 @@ test("what is due is clear at a glance, in lists, on the board, and on the page 
   await todo("add", "--title", "Flight check-in", "--due", day(0));
   await todo("add", "--title", "Tax form", "--due", day(400));
   await todo("add", "--title", "Roof", "--due", "next spring", "--tags", "屋顶维修");
-  const settled = await todo("add", "--title", "Settled", "--due", day(1));
+  const settled = (await todo("add", "--title", "Settled", "--due", day(1))).split("\n")[0]!;
   await todo("done", "--task", settled);
   demo.write(
     "MacBook",

@@ -285,7 +285,7 @@ export const describeOutcome = (outcome: unknown, isOnlyHere: boolean, reminds =
   return [
     shown(dir),
     message,
-    reminds && "A reminder comes 4 hours before, unless they have seen it then.",
+    reminds && "A reminder comes 4 hours before, unless they have already seen it on the Overview.",
     tentative && "Offline: another device may have been first.",
     isOnlyHere && "Only on this device: it receives changes and sends none.",
   ]
