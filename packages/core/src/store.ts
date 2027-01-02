@@ -19,6 +19,7 @@ import type { DateRule } from "./dates.ts";
 import { dateText, inOrder, localDate, localDay } from "./dates.ts";
 import { Db } from "./db.ts";
 import { linksIn, parse, titleOf } from "./document.ts";
+import { linkPath, URI_PREFIX } from "./names.ts";
 import { History } from "./history.ts";
 import { mergeRevisions, remainingCopy, sortFiles } from "./merge.ts";
 import type { Reason } from "./messages.ts";
@@ -632,19 +633,58 @@ export class Store {
   }
 
   /** The directories that directly hold resources, and how many of them a source brought in. */
-  groups(): { path: string; count: number; collected: number; subscription?: string }[] {
-    const rows = this.db.all<{ path: string; count: number; collected: number; head: string }>(
-      `SELECT rtrim(rtrim(path, replace(path, '/', '')), '/') AS path, count(*) AS count,
-              sum(kind = 'synced') AS collected, max(head) AS head
-       FROM resources WHERE deleted = 0 AND kind != 'system' GROUP BY 1 ORDER BY 1`,
+  groups(): {
+    path: string;
+    count: number;
+    collected: number;
+    subscription?: string;
+    title?: string;
+  }[] {
+    const rows = this.db.all<{
+      path: string;
+      count: number;
+      collected: number;
+      subscription: string | null;
+      meta: string | null;
+    }>(
+      `SELECT p AS path, count(*) AS count, sum(kind = 'synced') AS collected,
+              max(CASE WHEN sub = substr(p, length(rtrim(p, replace(p, '/', ''))) + 1) THEN sub END) AS subscription,
+              max(meta) AS meta
+       FROM (
+         SELECT rtrim(rtrim(r.path, replace(r.path, '/', '')), '/') AS p,
+                r.kind,
+                json_extract(v.data, '$.origin.subscription') AS sub,
+                r.meta
+         FROM resources r JOIN revisions v ON v.id = r.head
+         WHERE r.deleted = 0 AND r.kind != 'system'
+       ) GROUP BY 1 ORDER BY 1`,
     );
-    return rows.map(({ head, ...group }) => {
-      // Only then has the folder a name that no person chose.
-      const name = group.path.split("/").at(-1)!;
-      const isNamed = /^[a-z0-9]{8}$/.test(name) && group.collected > 0;
-      const subscription = isNamed ? this.revision(head)?.origin?.subscription : undefined;
-      return { ...group, ...(subscription === name && { subscription }) };
+    return rows.map(({ subscription, meta, ...group }) => {
+      const parts = group.path.split("/");
+      if (parts.length <= 2) return group;
+      const name = parts.at(-1)!;
+      if (subscription === name) return { ...group, subscription };
+      const title = this.#folderPageTitle(name, meta);
+      return title ? { ...group, title } : group;
     });
+  }
+
+  /** Title of the page that a subfolder belongs to, when its items link to a page whose ID matches the folder name. */
+  #folderPageTitle(name: string, rawMeta: string | null): string | undefined {
+    if (!rawMeta || !rawMeta.includes(URI_PREFIX)) return undefined;
+    try {
+      const meta = JSON.parse(rawMeta) as Record<string, unknown>;
+      for (const value of Object.values(meta)) {
+        if (typeof value !== "string" || !value.startsWith(URI_PREFIX)) continue;
+        const target = linkPath(value);
+        if (target?.split("/").at(-1) !== name) continue;
+        const title = this.row(target)?.title;
+        if (title) return title;
+      }
+    } catch {
+      // Malformed metadata never breaks folder listing.
+    }
+    return undefined;
   }
 
   conflicted(): (ResourceSummary & { files: string[] })[] {

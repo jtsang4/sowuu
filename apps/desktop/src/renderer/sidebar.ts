@@ -20,7 +20,7 @@ export function sidebarGroups(
   t: (text: string) => string,
 ): SidebarGroup[] {
   const found: Record<string, Omit<SidebarGroup, "children"> & { children: Child[] }> = {};
-  for (const { path, count, collected, subscription } of groups) {
+  for (const { path, count, collected, subscription, title: pageTitle } of groups) {
     const [space, type, ...rest] = path.split("/") as [string, string, ...string[]];
     const prefix = `${space}/${type}`;
     const group = (found[prefix] ??= { prefix, type, count: 0, children: [] });
@@ -35,11 +35,17 @@ export function sidebarGroups(
       return devices.find(({ slug }) => slug === name)?.name ?? name;
     };
     let parts = rest.map(named);
-    if (subscription) {
-      const title = sources.find(({ id }) => id === subscription)?.values[0];
-      // Nobody can tell what was removed from others. It is still in the list of its kind.
-      if (!title) continue;
-      parts = [...parts.slice(0, -1), title];
+    const sub =
+      (subscription && sources.find(({ id }) => id === subscription)) ||
+      sources.find(({ id }) => id === rest.at(-1));
+    // Nobody can tell what was removed from others. It is still in the list of its kind.
+    if (subscription && !sub) continue;
+    if (sub) {
+      const label = sub.values.find((v) => !/^\d\d:\d\d$/.test(v)) ?? sub.values[0] ?? t(sub.title);
+      if (!label) continue;
+      parts = [...parts.slice(0, -1), label];
+    } else if (pageTitle) {
+      parts = [...parts.slice(0, -1), pageTitle];
     }
     // Several devices can have a source with the same name, and then the folder ends with a part of their ID.
     const [, base, end] = /^(.+)-([a-z0-9]{4})$/.exec(parts.at(-1)!) ?? [];

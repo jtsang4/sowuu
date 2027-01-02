@@ -123,3 +123,43 @@ test("humanizeKind formats lowercase slug types and leaves capitals and other sc
   expect(humanizeKind("заметки-1")).toBe("заметки-1");
   expect(humanizeKind("2026-notes")).toBe("2026-notes");
 });
+
+test("sidebar shows routine and page titles for non-8-char IDs, authored folders, and page-owned folders", () => {
+  const subscriptions = [
+    {
+      id: "sub-routine-club-07",
+      source: "routine",
+      title: "Routine",
+      values: ["Weekly rowing club inbox watch", "wed", "19:00"],
+    },
+    {
+      id: "sub-routine-yard-06",
+      source: "routine",
+      title: "Routine",
+      values: ["08:00", "Weekly boatyard haul-out digest"],
+    },
+  ];
+  const groups = [
+    {
+      path: "personal/report/sub-routine-club-07",
+      count: 40,
+      collected: 0,
+      subscription: "sub-routine-club-07",
+    },
+    // Matches an active subscription by ID even when origin.subscription is absent.
+    { path: "personal/report/sub-routine-yard-06", count: 40, collected: 0 },
+    // A folder linked to a page shows that page's title.
+    {
+      path: "personal/report/wish-price-watch",
+      count: 40,
+      collected: 0,
+      title: "Monthly marine supplier price watch",
+    },
+  ];
+  const out = sidebarGroups(groups, [], subscriptions, [], (text) => text);
+  expect(out[0]?.children.map((c) => c.label)).toEqual([
+    "Weekly rowing club inbox watch",
+    "Weekly boatyard haul-out digest",
+    "Monthly marine supplier price watch",
+  ]);
+});

@@ -21,6 +21,7 @@
   import { removeAll } from "./remove.ts";
   import { Selection } from "./selection.svelte.ts";
   import SelectionBar from "./SelectionBar.svelte";
+  import { sidebarGroups } from "./sidebar.ts";
 
   const { view }: { view: View & { name: "browse" } } = $props();
 
@@ -64,8 +65,29 @@
   const nameOf = kindNames();
   const devices = deviceNames();
   const deviceOf = $derived(devices.matters() ? devices.nameOf : undefined);
+  const places = live("groups");
+  const status = live("status");
+  const subscriptions = live("listSubscriptions");
+  const knownTypes = live("knownTypes");
+  const childLabel = $derived(
+    view.prefix.split("/").length > 2
+      ? sidebarGroups(
+          places.data ?? [],
+          status.data?.devices ?? [],
+          subscriptions.data ?? [],
+          knownTypes.data ?? [],
+          t,
+        )
+          .flatMap((g) => g.children)
+          .find((c) => c.prefix === view.prefix)?.label
+      : undefined,
+  );
   const place = $derived(
-    view.prefix === "" ? t("Everything") : nameOf(view.prefix.split("/").slice(1).join("/")),
+    view.prefix === ""
+      ? t("Everything")
+      : childLabel
+        ? `${nameOf(view.prefix.split("/")[1]!)} / ${childLabel}`
+        : nameOf(view.prefix.split("/").slice(1).join("/")),
   );
   /** A single day is the title. Today has a name in the filter already. */
   const day = $derived(
@@ -74,7 +96,6 @@
   const title = $derived(day ? longDay(Date.parse(`${day}T00:00`)) : place);
   let input: HTMLInputElement;
 
-  const places = live("groups");
   const isWithin = (path: string) => `${path}/`.startsWith(`${view.prefix}/`);
   /** Whether a source brought in something here. It is about the whole place, not about a part of it. */
   const hasCollected = $derived(
