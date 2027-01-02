@@ -371,6 +371,8 @@ ${code}
 }
 
 const MOST = 5000;
+/** From here on a list that lost half of its entries was probably cut off. */
+const LONG = 10;
 /** `Date.parse` takes 31 February for a day in March. */
 const isDay = (day: string) => {
   const time = Date.parse(day);
@@ -489,16 +491,18 @@ export async function convert(
       // Growing from an empty text list into JSON lines is no change; losing a line is.
       isFromEmpty = !previous.rows.length && rows.length === input.lines && seen.has(named("text"));
       const dropped = Boolean(input.lines && rows.length < input.lines && !seen.has(named("text")));
+      const unknown =
+        input.jsonRows?.filter((row) => row.forms.some((form) => !seen.has(named(form)))) ?? [];
+      // One or two rows can all lack an optional field. A renamed one also brings a field that is not known.
+      const isByChance =
+        input.jsonRows && !unknown.length && Math.min(rows.length, previous.rows.length) < 3;
       if (
         dropped ||
         (!isFromEmpty && listForms.some((form) => !seen.has(form))) ||
-        (rows.length && common?.some((form) => !has.has(form)))
+        (rows.length && !isByChance && common?.some((form) => !has.has(form)))
       )
         throw new Error("Input structure changed");
       if (input.jsonRows?.length && !isFromEmpty) {
-        const unknown = input.jsonRows.filter((row) =>
-          row.forms.some((form) => !seen.has(named(form))),
-        );
         const emptyIds = new Set(rows.filter((row) => !row.body.trim()).map((row) => row.id));
         if (unknown.length || emptyIds.size) {
           const unknownSet = new Set(unknown);
@@ -557,7 +561,8 @@ export async function convert(
   const { rows } = all;
   if (!rows.length && !allowEmpty) throw new Error("Unexpected empty list");
   if (previous) {
-    if (rows.length && rows.length * 2 <= previous.rows.length)
+    // A short one, such as the appointments of a week, often does. What is gone stays here and says so.
+    if (rows.length && previous.rows.length >= LONG && rows.length * 2 <= previous.rows.length)
       throw new Error("The list shrank by half or more");
     if (isMoved(previous.rows, rows)) throw new Error("Entries moved to other ids");
   }

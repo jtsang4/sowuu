@@ -60,13 +60,14 @@ test("holds changes of structure, missing fields, partial results and empty list
   const cents = await convert(code, priced("eurocent"), euros);
   expect(cents.rows).toHaveLength(1);
   expect(cents.rows[0]?.raw).toContain('"eurocent"');
-  await expect(convert(code, JSON.stringify([{ ...row, price: 1 }]), first)).rejects.toThrow(
-    /half/,
-  );
+  expect((await convert(code, JSON.stringify([{ ...row, price: 1 }]), first)).rows).toHaveLength(1);
   await expect(convert(code, JSON.stringify([{ ...row, body: "" }]))).rejects.toThrow(/body/);
   await expect(convert(code, JSON.stringify([row, row]))).rejects.toThrow(/Duplicate/);
   await expect(convert(make('"one"'), two)).rejects.toThrow(/2/);
-  await expect(convert(code, JSON.stringify([row]), first)).rejects.toThrow(/half/);
+  expect((await convert(code, JSON.stringify([row]), first)).rows).toHaveLength(1);
+  const many = Array.from({ length: 12 }, (_, i) => ({ ...row, id: `e${i}`, title: `${i}` }));
+  const long = await convert(code, JSON.stringify(many));
+  await expect(convert(code, JSON.stringify(many.slice(0, 6)), long)).rejects.toThrow(/half/);
   await expect(convert(code, "[]", first)).rejects.toThrow(/empty/);
   expect((await convert(code, "[]", first, true)).rows).toEqual([]);
   await expect(
@@ -306,6 +307,25 @@ test("new JSON fields, types, units and cancelled rows come in with raw JSON; co
   }`;
   const baseFlex = await convert(flex, initial);
   await expect(convert(flex, renamed, baseFlex)).rejects.toThrow(/structure/);
+});
+
+test("an optional field that one or two rows lack by chance is no change, but a renamed one is", async () => {
+  const code = `function items(text) {return JSON.parse(text).map(x=>({
+    id:x.ref,title:x.ref,body:x.ref+(x.subject??"")}))}`;
+  const all = (...rows: object[]) => JSON.stringify(rows);
+  const before = await convert(
+    code,
+    all({ ref: "a", subject: "Keys" }, { ref: "b", subject: "Tea" }),
+  );
+  const after = await convert(code, all({ ref: "a" }), before);
+  expect(after.rows).toEqual([{ id: "a", title: "a", body: "a" }]);
+  await expect(convert(code, all({ ref: "a", topic: "Keys" }), before)).rejects.toThrow(
+    /structure/,
+  );
+  const many = ["a", "b", "c"].map((ref) => ({ ref, subject: "Keys" }));
+  await expect(
+    convert(code, all({ ref: "a" }, { ref: "b" }, { ref: "c" }), await convert(code, all(...many))),
+  ).rejects.toThrow(/structure/);
 });
 
 test("reordering in items still attaches raw JSON to the right entry by id, and unmatchable rows hold back", async () => {
