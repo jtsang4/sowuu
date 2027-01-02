@@ -152,7 +152,9 @@ export default defineScript({
     const replaced = await replacedBy(given, address, all);
     const asked = all.filter(
       ({ meta }) =>
-        ["agreed", "doing"].includes(meta.status as string) ||
+        meta.status === "agreed" ||
+        // An agent that goes on from words may offer the same step again, because words approve nothing.
+        (meta.status === "doing" && meta.consent === "given") ||
         (meta.status === "open" && !isOver(meta)),
     );
     const { act } = draft;

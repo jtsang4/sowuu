@@ -119,7 +119,7 @@ test("own words instead of a yes are worked on at once, and a choice ends the ma
   await arrives(laptop, corrected, "done");
   const [job, ...others] = asked(place);
   expect(others).toEqual([]);
-  expect(job!.prompt).toContain("so it was not done");
+  expect(job!.prompt).toContain("which does not approve the step");
   expect(job!.prompt).toContain("Yes, but say 19:00");
   expect(job!.prompt).toContain("Doors open at 18:00.");
   const all = await laptop.json<{ title: string; meta: { status: string } }[]>("ls", "question");

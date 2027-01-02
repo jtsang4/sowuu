@@ -1109,6 +1109,10 @@ test("typing on a step card offers 'Do it with this change', shows progress then
     await box.press("Enter");
     await shown.getByRole("alert").getByText("Do it with this change, or only answer?").waitFor();
     expect(await state(path)).toMatchObject({ status: "open", consent: "asked" });
+    // Other words are not asked about before Enter.
+    await box.fill("Say any morning after the 13th.");
+    expect(await shown.getByRole("alert").count()).toBe(0);
+    await box.fill("Say any morning after the 13th, not 15th or 16th.");
     await changeBtn.click();
     await eventually(async () => expect((await state(path)).status).toBe("agreed"));
     expect((await state(path)).agreed).toMatchObject({

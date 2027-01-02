@@ -175,8 +175,8 @@
 
   let busy = $state(false);
   let error = $state<string | null>(null);
-  /** The question whose reply was entered without saying what it is. */
-  let asksHow = $state<string | null>(null);
+  /** The reply that was entered without saying what it is. Each press is another one, so that it is announced again. */
+  let asksHow = $state.raw<{ text: string } | null>(null);
   let typed = $state<Record<string, string>>({});
   const readDraft = (target: string) => {
     try {
@@ -235,7 +235,7 @@
     // answer would bring the same card back later, so the person says which of the two they mean.
     if (event.key !== "Enter" || event.shiftKey || event.isComposing) return;
     event.preventDefault();
-    if (canChange && reply.trim()) asksHow = uri;
+    if (canChange && reply.trim() && !busy) asksHow = { text: uri + reply };
     else void submitReply(false);
   }
 </script>
@@ -378,8 +378,10 @@
             </Button>
           {/if}
         </div>
-        {#if asksHow === uri && canChange && reply.trim()}
-          <p class="note how" role="alert">{t("Do it with this change, or only answer?")}</p>
+        {#if asksHow?.text === uri + reply && canChange && !busy}
+          {#key asksHow}
+            <p class="note how" role="alert">{t("Do it with this change, or only answer?")}</p>
+          {/key}
         {/if}
       </form>
     {/if}

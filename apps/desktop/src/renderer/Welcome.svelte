@@ -167,7 +167,9 @@
           {setUp.busy ? t("Setting up…") : mode === "join" ? t("Join") : t("Create")}
         </Button>
         <!-- Not in the button, whose text fades while it cannot be pressed. -->
-        <p class="mt-3 text-center text-muted tabular-nums empty:hidden">{received}</p>
+        <div role="status">
+          <p class="mt-3 text-center text-muted tabular-nums empty:hidden">{received}</p>
+        </div>
       </form>
     </div>
   </div>

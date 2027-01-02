@@ -3,7 +3,19 @@ import { join } from "node:path";
 import { afterAll, beforeAll, beforeEach, expect, test } from "vite-plus/test";
 import { eventually, Place } from "./devices.ts";
 import type { Device } from "./devices.ts";
-import { addAgent, addMail, agree, askToSend, forget, goOn, mail, sent } from "./helpers.ts";
+import {
+  addAgent,
+  addMail,
+  agentSays,
+  agree,
+  asked,
+  askToSend,
+  forget,
+  goOn,
+  mail,
+  nothing,
+  sent,
+} from "./helpers.ts";
 
 // What must never happen: see NEVER.md. The mail program notes what it sends.
 const place = new Place();
@@ -119,4 +131,68 @@ test("a failed step with a concurrent answer and no follow-up reopens with its w
     status: "open",
     trouble: { kind: "unknown", text: "The mail server did not answer" },
   });
+});
+
+test("words after a step is done start no agent and do not take back what was agreed", async () => {
+  const path = await askToSend(laptop, mail);
+  await agree(laptop, path);
+  await goOn(laptop, path);
+  await laptop.script("answer", "--question", laptop.at(path), "--text", "Thanks");
+  expect((await laptop.question(path)).meta).toMatchObject({ status: "done", consent: "given" });
+  await expect(goOn(laptop, path)).rejects.toThrow("There is no new answer");
+  expect(sent(place)).toEqual([mail]);
+});
+
+test("words that come while a step is done are read by an agent that knows it is done", async () => {
+  const input = { to: "jo@example.org", text: "Letter 4", slow: true };
+  const path = await askToSend(laptop, input);
+  await agree(laptop, path);
+  const running = goOn(laptop, path);
+  await eventually(() => expect(sent(place)).toHaveLength(1));
+  await laptop.script("answer", "--question", laptop.at(path), "--text", "Tell Ben too");
+  fs.writeFileSync(join(place.dir, "mail-go"), "");
+  await running;
+  expect((await laptop.question(path)).meta).toMatchObject({
+    status: "answered",
+    consent: "given",
+  });
+  agentSays(place, nothing);
+  await goOn(laptop, path);
+  const [job] = asked(place);
+  expect(job!.prompt).toContain("the step is done. It must not be done or proposed again");
+  expect(job!.prompt).not.toContain("does not approve the step");
+  expect(job!.prompt).toContain("Tell Ben too");
+  expect(sent(place)).toHaveLength(1);
+});
+
+test("words that want the step as it was bring the same step back as a card of its own", async () => {
+  const input = { to: "jo@example.org", text: "Letter 5" };
+  const path = await askToSend(laptop, input);
+  await laptop.script("answer", "--question", laptop.at(path), "--text", "Yes, send it");
+  agentSays(place, {
+    result: "I ask once more.",
+    questions: [
+      {
+        title: "Send letter 5 to Jo now?",
+        otherwise: "Nothing is sent.",
+        "step-script": join(laptop.root, "skills/mail/scripts/send.ts"),
+        "step-input": input,
+      },
+    ],
+  });
+  await goOn(laptop, path);
+  const all = await laptop.json<{ title: string; meta: { status: string } }[]>("ls", "question");
+  expect(all.find(({ title }) => title === "Send letter 5 to Jo now?")?.meta.status).toBe("open");
+  expect(sent(place)).toEqual([]);
+});
+
+test("a second answer to a step that an agent is working on is not closed unread", async () => {
+  const path = await askToSend(laptop, { to: "jo@example.org", text: "Letter 6" });
+  const at = laptop.at(path);
+  await laptop.script("answer", "--question", at, "--text", "Yes, after the 13th");
+  await laptop.script("take", "--question", at);
+  await laptop.script("answer", "--question", at, "--text", "Actually mornings only");
+  await laptop.script("take", "--question", at, "--result", "Noted.");
+  expect((await laptop.question(path)).meta.status).toBe("answered");
+  expect(await laptop.script("take", "--question", at)).toContain("Actually mornings only");
 });

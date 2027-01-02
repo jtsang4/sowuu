@@ -91,6 +91,10 @@ export function newAnswers(question: Pick<Resource, "files" | "meta">): string[]
 export const isLeftAfterStep = ({ meta }: Pick<Resource, "meta">): boolean =>
   (meta.handled as { step?: string } | undefined)?.step === "new";
 
+/** The step was agreed to, and is over. What the person says afterwards does not take back what happened. */
+export const isCarriedOut = ({ meta }: Pick<Resource, "meta">): boolean =>
+  meta.consent === "given" && meta.status !== "agreed";
+
 /** Whether the one who asked left something for an agent that goes on. */
 const hasNext = (files: Resource["files"]): boolean => files.some(({ path }) => path === NEXT);
 
@@ -116,18 +120,19 @@ export const answer = {
       };
     }
     const asked = askedIn(resource);
+    const wasDone = isCarriedOut(resource);
     // Own words instead of a yes correct the step or ask for something else, and somebody has to do that. A choice
     // is an end that the one who asked had foreseen.
-    const isCorrected = Boolean(asked?.step) && !asked?.choices?.includes((text as string).trim());
+    const isCorrected =
+      Boolean(asked?.step) && !wasDone && !asked?.choices?.includes((text as string).trim());
     const isLeft = isCorrected || hasNext(resource.files);
     return {
       files,
       set: {
         status: isLeft ? "answered" : "done",
-        ...(isLeft && { hasNext: true }),
+        hasNext: isLeft ? true : null,
         until: null,
-        consent: "",
-        agreed: null,
+        ...(!wasDone && { consent: "", agreed: null }),
         workingUntil: null,
         trouble: null,
       },
@@ -307,8 +312,8 @@ export const finish = (
     const { answers, kind } = mine(meta, id);
     const isAnswered = newAnswers({ files, meta: { handled: { answers } } }).length > 0;
     const afterStep = carriedOut && kind === "step" && hasNext(files);
-    const isCorrected = isAnswered && kind === "step";
-    const isLeft = isCorrected || hasNext(files);
+    // Words that came meanwhile are read, as they were told, even if nothing was left to do before.
+    const isLeft = (isAnswered && (kind === "step" || meta.hasNext === true)) || hasNext(files);
     // If a follow-up could not be asked, keep the result in view without repeating the work.
     const more = afterStep || (isAnswered && isLeft);
     return {

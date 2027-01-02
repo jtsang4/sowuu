@@ -4,6 +4,7 @@ import { answeredAbout, questionFile, saidIn } from "./answers.ts";
 import {
   declineStep,
   finish,
+  isCarriedOut,
   isLeftAfterStep,
   newAnswers,
   release,
@@ -222,7 +223,8 @@ async function taskFrom(question: Resource, { resources, skillDir }: Call): Prom
   );
   const next = await readNext(question);
   const all = await resources.list("question");
-  const isCorrected = Boolean(askedIn(question).step) && !isLeftAfterStep(question);
+  const isDone = isLeftAfterStep(question) || isCarriedOut(question);
+  const isCorrected = Boolean(askedIn(question).step) && !isDone;
   const others = all.filter(({ uri }) => uri !== question.uri);
   const now = Date.now();
   const open = others.filter(
@@ -238,11 +240,11 @@ async function taskFrom(question: Resource, { resources, skillDir }: Call): Prom
   const howToAsk = /^# How to ask\r?\n([\s\S]*?)(?=^## The command\s*$)/m.exec(guide)?.[1]?.trim();
   if (!howToAsk) throw new Error("Missing instructions for follow-up questions in asking.md");
   return [
-    isLeftAfterStep(question)
+    isDone
       ? "An agent before you proposed a step to the person and ended. The person agreed, and the step is done. It must not be done or proposed again. Go on with what remains after it."
       : "An agent before you asked the person something and ended. The person has answered. Go on from there, as if the answer had been known from the beginning.",
     isCorrected &&
-      "They answered in words instead of approving the step, so it was not done. If they still want it, return one card with the whole step corrected as they say. If not, leave it.",
+      "They answered in words, which does not approve the step. If they still want it, return one card with the whole step corrected as they say. If not, leave it. If a result below says that it may have been done already, say so on the card.",
     describeQuestion(question, await saidIn(question)),
     places.some(Boolean) && places.filter(Boolean).join("\n"),
     next && `What the agent before you left for you:\n\n${next}`,
