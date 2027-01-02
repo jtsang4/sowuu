@@ -2009,12 +2009,13 @@ const watching = ({ state: { error } }: Subscriptions[number]): Trouble | null =
 
 function describePulling(s: Subscriptions[number]): string {
   const { lastRun, lastSuccess } = s.state;
+  const isMissing = s.blocked === "missing";
   if (!s.enabled) {
-    return `paused${lastSuccess ? `, last up to date ${localTime(lastSuccess)}` : ""}`;
+    return `paused${!isMissing && lastSuccess ? `, last up to date ${localTime(lastSuccess)}` : ""}`;
   }
   const failed = !s.blocked && (s.state.failures > 0 || s.state.unavailable);
   const done = s.notifies ? "sent" : "checked";
-  const checked = lastRun ? `, ${failed ? "failed" : done} here ${ago(lastRun)}` : "";
+  const checked = !isMissing && lastRun ? `, ${failed ? "failed" : done} here ${ago(lastRun)}` : "";
   return `by ${describeCollectors(s)}${s.here ? checked : ""}`;
 }
 

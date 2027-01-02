@@ -193,6 +193,18 @@ test("it says whether anything runs by itself, here or on another device", async
   expect(desk.status().runsByItself).toBe(false);
 });
 
+test("a source whose extension is missing runs nothing on this device", async () => {
+  const dir = tempDir();
+  const options = fixture(dir, `ctx.source({ ...source, changes: () => ({ items: [] }) });`);
+  const desk = await startCore(dir, "desk", options);
+  await desk.subscribe(ticks);
+  expect(desk.status().runsByItself).toBe(true);
+  await desk.stop();
+  fs.rmSync(join(dir, "builtin/clock"), { recursive: true, force: true });
+  const reopened = await startCore(dir, "desk", options);
+  expect(reopened.status().runsByItself).toBe(false);
+});
+
 test("a processor that is on counts as something that runs by itself", async () => {
   const dir = tempDir();
   const options = fixture(dir, `ctx.processor({ id: "count", watches: ["note"], run: () => [] });`);

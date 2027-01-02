@@ -833,7 +833,13 @@ export class Core {
       this.extractors.busy ||
       this.listSubscriptions().some(
         ({ enabled, extension, collectors }) =>
-          enabled && collectors.length > 0 && this.extensions.whyNot(extension) !== "off",
+          enabled &&
+          this.extensions.whyNot(extension) !== "off" &&
+          collectors.some((c) =>
+            c.here
+              ? this.extensions.whyNot(extension) !== "missing"
+              : c.stopped?.kind !== "missing",
+          ),
       )
     );
   }
@@ -1675,17 +1681,21 @@ export class Core {
     const { time, device } = this.store.head(path)!;
     const stopped = this.#outdated({ extension, source }, possible);
     const isSelective = this.subscriptions.isSelective({ extension, source });
+    const noCheckTime =
+      isSelective ||
+      stopped?.kind === "missing" ||
+      Boolean(here && subscription?.blocked === "missing");
     return {
       extension,
       source,
       title: this.subscriptions.titleOf({ extension, source }),
       values: subscription?.values ?? [],
       subscription: subscription?.id ?? null,
-      stopped: isSelective && stopped ? { ...stopped, since: undefined } : stopped,
+      stopped: noCheckTime && stopped ? { ...stopped, since: undefined } : stopped,
       automaticPause: this.#pauseStatus(),
       checked:
-        here && !here.stopped && !isSelective ? (subscription?.state.lastSuccess ?? null) : null,
-      collected: isSelective ? null : time,
+        here && !here.stopped && !noCheckTime ? (subscription?.state.lastSuccess ?? null) : null,
+      collected: noCheckTime ? null : time,
       collectedBy: this.#others().get(device)?.name ?? null,
       running: Boolean(here && subscription?.state.running),
       canCheck: Boolean(here && subscription?.enabled && !subscription.blocked),
@@ -2891,7 +2901,7 @@ export class Core {
   /** Why this device brings in nothing new from a source that it should collect. */
   #stoppedHere({ enabled, here, blocked, notifies, state }: SubscriptionInfo): Trouble | null {
     if (!here) return null;
-    const since = state.lastSuccess ? { since: state.lastSuccess } : {};
+    const since = blocked === "missing" || !state.lastSuccess ? {} : { since: state.lastSuccess };
     if (!enabled) return { kind: "paused", ...since };
     if (blocked) return { kind: blocked, ...since };
     if (state.error === null || !hasFailed(state)) return null;

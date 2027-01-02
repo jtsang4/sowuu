@@ -696,8 +696,20 @@ test("an item names its source in words, and what can be done about it here", as
   core.updateSubscription({ id, enabled: true });
   // Removing only the extension (as an older Sowuu did) leaves the subscription missing its extension.
   await core.extensions.remove("mail");
-  const missing = { title: "mail/scale", stopped: { kind: "missing" }, canCheck: false };
-  expect(from(core, "a")).toMatchObject({ ...missing, subscription: id, reach: "everywhere" });
+  const missing = from(core, "a");
+  expect(missing).toMatchObject({
+    title: "mail/scale",
+    subscription: id,
+    stopped: { kind: "missing" },
+    checked: null,
+    collected: null,
+    canCheck: false,
+    reach: "everywhere",
+  });
+  expect(missing?.stopped?.since).toBeUndefined();
+  expect(core.status().needs).toMatchObject([{ id, kind: "missing" }]);
+  expect(core.status().needs[0]?.since).toBeUndefined();
+  expect(core.status().runsByItself).toBe(false);
   // Re-installing and removing through core.removeExtension removes the subscription along with it.
   await install(core, repo);
   await core.removeExtension({ id: "mail" });

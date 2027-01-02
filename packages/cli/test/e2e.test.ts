@@ -1010,6 +1010,18 @@ test("the list of commands stays short, and the help of each has the details", a
   expect(await laptop.cli("auto", "pause", goOn.id)).toContain("What it wrote stays.");
   expect(await laptop.cli("auto", "resume", goOn.id)).toBe("Resumed.");
   await laptop.cli("auto", "rm", goOn.id);
+  try {
+    for (const id of ["questions", "routines", "ntfy"]) await laptop.cli("ext", "disable", id);
+    const autoQuiet = await laptop.cli("auto");
+    expect(autoQuiet).not.toContain("Messages to you");
+    expect(autoQuiet).not.toContain("4 hours before something is due");
+    await laptop.cli("ext", "enable", "ntfy");
+    const autoNtfy = await laptop.cli("auto");
+    expect(autoNtfy).toContain("Messages to you");
+    expect(autoNtfy).not.toContain("4 hours before something is due");
+  } finally {
+    for (const id of ["questions", "routines", "ntfy"]) await laptop.cli("ext", "enable", id);
+  }
   expect(await laptop.cli("read", "--help")).toMatch(/short such as `note\/plan`/);
   expect(await laptop.cli("rm", "--help")).toContain("A source does not bring them back");
 });
@@ -2025,6 +2037,72 @@ test("ls, search, read, and empty changes warn on stderr when a shared space is 
     locate: () => ({ uri: note.uri, file: null }),
     read: () => note,
     sources: () => [],
+    listSubscriptions: () => [
+      {
+        id: "kept0001",
+        extension: "kept",
+        source: "copy",
+        title: "kept/copy",
+        params: {},
+        values: [],
+        enabled: true,
+        here: true,
+        blocked: "missing",
+        collectors: [
+          {
+            id: "dev1",
+            name: "Desk",
+            here: true,
+            leaving: false,
+            params: {},
+            values: [],
+            stopped: { kind: "missing" },
+            trouble: { kind: "missing" },
+          },
+        ],
+        state: {
+          running: false,
+          lastRun: now,
+          lastSuccess: now,
+          failures: 0,
+          unavailable: false,
+          error: null,
+        },
+      },
+      {
+        id: "kept0002",
+        extension: "kept",
+        source: "copy",
+        title: "kept/copy",
+        params: {},
+        values: [],
+        enabled: false,
+        here: true,
+        blocked: "missing",
+        collectors: [
+          {
+            id: "dev1",
+            name: "Desk",
+            here: true,
+            leaving: false,
+            params: {},
+            values: [],
+            stopped: { kind: "paused" },
+            trouble: null,
+          },
+        ],
+        state: {
+          running: false,
+          lastRun: now,
+          lastSuccess: now,
+          failures: 0,
+          unavailable: false,
+          error: null,
+        },
+      },
+    ],
+    notifications: () => ({ rules: [], automaticPause: null, here: true, pending: [] }),
+    types: () => [],
     changes: () => ({
       changes: [],
       collected: [],
@@ -2052,6 +2130,10 @@ test("ls, search, read, and empty changes warn on stderr when a shared space is 
       expect(stderr, args.join(" ")).toContain("(3 h ago). Sync does not work now");
       if (args[0] === "--json") expect(() => JSON.parse(stdout)).not.toThrow();
     }
+    const auto = (await callCli("auto", "ls")).stdout;
+    expect(auto).toContain("The extension is not installed");
+    expect(auto).not.toContain("checked here");
+    expect(auto).not.toContain("last up to date");
 
     // Silent when in step, syncing, solo, or briefly offline (<= 1 min).
     for (const quiet of [

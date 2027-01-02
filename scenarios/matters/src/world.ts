@@ -566,6 +566,9 @@ export class MatterWorld {
       rawContent: string,
       stageMs: number,
     ): Promise<void> => {
+      if (!fs.existsSync(tryScript)) {
+        throw new Error("This person's Sowuu world needs the built-in personal-sources extension.");
+      }
       const slugMatch = /^personal-source\/([^/]+)\/index\.md$/.exec(sowuuPath);
       const urlMatch = /^from:\s*"?\{\{WEB_URL\}\}([^"\s]+)"?/m.exec(rawContent);
       if (!slugMatch || !urlMatch) {
