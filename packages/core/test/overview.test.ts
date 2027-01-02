@@ -241,19 +241,21 @@ async function shelf(dir = tempDir()): Promise<Core> {
 const lend = (core: Core, id: string, return_by: string, returned = "false") =>
   put(core, `book-loan/${id}`, { title: id, return_by, returned });
 
-test("what is overdue is listed apart, the latest first, and does not wait", async () => {
+test("what is due soon or overdue is listed apart, soonest first then overdue, and does not wait", async () => {
   const dir = tempDir();
   const core = await shelf(dir);
   await install(core, publish(dir, shape));
-  vi.useFakeTimers({ toFake: ["Date"], now: new Date("2027-03-10T12:00:00Z") });
+  vi.useFakeTimers({ toFake: ["Date"], now: new Date(2027, 2, 10, 12, 0) });
   onTestFinished(() => void vi.useRealTimers());
-  const none = { count: 0, items: [], places: [] };
+  const none = { count: 0, upcoming: 0, items: [], places: [] };
   expect(await core.overview()).toMatchObject({ overdue: none, next: null });
 
   lend(core, "older", "2027-03-04");
   lend(core, "newer", "2027-03-08");
   lend(core, "done", "2027-03-01", "true");
-  lend(core, "soon", "2027-03-10T18:00:00Z");
+  lend(core, "soon", "2027-03-10T18:00");
+  lend(core, "tomorrow", "2027-03-11");
+  lend(core, "later", "2027-03-15");
   lend(core, "undated", "one day");
   // The author of this type did not say that being late matters, and this one is a card already.
   put(core, "glaze/blue", { date: "2027-03-01" });
@@ -261,22 +263,24 @@ test("what is overdue is listed apart, the latest first, and does not wait", asy
 
   const view = await core.overview({ limit: 1 });
   expect(view.overdue).toMatchObject({
-    count: 2,
-    items: [{ title: "newer", place: "personal/book-loan" }],
-    places: [{ place: "personal/book-loan", count: 2 }],
+    count: 4,
+    upcoming: 2,
+    items: [{ title: "soon", place: "personal/book-loan", isOverdue: false }],
+    places: [{ place: "personal/book-loan", count: 4 }],
   });
+  expect(ids((await core.overview()).overdue)).toEqual(["soon", "tomorrow", "newer", "older"]);
   expect(view.open).toMatchObject({ count: 1, waiting: 1, items: [{ title: "Teapot" }] });
-  expect(view.next).toBe(Date.parse("2027-03-10T18:00:00Z"));
-  vi.setSystemTime("2027-03-10T18:00:01Z");
-  expect(ids((await core.overview()).overdue)).toEqual(["soon", "newer", "older"]);
-  // The list that the page opens has them at its top, in the same order.
+  expect(view.next).toBe(new Date(2027, 2, 10, 18, 0).getTime());
+  vi.setSystemTime(new Date(2027, 2, 10, 18, 0, 1));
+  expect(ids((await core.overview()).overdue)).toEqual(["tomorrow", "soon", "newer", "older"]);
+  // The list that the page opens has them at its top, overdue then upcoming.
   expect(core.list({ prefix: "personal/book-loan", limit: 3 }).map(({ title }) => title)).toEqual([
     "soon",
     "newer",
     "older",
   ]);
 
-  // Turning the extension off hides its overdue items from the list, while noting them behind the off extension.
+  // Turning the extension off hides its items from the list, while noting overdue ones behind the off extension.
   await core.extensions.setEnabled("shelf", false);
   expect(await core.overview()).toMatchObject({
     overdue: none,

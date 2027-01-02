@@ -713,16 +713,24 @@ program
           lines.push(
             `Missed: ${ended.count - ended.items.length} more. See \`sowuu status --limit ${ended.count}\`.`,
           );
-        // Much of it can be old. So only the latest are here, unless somebody asks for more.
+        // Much of it can be old. So only the soonest and latest are here, unless somebody asks for more.
         const late = overdue?.items.slice(0, flags.limit ? limit : 4) ?? [];
-        for (const { dir, title, type, date } of late) {
-          const when = describeDate({ type, date: { ...date, isOverdue: true } }, dates);
-          lines.push(`Overdue: ${shown(dir)}  ${title}${when}`);
+        for (const { dir, title, type, date, isOverdue } of late) {
+          const isLate = isOverdue ?? date.end <= Date.now();
+          const when = describeDate({ type, date: { ...date, isOverdue: isLate } }, dates);
+          lines.push(`${isLate ? "Overdue" : "Due soon"}: ${shown(dir)}  ${title}${when}`);
         }
-        if (overdue && overdue.count > late.length)
+        if (overdue && overdue.count > late.length) {
+          const shownUpcoming = late.filter(
+            (item) => !(item.isOverdue ?? item.date.end <= Date.now()),
+          ).length;
+          const moreUpcoming = (overdue.upcoming ?? 0) - shownUpcoming;
           lines.push(
-            `Overdue: ${overdue.count - late.length} older. See \`sowuu status --limit ${overdue.count}\`.`,
+            moreUpcoming > 0
+              ? `Due soon or overdue: ${overdue.count - late.length} more. See \`sowuu status --limit ${overdue.count}\`.`
+              : `Overdue: ${overdue.count - late.length} older. See \`sowuu status --limit ${overdue.count}\`.`,
           );
+        }
         for (const { id, title, count, kind, titles } of off ?? [])
           lines.push(
             `Turned off: ${title} (${count} ${kind === "overdue" ? "overdue" : "open"}, such as ${titles[0]}). Turn on with \`sowuu ext enable ${id}\`.`,

@@ -1775,6 +1775,43 @@ test("overdue items shown on Overview are not repeated in Changes, and all-new g
   expect(await changes.getByRole("button", { name: /Clean attic filter/ }).count()).toBe(0);
   const paintRow = await changes.getByRole("button", { name: /Paint garden gate/ }).textContent();
   expect(paintRow).not.toContain("New");
+
+  // Items due today or tomorrow appear in the same quiet section (soonest first, then overdue),
+  // matching `sowuu status`, while items further ahead stay out.
+  const day = (offset: number) => {
+    const d = new Date();
+    d.setDate(d.getDate() + offset);
+    return d.toLocaleDateString("sv");
+  };
+  demo.write(
+    "desk",
+    "personal/chore/due-today/index.md",
+    `---\ndone: false\nby: ${day(0)}\n---\n# Return river hall key\n`,
+  );
+  demo.write(
+    "desk",
+    "personal/chore/due-tomorrow/index.md",
+    `---\ndone: false\nby: ${day(1)}\n---\n# Read water meter\n`,
+  );
+  demo.write(
+    "desk",
+    "personal/chore/due-next-week/index.md",
+    `---\ndone: false\nby: ${day(5)}\n---\n# Order winter salt\n`,
+  );
+  await demo.cli("desk", "scan");
+  await page.reload();
+  const section = page.getByRole("region", { name: "Due soon and overdue" });
+  await section.getByRole("heading", { name: "2 due soon, 1 overdue" }).waitFor();
+  const labels = await section.locator("ol li button").allTextContents();
+  expect(labels[0]).toContain("Return river hall key");
+  expect(labels[1]).toContain("Read water meter");
+  expect(labels[2]).toContain("Clean attic filter");
+  expect(labels).toHaveLength(3);
+  const statusOut = await demo.cli("desk", "status");
+  expect(statusOut).toMatch(/Due soon:.*Return river hall key/);
+  expect(statusOut).toMatch(/Due soon:.*Read water meter/);
+  expect(statusOut).toMatch(/Overdue:.*Clean attic filter/);
+  expect(statusOut).not.toContain("Order winter salt");
 });
 
 test("short authored reports stand whole on Overview and longer ones open in place", async () => {

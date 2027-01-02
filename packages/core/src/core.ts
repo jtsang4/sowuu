@@ -295,11 +295,13 @@ export interface Left {
   device: string | null;
 }
 
-/** Something that is open after its date, and not on the Overview as a card. */
+/** Something that is open and due soon or past its date, and not on the Overview as a card. */
 export interface OverdueItem extends Pick<Resource, "uri" | "dir" | "type" | "title" | "revision"> {
   date: DateValue;
   /** The list that has it, where what is overdue comes first. */
   place: string;
+  /** True when past its date; false when due today or tomorrow. */
+  isOverdue?: boolean;
 }
 
 /** What `tryNotifier` takes, as for a source. `replace`: the one that it changes, whose other values it keeps. */
@@ -1063,13 +1065,19 @@ export class Core {
       }),
     });
     const shown = new Set(found.map(({ uri }) => uri));
-    const { late, next } = this.actions.overdue(now);
-    const overdue = late
-      .filter(({ item }) => !shown.has(item.uri))
-      .map(({ item: { uri, dir, type, title, revision }, type: { id }, date }): OverdueItem => {
+    const { late, ahead, next } = this.actions.overdue(now);
+    const soonLimit = endOfTomorrow(now);
+    const dueSoon = ahead.filter(
+      ({ item, date }) =>
+        !shown.has(item.uri) && (date.hasTime ? date.end < soonLimit : date.end <= soonLimit),
+    );
+    const lateOnly = late.filter(({ item }) => !shown.has(item.uri));
+    const overdue = [...dueSoon, ...lateOnly].map(
+      ({ item: { uri, dir, type, title, revision }, type: { id }, date }): OverdueItem => {
         const place = `${pathOf(uri).split("/")[0]}/${id}`;
-        return { uri, dir, type, title, revision, date, place };
-      });
+        return { uri, dir, type, title, revision, date, place, isOverdue: date.end <= now };
+      },
+    );
     const soonest = Math.min(
       ...(open.flatMap(({ date, until, inProgress }) =>
         [inProgress ? null : date?.end, until].filter((time) => !!time && time > now),
@@ -1088,6 +1096,7 @@ export class Core {
       },
       overdue: {
         count: overdue.length,
+        upcoming: dueSoon.length,
         items: overdue.slice(0, limit),
         places: [...Map.groupBy(overdue, ({ place }) => place)].map(([place, { length }]) => {
           return { place, count: length };
