@@ -42,7 +42,8 @@ interface RowField {
 }
 interface JsonRow {
   raw: string;
-  alone: string;
+  /** An input with only this row, that many times. */
+  alone: (times: number) => string;
   forms: string[];
   /** Field paths present on this row (even if null/blank), for detecting renamed fields (`common`). */
   present: string[];
@@ -269,7 +270,7 @@ function linesOf(text: string): { value: unknown; raw: string }[] | undefined {
 /** JSON with one list, or other text, such as one JSON value for each line. */
 function json(text: string): Input {
   const build = (
-    entries: { value: unknown; raw: string; alone: string }[],
+    entries: (Pick<JsonRow, "raw" | "alone"> & { value: unknown })[],
     around: unknown,
   ): Input => {
     const times = new Map<string, number>();
@@ -293,14 +294,22 @@ function json(text: string): Input {
   } catch {
     if (!parsed) return { ...plain(text), lines };
     const built = build(
-      parsed.map(({ value, raw }) => ({ value, raw, alone: raw })),
+      parsed.map(({ value, raw }) => ({
+        value,
+        raw,
+        alone: (times) => Array<string>(times).fill(raw).join("\n"),
+      })),
       [],
     );
     return { forms: built.forms, times: built.times, jsonRows: built.jsonRows, lines };
   }
   if (Array.isArray(value))
     return build(
-      value.map((row) => ({ value: row, raw: JSON.stringify(row), alone: JSON.stringify([row]) })),
+      value.map((row) => ({
+        value: row,
+        raw: JSON.stringify(row),
+        alone: (times) => JSON.stringify(Array(times).fill(row)),
+      })),
       [],
     );
   if (value && typeof value === "object") {
@@ -315,14 +324,14 @@ function json(text: string): Input {
         rows.map((row) => ({
           value: row,
           raw: JSON.stringify(row),
-          alone: JSON.stringify({ ...around, [name]: [row] }),
+          alone: (times) => JSON.stringify({ ...around, [name]: Array(times).fill(row) }),
         })),
         around,
       );
     }
   }
   const raw = parsed?.[0]?.raw ?? JSON.stringify(value);
-  const built = build([{ value, raw, alone: raw }], []);
+  const built = build([{ value, raw, alone: (times) => Array(times).fill(raw).join("\n") }], []);
   return { forms: built.forms, times: built.times, jsonRows: built.jsonRows, lines };
 }
 
@@ -388,7 +397,7 @@ async function run(
     html?: Input["html"];
     list?: number;
     row?: Row;
-    alone?: string[];
+    alone?: [string, string][];
   },
   call: string,
 ): Promise<unknown> {
@@ -452,26 +461,33 @@ const isDay = (day: string) => {
 };
 
 const shown = (nodes: (string | Element)[]): string =>
-  nodes.map((node) => (typeof node === "string" ? node : shown(node.children))).join(" ");
+  nodes
+    .map((node) =>
+      typeof node === "string"
+        ? node
+        : [...Object.values(node.attrs), shown(node.children)].join(" "),
+    )
+    .join(" ");
 /** What a source says, in a page without its scripts. */
 const sourceOf = (text: string, html?: Element[]) =>
   /undefined|NaN/.test(text) ? plainly(html ? shown(html) : text) : "";
 /** Without the marks of JSON and CSV. */
 const plainly = (text: string) =>
   text
+    .replace(/\\u([\da-f]{4})/gi, (_, code: string) => String.fromCharCode(parseInt(code, 16)))
     .replace(/\\[nrt]/g, " ")
     .replace(/[\\"]/g, "")
-    .replace(/\s+/g, " ");
+    .replace(/\s+/g, " ")
+    .trim();
 /** Whether it has what JavaScript writes for a missing value, and the source does not say that in the same place. */
 function isMissing(value: string, source: string): boolean {
-  for (const [whole, before = "", , after = ""] of plainly(value).matchAll(
-    /(\S+ )?\b(undefined|NaN)\b( \S+)?/g,
-  )) {
-    const word = whole.slice(before.length, whole.length - after.length);
-    const near = [before && before + word, after && word + after].filter(Boolean);
-    if (!(near.length ? near : [word]).some((words) => source.includes(words))) return true;
-  }
-  return false;
+  const words = plainly(value).split(" ");
+  return words.some((word, i) => {
+    if (!/\b(undefined|NaN)\b/.test(word)) return false;
+    const near = [words.slice(i - 1, i + 1), words.slice(i, i + 2)].filter((two) => two.length > 1);
+    if (near.length) return !near.some((two) => source.includes(two.join(" ")));
+    return !new RegExp(`(^|[^\\w ] ?)${word.replace(/\W/g, "\\$&")}( ?[^\\w ]|$)`).test(source);
+  });
 }
 const isLacking = ({ title, body }: Row, source: string) =>
   !body.trim() || isMissing(title, source) || isMissing(body, source);
@@ -597,6 +613,7 @@ export async function convert(
       // A program can say "No messages" until there is one. What a row looks like is known from then on.
       isFromEmpty =
         ["none", "text"].every((form) => previous.forms.includes(named(form))) &&
+        rows.length > 0 &&
         rows.length === input.jsonRows?.length &&
         !seen.has(named("rows"));
       const dropped = skips && !seen.has(named("skips"));
@@ -626,14 +643,17 @@ export async function convert(
           ...others.filter(isLikely),
           ...others.filter((row) => !isLikely(row)),
         ];
-        /** What each row becomes by itself. */
+        /** The ID of each row by itself. One that differs for a second copy, such as its number, says nothing. */
         const alone = async (some: JsonRow[]) =>
           (await run(
             code,
             "",
-            { list, alone: some.map((row) => row.alone) },
-            `data.alone.map((t) => { const r = items(t, data.list); return Array.isArray(r) && r.length < 2 ? r : null })`,
-          )) as (Partial<Row>[] | null)[];
+            { list, alone: some.map((row) => [row.alone(1), row.alone(2)]) },
+            `data.alone.map(([one, two]) => {
+              const ids = [one, two].map((t) => items(t, data.list).map((x) => x.id))
+              return ids[0].length < 2 && ids[1].every((id) => id === ids[0][0]) ? ids[0] : null
+            })`,
+          )) as (unknown[] | null)[];
         const byId = new Map(rows.map((row) => [row.id, row]));
         const matched = new Set<Row>();
         let kept: JsonRow[] | undefined;
@@ -643,14 +663,8 @@ export async function convert(
           const some = candidates.slice(from, from + AT_ONCE);
           const answers = await alone(some);
           for (const [i, row] of some.entries()) {
-            const own = answers[i]?.[0];
-            // By itself, a row can get the id of another one, such as its number in the list.
-            const found = typeof own?.id === "string" ? byId.get(own.id) : undefined;
-            const isSame =
-              found?.body === (own?.body ?? "") &&
-              found.title === oneLine(own?.title) &&
-              found.date === own?.date;
-            const target = isSame ? found : undefined;
+            const id = answers[i]?.[0];
+            const target = typeof id === "string" ? byId.get(id) : undefined;
             if (from + i < news.length) {
               if (skips && answers[i]?.length === 0) {
                 // Skipped. With the fields of one that is kept, no renamed field was the reason.
@@ -722,7 +736,7 @@ export async function complete(code: string, row: Row, text: string): Promise<Ro
     undefined,
     // What the list says stays as it is, also where it lacks something.
     sourceOf([input.html ? shown(input.html) : text, row.title, row.body].join("\n")),
-    Boolean(row.raw) && !whole.body?.trim(),
+    Boolean(row.raw) && !String(whole.body ?? "").trim(),
   )[0]!;
   return row.raw ? { ...done, raw: row.raw } : done;
 }

@@ -385,6 +385,22 @@ test("reordering in items still attaches raw JSON to the right entry by id, and 
     ),
   ).rejects.toThrow(/structure/);
 
+  // What an entry says may depend on the others, such as the message that it answers.
+  const thread = `function items(text) {
+    const all = JSON.parse(text);
+    return all.map((r) => ({ id: r.id, title: r.id, body: r.text + " to " + all.find((x) => x.id === r.to)?.text }))
+  }`;
+  const talk = [
+    { id: "a", text: "one", to: "a" },
+    { id: "b", text: "two", to: "a" },
+  ];
+  const answered = await convert(
+    thread,
+    JSON.stringify([...talk, { id: "c", text: "three", to: "b", urgent: 1 }]),
+    await convert(thread, JSON.stringify(talk)),
+  );
+  expect(answered.rows.map((row) => Boolean(row.raw))).toEqual([false, false, true]);
+
   // If converting a row alone does not yield an id present in the list, hold back.
   const needsAll = `function items(text) {
     const arr = JSON.parse(text);
@@ -468,6 +484,7 @@ test("each of several lists may say in words that it is empty until its first en
   expect(empty.rows).toHaveLength(1);
   const back = await convert(code, [line("a"), line("d", { fee: 1 })], empty, false, known);
   expect(back.rows[1]?.raw).toBe(line("d", { fee: 1 }).trim());
+  await expect(convert(code, [line("a"), "[]"], first)).rejects.toThrow(/structure/);
   // The other list had entries, so words in its place are a change, and so is a first line that gets lost.
   await expect(convert(code, [none, line("b")], first)).rejects.toThrow(/structure|empty/);
   const loses = code.replace(".map((l)", ".slice(0, 1).map((l)");
@@ -559,12 +576,24 @@ test("a source can itself say undefined or NaN", async () => {
   expect(
     (await convert(code, broken, await trial(code, broken, false))).rows[0],
   ).not.toHaveProperty("raw");
+  const two = `function items(text) { return JSON.parse(text).map((m) => ({ id: m.id, title: m.from, body: m.text + "\\nTotal: $" + m.total })) }`;
+  const totals = (...rows: object[]) => JSON.stringify(rows);
+  await expect(
+    trial(two, totals({ id: "1", from: "Ana", text: "got undefined", total: 1 }, said), false),
+  ).rejects.toThrow(/Entry 2/);
+  const ascii = '[{"id":"1","from":"Jos\\u00e9","text":"\\u00c9 undefined"}]';
+  expect((await trial(code, ascii, false)).rows[0]?.body).toBe("É undefined");
+  const link = `function items() { return html("a").map((a) => ({ id: a.attrs.href, title: a.attrs.title, body: a.text })) }`;
+  const titled = '<p><a href="/1" title="Fix undefined name">More</a></p>';
+  expect((await trial(link, titled, false)).rows[0]?.title).toBe("Fix undefined name");
   // A whole text that lacks something does not hide behind such a title.
   const detail = `function detail(text) { return { body: "Total: " + JSON.parse(text).amount } }`;
   const row = { id: "1", title: "Fix undefined bug", body: "Preview", detail: "d1" };
   await expect(complete(detail, row, '{"total":50}')).rejects.toThrow(/Entry 1/);
   await expect(complete(detail, { ...row, raw: "{}" }, '{"total":50}')).rejects.toThrow(/Entry 1/);
   expect((await complete(detail, row, '{"amount":50}')).body).toBe("Total: 50");
+  const number = "function detail() { return { body: 42 } }";
+  await expect(complete(number, { ...row, raw: "{}" }, "x")).rejects.toThrow(/Entry 1 needs/);
   // What a script in a page says proves nothing.
   const page = `function items() { return html("li").map((li) => ({ id: li.text, title: li.text, body: "Price " + li.attrs.price })) }`;
   const script = "<script>if (x === undefined) y()</script>";
