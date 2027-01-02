@@ -48,7 +48,7 @@ export default defineScript({
       }
       const script = JSON.stringify(join(call.skillDir, "scripts/repair.ts").replaceAll("\\", "/"));
       console.log(
-        `${raw.length} ${raw.length === 1 ? "entry has" : "entries have"} something the conversion does not know yet. Only those entries may change; preserve all others exactly.`,
+        `The conversion does not fully fit ${raw.length} ${raw.length === 1 ? "entry" : "entries"}. Only those entries may change; preserve all others exactly.`,
       );
       console.log(
         `sowuu run ${script} --name ${name} --reader ./${name}.js --expect ${live.good.rows.length}`,

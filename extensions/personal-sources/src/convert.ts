@@ -16,7 +16,7 @@ export interface Row {
   detail?: string;
   /** Why it only has what the list says. */
   unread?: string;
-  /** Raw JSON of a row with something the conversion does not know yet. */
+  /** Raw JSON of a row that the conversion does not fully fit. */
   raw?: string;
 }
 /** The whole text of an entry. */
@@ -127,7 +127,7 @@ export function rawSection(raw: string): string {
   let longest = 2;
   for (const run of raw.matchAll(/`+/g)) if (run[0].length > longest) longest = run[0].length;
   const fence = "`".repeat(longest + 1);
-  return `This entry has something the conversion does not know yet.\n\n${fence}json\n${raw}\n${fence}`;
+  return `The conversion does not fully fit this entry. The source says:\n\n${fence}json\n${raw}\n${fence}`;
 }
 
 function structure(value: unknown, depth = 0): string {
@@ -449,12 +449,18 @@ const isDay = (day: string) => {
   return Number.isFinite(time) && new Date(time).toISOString().startsWith(day);
 };
 
+/** What JavaScript writes for a value that is missing. */
+const missing = /\b(undefined|NaN)\b/;
+const isLacking = ({ title, body }: Row) =>
+  !body.trim() || missing.test(title) || missing.test(body);
+
 function validate(
   value: unknown,
   { count, lines }: Pick<Input, "count" | "lines">,
   allowEmpty: boolean,
   keys = new Set<string>(),
   allowBlankBody = false,
+  allowMissing = false,
 ): Row[] {
   if (!Array.isArray(value)) throw new Error("items must return a list");
   if (!value.length && !allowEmpty) throw new Error("Unexpected empty list");
@@ -471,10 +477,10 @@ function validate(
       !id.trim() ||
       /\p{Cc}|^(undefined|null|NaN)$/u.test(id) ||
       !title ||
-      /\b(undefined|NaN)\b/.test(title) ||
+      (!allowMissing && missing.test(title)) ||
       typeof text !== "string" ||
       (!allowBlankBody && !text.trim()) ||
-      /\b(undefined|NaN)\b/.test(text) ||
+      (!allowMissing && missing.test(text)) ||
       (date !== undefined &&
         (typeof date !== "string" ||
           !/^\d{4}-\d\d-\d\d(?:T|$)/.test(date) ||
@@ -498,8 +504,9 @@ function validate(
 
 export async function trial(code: string, text: string | string[], allowEmpty: boolean) {
   const result = await convert(code, text, undefined, allowEmpty);
-  const again = await convert(code, text, undefined, allowEmpty);
-  if (JSON.stringify(result) !== JSON.stringify(again))
+  // As the next check does, so that nothing is accepted here that stops there.
+  const again = await convert(code, text, result, allowEmpty);
+  if (JSON.stringify(result.rows) !== JSON.stringify(again.rows))
     throw new Error("The same input gave different entries.");
   return result;
 }
@@ -544,8 +551,12 @@ export async function convert(
     // Of several lists, one can be empty from the beginning. Later this is held back.
     const isOne = lists.length > 1 && !allowEmpty;
     const mayBeEmpty = allowEmpty || (isOne && (!previous || seen.has(named("empty"))));
-    const allowBlankBody = Boolean(previous && input.jsonRows?.length);
-    const rows = validate(answer, input, mayBeEmpty, keys, allowBlankBody);
+    // Such an entry gets its raw row below.
+    const canShowRaw = Boolean(previous && input.jsonRows?.length);
+    const isSaid = missing.test(part);
+    const rows = validate(answer, input, mayBeEmpty, keys, canShowRaw, canShowRaw || isSaid);
+    // A conversion can skip lines on purpose, such as one conversation. That is known from the first input.
+    const skips = Boolean(input.lines && rows.length < input.lines);
     const listForms = [
       ...input.forms,
       ...(!rows.length && input.unproven ? [input.unproven] : []),
@@ -560,7 +571,7 @@ export async function convert(
       const has = new Set([...listForms, ...[...(input.times?.keys() ?? [])].map(named)]);
       // Growing from an empty text list into JSON lines is no change; losing a line is.
       isFromEmpty = !previous.rows.length && rows.length === input.lines && seen.has(named("text"));
-      const dropped = Boolean(input.lines && rows.length < input.lines && !seen.has(named("text")));
+      const dropped = skips && !seen.has(named("text")) && !seen.has(named("skips"));
       const unknown =
         input.jsonRows?.filter((row) => row.forms.some((form) => !seen.has(named(form)))) ?? [];
       // One or two rows can all lack an optional field. A renamed one also brings a field that is not known.
@@ -572,17 +583,18 @@ export async function convert(
         (rows.length && !isByChance && common?.some((form) => !has.has(form)))
       )
         throw new Error("Input structure changed");
+      const lacking = new Set(canShowRaw ? rows.filter(isLacking).map((row) => row.id) : []);
       if (input.jsonRows?.length && !isFromEmpty) {
-        const emptyIds = new Set(rows.filter((row) => !row.body.trim()).map((row) => row.id));
-        if (unknown.length || emptyIds.size) {
+        if (unknown.length || lacking.size) {
           const unknownSet = new Set(unknown);
           const prefix = list ? `${list}:` : "";
           const commonPlain = common?.map((c) => (prefix ? c.slice(prefix.length) : c)) ?? [];
-          const extra = emptyIds.size
+          const extra = lacking.size
             ? input.jsonRows.filter(
                 (row) =>
                   !unknownSet.has(row) &&
                   (row.hasEmpty ||
+                    missing.test(row.raw) ||
                     commonPlain.some((c) => !row.present.includes(c)) ||
                     input.jsonRows!.length <= 200),
               )
@@ -593,25 +605,30 @@ export async function convert(
             code,
             part,
             { list, alone: candidates.map((row) => row.alone) },
-            `data.alone.map((t) => { const r = items(t, data.list); return Array.isArray(r) && r.length === 1 && r[0] && typeof r[0].id === "string" ? r[0].id : null })`,
-          )) as (string | null)[];
+            `data.alone.map((t) => { const r = items(t, data.list); return !Array.isArray(r) ? null : !r.length ? false : r.length === 1 && r[0] && typeof r[0].id === "string" ? r[0].id : null })`,
+          )) as (string | false | null)[];
           if (!Array.isArray(mapped) || mapped.length !== candidates.length)
             throw new Error("Input structure changed");
           const matched = new Set<string>();
           for (let i = 0; i < candidates.length; i++) {
             const id = mapped[i];
+            const { raw, present } = candidates[i]!;
             const target = typeof id === "string" ? byId.get(id) : undefined;
             if (i < unknown.length) {
-              if (!target || matched.has(id!)) throw new Error("Input structure changed");
-              matched.add(id!);
-              target.raw = candidates[i]!.raw;
-            } else if (target && emptyIds.has(id!) && !target.raw) {
-              target.raw = candidates[i]!.raw;
+              // Skipped, and not because the field that decides it has another name now.
+              if (id === false && skips && commonPlain.every((c) => present.includes(c))) continue;
+              if (!target || matched.has(target.id)) throw new Error("Input structure changed");
+              matched.add(target.id);
+              target.raw = raw;
+            } else if (target && lacking.has(target.id) && !target.raw) {
+              // A message can also be about "undefined".
+              if (target.body.trim() && missing.test(raw)) lacking.delete(target.id);
+              else target.raw = raw;
             }
           }
         }
       }
-      const bad = rows.findIndex((row) => !row.body.trim() && !row.raw);
+      const bad = rows.findIndex((row) => lacking.has(row.id) && !row.raw);
       if (bad !== -1)
         throw new Error(
           `Entry ${bad + 1} needs a string id, title and body, and an ISO date if given`,
@@ -620,6 +637,7 @@ export async function convert(
     all.rows.push(...rows);
     all.forms.push(
       ...listForms,
+      ...(skips ? [named("skips")] : []),
       ...(!previous || isFromEmpty ? rowForms : rowForms.filter((form) => seen.has(form))),
     );
     const total = input.jsonRows ? input.jsonRows.length : rows.length;
@@ -662,6 +680,7 @@ export async function complete(code: string, row: Row, text: string): Promise<Ro
     false,
     undefined,
     Boolean(row.raw),
+    isLacking(row) || missing.test(text),
   )[0]!;
   return row.raw ? { ...done, raw: row.raw } : done;
 }

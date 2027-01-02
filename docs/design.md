@@ -546,9 +546,10 @@ never displayed.
   full-rights programs, cost, or keys (links in collected content and redirects count as other inputs; Sowuu cannot
   verify conversation consent or shell commands). Programs and files must lie outside the context directory; entry IDs
   pass without a shell; checks cap at 1 minute or 3 consecutive failures; conversions run in a fresh WebAssembly
-  JavaScript sandbox; rejected responses keep last good entries. JSON rows with an unknown field, type, or unit still
-  come in with the raw row appended in a fenced code block until the conversion is taught it; renamed fields and broken
-  structures stay held back. Chosen inputs and repair samples stay local, appear in **Automatic** and `sowuu auto`, and
+  JavaScript sandbox; rejected responses keep last good entries. JSON rows with an unknown field, type, or unit, or
+  without one that the conversion expects, still come in with the raw row appended in a fenced code block until the
+  conversion is taught it; renamed fields and broken structures stay held back. Lines that the conversion skipped in the
+  approved sample may also be skipped later. Chosen inputs and repair samples stay local, appear in **Automatic** and `sowuu auto`, and
   are wiped from `sources.db` (including WAL and free pages) when revoked, removed, or forgotten with `forget.ts`.
 - **Saved copies (`kept`).** Stores every seen text in time-named files plus check times, merging per device so
   last-pull overwrites lose nothing. Rejects login/error/truncated answers; stops checking after 30 days unnamed unless
