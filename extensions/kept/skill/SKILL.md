@@ -45,4 +45,4 @@ sowuu run <directory of this skill>/scripts/at.ts --url "https://hospital.exampl
 Prints that day's text, certainty, and changes since. Pass on `NOT KNOWN` and `Probably`. For what the page says now,
 run `keep.ts` first.
 
-For another command line program, read `<directory of this skill>/rules.md`.
+For another command line program, or to list and take back program permissions here (`rules.ts --revoke <program>`), read `<directory of this skill>/rules.md`.

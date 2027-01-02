@@ -13,11 +13,11 @@ import type {
   ResourceChanges,
   SourceContent,
 } from "@sowuu/sdk";
-import { addressesIn } from "./address.ts";
+import { addressesIn, withoutQuery } from "./address.ts";
 import { checkedFiles, Copy, detailsOf, hashOf } from "./copy.ts";
 import { read } from "./fetch.ts";
 import type { Trouble } from "./fetch.ts";
-import { matchRule } from "./rules.ts";
+import { describeScope, matchRule } from "./rules.ts";
 import { isQuiet, isTime, State, troubleOf } from "./state.ts";
 import type { Row } from "./state.ts";
 import { CHECKS, dayOf, mergeChecks, sightings, stampOf } from "./versions.ts";
@@ -101,6 +101,12 @@ export default defineCollector((ctx) => {
     async changes({ cursor, params }) {
       const state = await open();
       const program = typeof params.program === "string" ? params.program : "";
+      if (program && !state.allowed(program)) {
+        throw new Unavailable(
+          `Permission to run \`${program}\` is not allowed on this device. Ask an agent to allow it again.`,
+          "sowuu skills kept",
+        );
+      }
       const now = Date.now();
       // Everything was tried a moment ago. Now it is time to say who has to log in.
       if (typeof cursor === "string" && reporting.delete(cursor)) {
@@ -223,6 +229,25 @@ export default defineCollector((ctx) => {
         note,
         quiet: checking === "" && row.due === null && isQuiet(row, now),
       });
+    },
+
+    local: {
+      async describe({ params }) {
+        const program = typeof params.program === "string" ? params.program : "";
+        if (!program) return [];
+        const localDir = await ctx.localDir();
+        const state = await open();
+        const path = state.allowed(program);
+        if (!path) return [];
+        const urls = state.pages(program).map((row) => withoutQuery(row.url));
+        return [`${path} · ${describeScope(urls, program, localDir)}`];
+      },
+      async forget({ params }) {
+        const program = typeof params.program === "string" ? params.program : "";
+        if (!program) return;
+        const state = await open();
+        state.disallow(program);
+      },
     },
   });
 });

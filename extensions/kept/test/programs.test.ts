@@ -122,3 +122,78 @@ test("comments that are missing once make no new version", async () => {
   expect(await device.keep(url)).not.toContain("did not return everything");
   expect(await device.versions(url)).toHaveLength(1);
 });
+
+test("program permission is shown in auto and rules, revocable in one step, refuses without running, and asks again", async () => {
+  const tool = place.program("harbour-tool");
+  tool.answer("# Berth fees\n\nSummer rate is 420.");
+  const rule = {
+    id: "harbour",
+    name: "Harbour",
+    match: "^https://harbour\\.example/docs/",
+    program: "harbour-tool",
+    args: ["{url}"],
+  };
+  const ruleFile = place.file("harbour-rule.json", JSON.stringify(rule));
+  expect(await device.script("rules", "--add", ruleFile)).toContain("Added harbour");
+
+  const url = "https://harbour.example/docs/berth";
+  // Before approval, keep.ts asks for consent and never runs the program.
+  expect(await device.keep(url)).toContain("Ask the person first");
+  expect(place.calls("harbour-tool")).toEqual([]);
+
+  // Allow -> check runs it and saves copy.
+  expect(await device.keep(url, "--approved")).toContain("Saved:");
+  expect(place.calls("harbour-tool")).toHaveLength(1);
+  expect((await device.copy(url)).text).toContain("Summer rate is 420.");
+
+  // Both `sowuu auto` and `rules.ts` show the full executable path and address on this device.
+  const autoBefore = await device.cli("auto");
+  expect(autoBefore).toContain("harbour-tool");
+  expect(autoBefore).toContain(url);
+  const rulesList = await device.script("rules");
+  expect(rulesList).toContain("Allowed on");
+  expect(rulesList).toContain("harbour-tool");
+  expect(rulesList).toContain(url);
+
+  // Take back via script -> next check does NOT run the program and says so plainly.
+  expect(await device.script("rules", "--revoke", "harbour-tool")).toContain(
+    "Took back permission for harbour-tool",
+  );
+  const subs = await device.json<{ id: string; extension: string; params: { program?: string } }[]>(
+    "auto",
+    "ls",
+  );
+  const harbourSub = subs.find(
+    (s) => s.extension === "kept" && s.params.program === "harbour-tool",
+  );
+  expect(harbourSub).toBeDefined();
+  const callsAfterAllow = place.calls("harbour-tool").length;
+  await expect(device.cli("auto", "run", harbourSub!.id)).rejects.toThrow();
+  expect(place.calls("harbour-tool")).toHaveLength(callsAfterAllow);
+  const autoAfterRevoke = await device.cli("auto");
+  expect(autoAfterRevoke).toContain(
+    "Permission to run `harbour-tool` is not allowed on this device.",
+  );
+  expect(await device.cli("status")).toContain(
+    "Permission to run `harbour-tool` is not allowed on this device.",
+  );
+
+  // Copy stays intact, `sowuu auto` no longer lists the allowed path, and asking again needs new consent.
+  expect((await device.copy(url)).text).toContain("Summer rate is 420.");
+  expect(autoAfterRevoke).not.toContain(url);
+  expect(await device.keep(url)).toContain("Ask the person first");
+  expect(place.calls("harbour-tool")).toHaveLength(callsAfterAllow);
+
+  // Re-approving works, and removing the source while paused also revokes permission.
+  tool.answer("# Berth fees\n\nSummer rate is 450.");
+  expect(await device.keep(url, "--approved")).toContain("Summer rate is 450.");
+  expect(place.calls("harbour-tool")).toHaveLength(callsAfterAllow + 1);
+  await device.cli("auto", "pause");
+  try {
+    await device.cli("auto", "rm", harbourSub!.id);
+  } finally {
+    await device.cli("auto", "resume");
+  }
+  expect(await device.keep(url)).toContain("Ask the person first");
+  expect((await device.copy(url)).text).toContain("Summer rate is 450.");
+});

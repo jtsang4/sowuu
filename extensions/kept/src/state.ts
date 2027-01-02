@@ -56,6 +56,7 @@ export class State {
     this.#db = new DatabaseSync(join(localDir, "kept.db"), { timeout: 5000 });
     this.#db.exec(`
       PRAGMA journal_mode = WAL;
+      PRAGMA secure_delete = ON;
       CREATE TABLE IF NOT EXISTS pages (
         id TEXT PRIMARY KEY, url TEXT NOT NULL, program TEXT NOT NULL, due INTEGER, accept INTEGER NOT NULL DEFAULT 0,
         tried INTEGER NOT NULL DEFAULT 0, ok INTEGER NOT NULL DEFAULT 0, used INTEGER NOT NULL,
@@ -171,5 +172,22 @@ export class State {
 
   allow(program: string, path: string): void {
     this.#db.prepare("INSERT OR REPLACE INTO allowed VALUES (?, ?)").run(program, path);
+  }
+
+  allowedAll(): { program: string; path: string }[] {
+    return this.#db.prepare("SELECT program, path FROM allowed ORDER BY program").all() as {
+      program: string;
+      path: string;
+    }[];
+  }
+
+  /** Takes back permission to run a program here and wipes its row from the database file and WAL. */
+  disallow(program: string): boolean {
+    const { changes } = this.#db.prepare("DELETE FROM allowed WHERE program = ?").run(program);
+    if (changes) {
+      this.#db.exec("VACUUM");
+      this.#db.exec("PRAGMA wal_checkpoint(TRUNCATE)");
+    }
+    return changes > 0;
   }
 }

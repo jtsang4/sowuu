@@ -423,3 +423,29 @@ export function matchRule(url: string, localDir: string): Match | null {
   }
   return null;
 }
+
+/** Summarises which addresses a locally allowed program covers, in plain words. */
+export function describeScope(urls: string[], program: string, localDir: string): string {
+  if (urls.length === 1) return urls[0]!;
+  if (urls.length === 2 && urls[0]!.length + urls[1]!.length <= 120)
+    return `${urls[0]}, ${urls[1]}`;
+  if (urls.length > 1) {
+    const hosts = [
+      ...new Set(
+        urls.map((u) => {
+          try {
+            return new URL(u).host;
+          } catch {
+            return u;
+          }
+        }),
+      ),
+    ];
+    const head = hosts.slice(0, 3).join(", ");
+    return hosts.length > 3 ? `${head} … (${urls.length})` : `${head} (${urls.length})`;
+  }
+  const base = program.split(" on ")[0];
+  const matched = [...writtenRules(localDir), ...BUILT_IN].filter((r) => r.program === base);
+  if (matched.length > 0) return [...new Set(matched.map((r) => r.name))].join(", ");
+  return program;
+}

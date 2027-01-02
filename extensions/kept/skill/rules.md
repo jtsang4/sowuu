@@ -25,3 +25,11 @@ Check what the program really prints first, then add the rule and test a page wi
 ```sh
 sowuu run <directory of this skill>/scripts/rules.ts --add acme.json
 ```
+
+List rules and allowed programs on this device, or take back permission for a program (copies stay; future checks will
+not run it until allowed again):
+
+```sh
+sowuu run <directory of this skill>/scripts/rules.ts
+sowuu run <directory of this skill>/scripts/rules.ts --revoke acme-docs
+```
