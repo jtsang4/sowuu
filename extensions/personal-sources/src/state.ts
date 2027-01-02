@@ -64,6 +64,8 @@ export function open(dir: string, name: string) {
         try {
           store.exec("PRAGMA busy_timeout=3000; PRAGMA secure_delete=ON");
           store.prepare("DELETE FROM sources WHERE name=?").run(name);
+          store.exec("VACUUM");
+          store.exec("PRAGMA wal_checkpoint(TRUNCATE)");
         } finally {
           store.close();
         }

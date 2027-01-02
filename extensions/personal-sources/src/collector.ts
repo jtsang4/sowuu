@@ -134,6 +134,28 @@ function source(ctx: CollectorContext, kind: Input["kind"]): SourceDefinition {
         files: { [`original/${hash(previous)}.json`]: previous },
       };
     },
+    local: {
+      async describe({ params }) {
+        const name = params.name as string;
+        const saved = open(await ctx.localDir(), name).source;
+        if (!saved?.live || saved.live.device !== ctx.device.id || saved.input.kind !== kind)
+          return [];
+        const { input } = saved;
+        if (input.kind === "web")
+          return [input.header ? `${input.url} (${input.header})` : input.url];
+        if (input.kind === "file") return [input.path];
+        return [
+          [input.path, ...input.args].join(" "),
+          ...(input.more ?? []).map((args) => [input.path, ...args].join(" ")),
+          ...(input.detail ? [[input.path, ...input.detail].join(" ")] : []),
+        ];
+      },
+      async forget({ params }) {
+        const name = params.name as string;
+        const db = open(await ctx.localDir(), name);
+        if (db.source) db.forget();
+      },
+    },
   };
 }
 

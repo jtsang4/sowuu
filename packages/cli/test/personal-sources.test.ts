@@ -2,6 +2,7 @@ import { execFile } from "node:child_process";
 import * as fs from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { DatabaseSync } from "node:sqlite";
 import { promisify } from "node:util";
 import { afterAll, beforeAll, expect, test } from "vite-plus/test";
 import { removeDir } from "../../core/test/remove-dir.ts";
@@ -259,6 +260,32 @@ function detail(text, row) { return { body: JSON.parse(text).text } }`;
   await check();
   expect(await text("Mail m2")).toContain("Tart for 50 EUR");
   expect(fs.readFileSync(log, "utf8")).toBe("m2 ");
-  await run("sub", "rm", id);
-  await box("forget");
+
+  // sowuu auto shows the exact approved command here, and removing wipes samples from DB, WAL, and free pages even while paused.
+  const autoOut = await run("auto");
+  expect(autoOut).toContain(program);
+  const dbPath = join(home, "extension-data/personal-sources/sources.db");
+  expect(fs.readFileSync(dbPath, "latin1")).toContain("Tart for 50 EUR");
+  await run("auto", "pause");
+  try {
+    await run("auto", "rm", id);
+  } finally {
+    await run("auto", "resume");
+  }
+  for (const suffix of ["", "-wal", "-shm"]) {
+    const filePath = dbPath + suffix;
+    if (!fs.existsSync(filePath)) continue;
+    const raw = fs.readFileSync(filePath, "latin1");
+    expect(raw, filePath).not.toContain("Tart for 50 EUR");
+    expect(raw, filePath).not.toContain("Bike for 65 EUR");
+  }
+  const verifyDb = new DatabaseSync(dbPath, { readOnly: true });
+  try {
+    const freelist = verifyDb.prepare("PRAGMA freelist_count").get() as { freelist_count: number };
+    expect(freelist.freelist_count).toBe(0);
+  } finally {
+    verifyDb.close();
+  }
+  await expect(box("forget")).rejects.toThrow("There is no source or preview called box");
+  expect(await text("Mail m2")).toContain("Tart for 50 EUR");
 });

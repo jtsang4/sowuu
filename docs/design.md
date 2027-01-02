@@ -463,8 +463,12 @@ pictures with Tesseract, none on Windows). Because files can come from anyone:
 ### Stopping automatic runs
 
 **Automatic** and `sowuu auto` (`sub` alias kept) group everything that runs by itself into three buckets — agent runs
-(`startsAgent`), content sources, and notifiers (`ctx.notifier`) — with broken items first. Changing a notifier requires
-confirming a new test-message code (until then the old notifier stays active), and destinations are never displayed.
+(`startsAgent`), content sources, and notifiers (`ctx.notifier`) — with broken items first. Sources declaring `local`
+(`describe` / `forget`) show what they may run or read on this device and offer one-step revocation (**Take back**),
+which also runs on removal even while paused (naming the local data directory if the extension is missing or cleanup
+fails). Subscriptions whose only device is gone name that device and offer **Collect here** or removal. Changing a
+notifier requires confirming a new test-message code (until then the old notifier stays active), and destinations are
+never displayed.
 
 - **Global pause (`sowuu auto pause` / Overview / Automatic).** Immediately stops sources, processors, extractors,
   notifications, and manual runs of `startsAgent` sources across devices as they sync. Saving, history, sync, and other
@@ -530,12 +534,15 @@ confirming a new test-message code (until then the old notifier stays active), a
   full-rights programs, cost, or keys (links in collected content and redirects count as other inputs; Sowuu cannot
   verify conversation consent or shell commands). Programs and files must lie outside the context directory; entry IDs
   pass without a shell; checks cap at 1 minute or 3 consecutive failures; conversions run in a fresh WebAssembly
-  JavaScript sandbox; rejected responses keep last good entries. Chosen inputs and repair samples stay local until
-  `forget.ts` deletes them.
+  JavaScript sandbox; rejected responses keep last good entries. Chosen inputs and repair samples stay local, appear in
+  **Automatic** and `sowuu auto`, and are wiped from `sources.db` (including WAL and free pages) when revoked, removed,
+  or forgotten with `forget.ts`.
 - **Saved copies (`kept`).** Stores every seen text in time-named files plus check times, merging per device so
   last-pull overwrites lose nothing. Rejects login/error/truncated answers; stops checking after 30 days unnamed unless
-  pinned. Public pages need no extra consent; programs need per-device consent. URLs, rules, and consent stay
-  local-only; URLs containing secrets are refused. See [extensions/kept/README.md](../extensions/kept/README.md).
+  pinned. Public pages need no extra consent; programs need per-device consent, shown in **Automatic**, `sowuu auto`,
+  and `rules.ts` and revocable in one step (future checks refuse without running the program and re-consent is required,
+  while kept copies stay). URLs, rules, and consent stay local-only; URLs containing secrets are refused. See
+  [extensions/kept/README.md](../extensions/kept/README.md).
 
 ## 9. Attention and reminders
 

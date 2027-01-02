@@ -70,9 +70,9 @@ When the preview looks right, run:
 Run the command `keep.ts` prints. Checks are hourly unless asked otherwise (`--every 1800`). List with `sowuu auto ls`;
 pause with `sowuu auto pause <id>`.
 
-Local samples (up to 256 KiB each) stay here for repairs even after removal in the app. If the person declines, wants
-samples gone, or changes the input, run `forget.ts` (and `sowuu auto rm <id>`; entries stay) and treat any new input like
-the first:
+Removing a source in Settings or with `sowuu auto rm <id>` also deletes its local approval and samples (up to 256 KiB
+each) on this device while keeping entries. If the person declines a preview, wants to take back approval without
+removing the source, or changes the input, run `forget.ts` and treat any new input like the first:
 
     sowuu run <directory of this skill>/scripts/forget.ts --name club
 
