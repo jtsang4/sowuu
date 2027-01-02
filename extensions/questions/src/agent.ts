@@ -222,6 +222,7 @@ async function taskFrom(question: Resource, { resources, skillDir }: Call): Prom
   );
   const next = await readNext(question);
   const all = await resources.list("question");
+  const isCorrected = Boolean(askedIn(question).step) && !isLeftAfterStep(question);
   const others = all.filter(({ uri }) => uri !== question.uri);
   const now = Date.now();
   const open = others.filter(
@@ -240,6 +241,8 @@ async function taskFrom(question: Resource, { resources, skillDir }: Call): Prom
     isLeftAfterStep(question)
       ? "An agent before you proposed a step to the person and ended. The person agreed, and the step is done. It must not be done or proposed again. Go on with what remains after it."
       : "An agent before you asked the person something and ended. The person has answered. Go on from there, as if the answer had been known from the beginning.",
+    isCorrected &&
+      "They answered in words instead of approving the step, so it was not done. If they still want it, return one card with the whole step corrected as they say. If not, leave it.",
     describeQuestion(question, await saidIn(question)),
     places.some(Boolean) && places.filter(Boolean).join("\n"),
     next && `What the agent before you left for you:\n\n${next}`,
@@ -553,4 +556,4 @@ export async function reviseStep(
 
 export const hasAnswers = (question: Resource): boolean =>
   (newAnswers(question).length > 0 || isLeftAfterStep(question)) &&
-  question.files.some(({ path }) => path === NEXT);
+  (question.meta.hasNext === true || question.files.some(({ path }) => path === NEXT));

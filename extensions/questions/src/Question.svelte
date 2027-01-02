@@ -3,7 +3,7 @@
   import { Button, getSubject, Markdown, now, Problem, t } from "@sowuu/ui";
   import { ANSWER, inOrder, readAnswer, RESULT } from "./answer.ts";
   import { agreedIn, LONGEST, troubleIn, troubleText, workingIn } from "./changes.ts";
-  import { askedIn, isOver, isScript, NEXT, partOf, storedIn } from "./question.ts";
+  import { askedIn, isOver, isScript, partOf, storedIn } from "./question.ts";
   import type { Asked } from "./question.ts";
   import Said from "./Said.svelte";
   import Step from "./Step.svelte";
@@ -24,7 +24,7 @@
   const trouble = $derived(troubleIn(resource));
   const isOpen = $derived(meta.status === "open");
   const isMissed = $derived(isOpen && isOver(meta));
-  const isLeft = $derived(resource.files.some(({ path }) => path === NEXT));
+  const isLeft = $derived(meta.hasNext === true);
   const isChanged = $derived(Boolean(agreed?.change));
   const isChangedAndSent = $derived(
     isChanged && meta.consent === "given" && (meta.status === "done" || meta.status === "answered"),

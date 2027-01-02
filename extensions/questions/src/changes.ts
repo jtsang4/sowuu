@@ -91,6 +91,9 @@ export function newAnswers(question: Pick<Resource, "files" | "meta">): string[]
 export const isLeftAfterStep = ({ meta }: Pick<Resource, "meta">): boolean =>
   (meta.handled as { step?: string } | undefined)?.step === "new";
 
+/** Whether the one who asked left something for an agent that goes on. */
+const hasNext = (files: Resource["files"]): boolean => files.some(({ path }) => path === NEXT);
+
 const answerInput = { text: { type: "text", label: "Your answer", required: true } } as const;
 
 /** Any sentence. It never counts as an agreement, and takes one back. */
@@ -112,7 +115,11 @@ export const answer = {
         message: "It has begun already. Your answer is kept, and looked at afterwards",
       };
     }
-    const isLeft = resource.files.some(({ path }) => path === NEXT);
+    const asked = askedIn(resource);
+    // Own words instead of a yes correct the step or ask for something else, and somebody has to do that. A choice
+    // is an end that the one who asked had foreseen.
+    const isCorrected = Boolean(asked?.step) && !asked?.choices?.includes((text as string).trim());
+    const isLeft = isCorrected || hasNext(resource.files);
     return {
       files,
       set: {
@@ -299,8 +306,9 @@ export const finish = (
   run({ resource: { meta, files }, actor }) {
     const { answers, kind } = mine(meta, id);
     const isAnswered = newAnswers({ files, meta: { handled: { answers } } }).length > 0;
-    const isLeft = files.some(({ path }) => path === NEXT);
-    const afterStep = carriedOut && kind === "step" && isLeft;
+    const afterStep = carriedOut && kind === "step" && hasNext(files);
+    const isCorrected = isAnswered && kind === "step";
+    const isLeft = isCorrected || hasNext(files);
     // If a follow-up could not be asked, keep the result in view without repeating the work.
     const more = afterStep || (isAnswered && isLeft);
     return {
@@ -323,13 +331,12 @@ export const finish = (
 /** When “Do it with this change” was pressed with words that are not a yes: clear consent and treat as a plain answer. */
 export const declineStep = (id: string, result: string): Action => ({
   exclusive: true,
-  run({ resource: { meta, files }, actor }) {
+  run({ resource: { meta }, actor }) {
     if (mine(meta, id).kind !== "step") throw new Error("Only a step can be declined");
-    const isLeft = files.some(({ path }) => path === NEXT);
     return {
       set: {
-        status: isLeft ? "answered" : "done",
-        ...(isLeft && { hasNext: true }),
+        status: "answered",
+        hasNext: true,
         until: null,
         consent: "",
         agreed: null,
@@ -365,7 +372,7 @@ export const reopen = (
     const answers = workingIn(resource)?.answers ?? answerFiles(resource);
     const isAnswered =
       newAnswers({ files: resource.files, meta: { handled: { answers } } }).length > 0;
-    const isLeft = resource.files.some(({ path }) => path === NEXT);
+    const isLeft = hasNext(resource.files);
     const more = isAnswered && isLeft;
     return {
       set: {

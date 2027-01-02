@@ -191,7 +191,7 @@ test("a later answer before execution revokes 'Do it with this change'", async (
   await agreeWithChange(path, "Say 19:00 instead.");
   await answer(laptop, path, "Wait, hold on.");
   const card = await laptop.question(path);
-  expect(card.meta.status).toBe("done");
+  expect(card.meta.status).toBe("answered");
   expect(card.meta.consent).toBe("");
   expect(sent(place)).toEqual([]);
 });

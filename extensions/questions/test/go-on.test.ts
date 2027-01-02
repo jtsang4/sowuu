@@ -24,6 +24,7 @@ import {
 } from "./helpers.ts";
 
 // The source that goes on by itself. Nobody starts anything here but the background process.
+const mail2 = { to: "jo@example.org", text: "The hall has a new key." };
 const place = new Place();
 let laptop: Device;
 let id = "";
@@ -102,6 +103,29 @@ test("what remains after a step goes to an agent, and the step is not done again
   await new Promise((resolve) => setTimeout(resolve, 6000));
   expect(asked(place)).toHaveLength(1);
   expect(sent(place)).toEqual([mail]);
+});
+
+test("own words instead of a yes are worked on at once, and a choice ends the matter", async () => {
+  const [corrected, declined] = [
+    await askToSend(laptop, mail),
+    await askToSend(laptop, mail2, { instead: ["I'll tell Jo myself"] }),
+  ];
+  agentSays(place, {
+    result: "I asked again with 19:00.",
+    questions: [{ title: "Shall I tell Jo 19:00?", otherwise: "Jo is told nothing." }],
+  });
+  await answer(laptop, declined, "I'll tell Jo myself");
+  await answer(laptop, corrected, "Yes, but say 19:00");
+  await arrives(laptop, corrected, "done");
+  const [job, ...others] = asked(place);
+  expect(others).toEqual([]);
+  expect(job!.prompt).toContain("so it was not done");
+  expect(job!.prompt).toContain("Yes, but say 19:00");
+  expect(job!.prompt).toContain("Doors open at 18:00.");
+  const all = await laptop.json<{ title: string; meta: { status: string } }[]>("ls", "question");
+  expect(all.find(({ title }) => title === "Shall I tell Jo 19:00?")?.meta.status).toBe("open");
+  expect((await laptop.question(declined)).meta).toMatchObject({ status: "done" });
+  expect(sent(place)).toEqual([]);
 });
 
 test("what does not work is said, and it goes on when the person has changed something", async () => {

@@ -524,7 +524,9 @@ never displayed.
   holds only on the direct non-edit successor of the shown revision; execution is an exclusive at-most-once action that
   never retries automatically after a crash. Scripts are preferred over prose (verified by compiled code and referenced
   content versions); agreed prose steps run with full rights and say so. `go-on` runs where the question was asked with
-  limited rights, off by default, enabled only by the person.
+  limited rights, off by default, enabled only by the person. Words typed on a card with a step usually correct it
+  (“yes, but after the 13th”), so an agent goes on from them even when the one who asked left no `next.md`, and returns
+  the corrected step as a new card; choosing an offered alternative ends the matter.
 - **Running the user's agent (`agent-providers`).** Invokes Claude Code, Codex, Antigravity, or Pi directly (keeping
   existing logins and honoring unmodified-program terms) without keeping a session. Limited rights are the default,
   restricted by allowlists (writable paths under `personal/` only; unknown flags fail closed; Antigravity and Pi refuse
