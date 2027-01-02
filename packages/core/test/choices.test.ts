@@ -4,6 +4,7 @@ import { expect, onTestFinished, test } from "vite-plus/test";
 import type { ExtensionManifest } from "@sowuu/sdk";
 import { createConfig } from "../src/config.ts";
 import { Core } from "../src/core.ts";
+import { byRole, ROLES, roleOf } from "../src/messages.ts";
 import { Settings } from "../src/settings.ts";
 import { z } from "zod";
 import { eventually, startCore, startServer, tempDir } from "./helpers.ts";
@@ -718,4 +719,42 @@ test("extensions cannot read what Sowuu keeps for itself as content", async () =
   expect(core.read({ uri: address })).toBeNull();
   const { host } = await core.extensions.whenReady("mail");
   expect(host.read(`sowuu://${address}`)).toBeNull();
+});
+
+test("multi-line parameter values never enter a source label, and a missing extension is not said to bring content in", async () => {
+  const dir = tempDir();
+  const core = await startCore(dir, "laptop");
+  core.store.put(
+    "personal/system/subscription/missing1",
+    {
+      "index.md": `---\n${Object.entries({
+        extension: "gone-ext",
+        source: "runner",
+        params: {
+          schedule: "08:00",
+          notes: "Line one\n\nLine two",
+          windows: "Line one\r\nLine two",
+        },
+        devices: [core.store.device.id],
+        enabled: true,
+        interval: 300,
+        relation: "own",
+      })
+        .map(([k, v]) => `${k}: ${JSON.stringify(v)}`)
+        .join("\n")}\n---\n`,
+    },
+    { kind: "system" },
+  );
+  const sub = core.listSubscriptions().find((s) => s.id === "missing1")!;
+  expect(sub.blocked).toBe("missing");
+  expect(sub.values).toEqual(["08:00"]);
+  expect(core.status().needs.find((n) => n.id === "missing1")?.values).toEqual(["08:00"]);
+  expect(roleOf(sub)).toBe(ROLES.missing);
+  const groups = byRole([sub]);
+  expect(groups.find((g) => g.title === ROLES.content.title)?.items).toEqual([]);
+  expect(groups.find((g) => g.title === ROLES.missing.title)?.items.map((s) => s.id)).toEqual([
+    "missing1",
+  ]);
+  // A missing notifier still stays under Messages to you.
+  expect(roleOf({ notifies: true, startsAgent: false, blocked: "missing" })).toBe(ROLES.message);
 });

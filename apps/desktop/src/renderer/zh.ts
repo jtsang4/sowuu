@@ -465,6 +465,11 @@ export default {
     "到期前 4 小时你还没看过，就会提醒你。如果那时是夜里，改在前一晚 20:00 提醒。",
   "No messages are sent there. Reminders on your computers go on.":
     "不再往那里发提醒。电脑上的提醒照常。",
+  "Without its extension": "缺少对应扩展",
+  "Its extension is not installed or no longer offers this.":
+    "对应的扩展未安装，或不再提供这项内容。",
+  "Nothing runs without its extension. What is already there stays.":
+    "缺少对应扩展时不会运行，已有内容会保留。",
   "Nothing runs by itself yet": "还没有自动运行的内容",
   "You can stop all of this on all your devices. Saving and sync continue.":
     "可以在所有设备上一起停下。保存和同步照常进行。",

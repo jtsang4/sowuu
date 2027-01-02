@@ -204,12 +204,31 @@ export const ROLES = {
     hint: "You get a reminder 4 hours before something is due, if you haven’t seen it yet. Instead of at night, it comes at 20:00 the evening before.",
     stops: "No messages are sent there. Reminders on your computers go on.",
   },
+  missing: {
+    title: "Without its extension",
+    hint: "Its extension is not installed or no longer offers this.",
+    stops: "Nothing runs without its extension. What is already there stays.",
+  },
 } as const;
 
-type Automatic = Pick<ListedSubscription, "notifies" | "startsAgent" | "enabled" | "collectors">;
+type Automatic = Pick<ListedSubscription, "notifies" | "startsAgent" | "enabled" | "collectors"> & {
+  blocked?: ListedSubscription["blocked"];
+};
 
-export const roleOf = ({ notifies, startsAgent }: Pick<Automatic, "notifies" | "startsAgent">) =>
-  ROLES[notifies ? "message" : startsAgent ? "agent" : "content"];
+export const roleOf = ({
+  notifies,
+  startsAgent,
+  blocked,
+}: Pick<Automatic, "notifies" | "startsAgent" | "blocked">) =>
+  ROLES[
+    notifies
+      ? "message"
+      : startsAgent
+        ? "agent"
+        : blocked === "missing" || blocked === "no-source"
+          ? "missing"
+          : "content"
+  ];
 
 /** Days before an unrepaired agent-only source failure tells the person that its content is old. */
 export const STALE_AGENT = 2 * 86_400_000;

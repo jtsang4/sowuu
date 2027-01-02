@@ -2659,7 +2659,10 @@ export class Core {
     const fields = this.subscriptions.fieldsOf(subscription);
     const texts = Object.entries(params).filter(
       (entry): entry is [string, string] =>
-        typeof entry[1] === "string" && entry[1] !== "" && fields[entry[0]]?.type !== "text",
+        typeof entry[1] === "string" &&
+        entry[1] !== "" &&
+        !/[\r\n]/.test(entry[1]) &&
+        fields[entry[0]]?.type !== "text",
     );
     // What a title stands for says more than a time or an option, so it comes first.
     const linked = texts.filter(([, value]) => value.startsWith(URI_PREFIX));
