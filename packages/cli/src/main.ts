@@ -2902,7 +2902,7 @@ agents
   );
 agents
   .command("approve")
-  .description("Approve pending changes to the page for agents")
+  .description("Approve changes to the page for agents, once the user has read them")
   .action(
     withClient(async (client) => {
       if (inBackground())

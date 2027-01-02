@@ -2,7 +2,7 @@
 
 ## Types only (no collector, no build step)
 
-When the user asks Sowuu to track or show upcoming and late dates on pages they already write, do not edit or move their pages or enable built-in tasks. Write only `package.json` and `types.ts` in a folder outside `~/sowuu` (no collector, no `ext new` template needed) and install it right away — their request is the go-ahead, since `types.ts` has no collector and no Node.js modules. Match the user's own words for `title` and `plural`. For pages that only have a deadline, declare `date` with `overdue` and omit `overview` (otherwise undated pages of that type also wait on Overview). Unset fields like `status` still match `overdue`, so existing pages need no `status` field:
+When the user wants to see which dates on pages they already write are coming up or late, leave those pages as they are and do not turn them into tasks. Write only `package.json` and `types.ts` in a folder outside `~/sowuu` (no collector, no `ext new` template). If they asked for this, install it and say what you added; without Node.js modules it cannot touch their files. Use the user's own words for `title` and `plural`. For pages that only have a deadline, declare `date` with `overdue` and omit `overview` (otherwise undated pages of that type also wait on Overview). Unset fields like `status` still match `overdue`, so existing pages need no `status` field:
 
 ```json order-dates/package.json
 {

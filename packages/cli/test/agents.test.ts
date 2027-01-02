@@ -105,7 +105,8 @@ test("one command lets the agents know a page, and one takes it back", async () 
   // +177 over 1000: +90 in the agent section (later changes + limits at source) and +87 in context.md.
   // +3: the agent section names a link, which has no character more. Shorter wordings did not lead agents to use it.
   // +125: one sentence for each skill of an extension. With the bare names, agents did not find the one that they needed.
-  expect(instructions.join("\n").trim().split(/\s+/).length).toBeLessThanOrEqual(1305);
+  // +4: a line on dates in the user's own pages. Without it, 0 of 4 agents found how to let Sowuu watch them, with it 4 of 5.
+  expect(instructions.join("\n").trim().split(/\s+/).length).toBeLessThanOrEqual(1309);
 
   write(PAGE, `${TEXT}\nShort answers, please.\n`);
   await eventually(() => expect(read(".codex/AGENTS.md")).toContain("Short answers"));
