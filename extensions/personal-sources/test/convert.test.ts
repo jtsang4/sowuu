@@ -1,5 +1,5 @@
 import { expect, test, vi } from "vite-plus/test";
-import { complete, convert, rawSection, trial } from "../src/convert.ts";
+import { complete, convert, newFields, rawSection, trial } from "../src/convert.ts";
 
 const make = (expression: string) =>
   `function items(text) { return [{ id: "A", title: "Title", body: ${expression} }] }`;
@@ -437,4 +437,32 @@ test("rawSection prevents breakout from fenced code blocks and complete preserve
   );
   expect(completed.body).toBe("Full: longer message");
   expect(completed.raw).toBe(evil);
+});
+
+test("newFields reports newly known JSON fields and which have no value shown in entries", async () => {
+  const code = `function items(text) {
+    return JSON.parse(text).map((r) => ({ id: r.id, title: r.customer, body: r.model + ": " + (r.fault || r.symptom) }))
+  }`;
+  const first = await convert(
+    code,
+    JSON.stringify([{ id: "Q-201", customer: "Ana", model: "X1", fault: "fan" }]),
+  );
+  const failed = JSON.stringify([
+    { id: "Q-201", customer: "Ana", model: "X1", symptom: "fan", warranty_months: 12 },
+    { id: "Q-202", customer: "Ben", model: "T14", symptom: "cracked hinge", warranty_months: 24 },
+  ]);
+  const repaired = await convert(code, failed);
+  expect(newFields(failed, first.forms, repaired.rows)).toEqual({
+    known: ["symptom", "warranty_months"],
+    unseen: ["warranty_months"],
+  });
+  const withWarranty = code.replace(
+    "(r.fault || r.symptom)",
+    '(r.fault || r.symptom) + (r.warranty_months ? " (" + r.warranty_months + "m)" : "")',
+  );
+  const full = await convert(withWarranty, failed);
+  expect(newFields(failed, first.forms, full.rows)).toEqual({
+    known: ["symptom", "warranty_months"],
+    unseen: [],
+  });
 });

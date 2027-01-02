@@ -420,7 +420,10 @@ function detail(text) { return { body: fmt(JSON.parse(text)) } }`;
 
   // Teaching the conversion the new fields lets raw-row entries change while keeping others identical.
   fs.writeFileSync(draft, taught);
-  expect(await inbox("repair", "--reader", draft, "--expect", "5")).toContain("passed");
+  const repaired = await inbox("repair", "--reader", draft, "--expect", "5");
+  expect(repaired).toContain("passed");
+  expect(repaired).toContain("Now known: cancelled, currency, note, photo.");
+  expect(repaired).toContain("No entry shows a value for: note.");
   await run("sub", "run", id);
   const fixedDentist = await readTitle("Dentist");
   expect(fixedDentist).toContain("10:00 at Elm Street clinic");

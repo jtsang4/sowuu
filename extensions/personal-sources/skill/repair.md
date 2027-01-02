@@ -14,3 +14,4 @@ Both samples must pass. Run `sowuu auto run <id>` once to apply the saved input 
 
 If entries carry a raw JSON row for an unknown field, type or unit, the same two commands teach the conversion without a
 failed input: those entries may change, all others must stay identical, and the raw row disappears.
+Check the newly known fields `repair.ts` prints: any field whose value no entry shows will no longer get a raw row.

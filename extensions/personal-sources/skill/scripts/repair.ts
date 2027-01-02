@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { defineScript } from "@sowuu/sdk/script";
-import { trial } from "../../src/convert.ts";
+import { newFields, trial } from "../../src/convert.ts";
 import type { Result } from "../../src/convert.ts";
 import { current, finish, listed } from "../../src/details.ts";
 import { open, reader } from "../../src/state.ts";
@@ -75,6 +75,7 @@ export default defineScript({
       throw new Error(
         `Expected ${expect} entries in the ${live.failed ? "failed" : "saved"} input, received ${fixed.rows.length}.`,
       );
+    const learned = newFields(text, live.forms, fixed.rows);
     live.code = code;
     live.forms = [...new Set([...live.forms, ...fixed.forms])];
     live.pending = { receipt: randomUUID(), sample: { text, ...fixed } };
@@ -82,6 +83,11 @@ export default defineScript({
     console.log(
       `${live.failed ? "Both samples" : "The sample"} passed. The next check will apply ${expect} entries from the saved input.`,
     );
+    if (learned.known.length) {
+      console.log(
+        `Now known: ${learned.known.join(", ")}.${learned.unseen.length ? ` No entry shows a value for: ${learned.unseen.join(", ")}.` : ""}`,
+      );
+    }
     console.log(
       "Find the ID with sowuu auto ls. Run sowuu auto run <id> to apply it now, then again to check the source.",
     );

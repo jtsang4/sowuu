@@ -35,6 +35,11 @@ export interface Result {
   details?: Record<string, Detail>;
 }
 
+interface RowField {
+  form: string;
+  name: string;
+  samples: string[];
+}
 interface JsonRow {
   raw: string;
   alone: string;
@@ -43,6 +48,8 @@ interface JsonRow {
   present: string[];
   /** Whether any field on this row is null or blank. */
   hasEmpty: boolean;
+  /** Newly-checkable field forms with readable paths and sample values. */
+  fields: RowField[];
 }
 interface Input {
   forms: string[];
@@ -144,10 +151,17 @@ function structure(value: unknown, depth = 0): string {
 }
 
 /** Per-field forms (path and type, or unit value) and present paths of one JSON row. */
-function rowShape(value: unknown): { forms: string[]; present: string[]; hasEmpty: boolean } {
+function rowShape(value: unknown): {
+  forms: string[];
+  present: string[];
+  hasEmpty: boolean;
+  fields: RowField[];
+} {
   const forms = new Set<string>();
   const present = new Set<string>();
+  const fields: RowField[] = [];
   let hasEmpty = false;
+  const label = (path: string[]) => path.join(".").replaceAll(".[]", "[]");
   function visit(v: unknown, path: string[], inArray: boolean, depth: number) {
     if (depth > 64) throw new Error("JSON is nested too deeply");
     if (v === null || (typeof v === "string" && !v.trim())) {
@@ -155,15 +169,28 @@ function rowShape(value: unknown): { forms: string[]; present: string[]; hasEmpt
       return;
     }
     if (Array.isArray(v)) {
-      forms.add(hash(JSON.stringify(["field", path, "array"])));
-      for (const item of v)
+      const form = hash(JSON.stringify(["field", path, "array"]));
+      forms.add(form);
+      const samples: string[] = [];
+      for (const item of v) {
         if (item && typeof item === "object") visit(item, [...path, "[]"], true, depth + 1);
+        else if (item !== null && !(typeof item === "string" && !item.trim()))
+          samples.push(typeof item === "string" ? item.trim() : String(item));
+      }
+      if (path.length && samples.length) fields.push({ form, name: label(path), samples });
       return;
     }
     if (typeof v !== "object") {
       const key = path.at(-1);
       const kind = key && unit.test(key) && typeof v === "string" ? ["unit", v] : [typeof v];
-      forms.add(hash(JSON.stringify(["field", path, ...kind])));
+      const form = hash(JSON.stringify(["field", path, ...kind]));
+      forms.add(form);
+      if (path.length)
+        fields.push({
+          form,
+          name: label(path),
+          samples: [typeof v === "string" ? v.trim() : String(v)],
+        });
       return;
     }
     for (const [k, child] of Object.entries(v)) {
@@ -173,7 +200,50 @@ function rowShape(value: unknown): { forms: string[]; present: string[]; hasEmpt
     }
   }
   visit(value, [], false, 0);
-  return { forms: [...forms], present: [...present], hasEmpty };
+  return { forms: [...forms], present: [...present], hasEmpty, fields };
+}
+
+/** Newly known JSON fields in `text` (not in `known`), and which of them have no value shown in `rows`. */
+export function newFields(
+  text: string | string[],
+  known: string[],
+  rows: Row[],
+): { known: string[]; unseen: string[] } {
+  const seen = new Set(known);
+  const values = new Map<string, Set<string>>();
+  const dateLike = new Set<string>();
+  for (const [list, part] of [text].flat().entries()) {
+    const named = (form: string) => (list ? `${list}:${form}` : form);
+    const input = prepare(part, false);
+    for (const row of input.jsonRows ?? []) {
+      for (const { form, name, samples } of row.fields) {
+        if (seen.has(named(form))) continue;
+        const set = values.get(name) ?? new Set<string>();
+        for (const sample of samples) {
+          set.add(sample);
+          if (/^\d{4}-\d\d-\d\d/.test(sample)) dateLike.add(name);
+        }
+        values.set(name, set);
+      }
+    }
+  }
+  const names = [...values.keys()].sort();
+  if (!names.length) return { known: [], unseen: [] };
+  const bodyText = rows.map((row) => `${row.title}\n${row.body}`).join("\n");
+  const fullText = rows
+    .map((row) => [row.title, row.body, row.date].filter(Boolean).join("\n"))
+    .join("\n");
+  const bodyLower = bodyText.toLowerCase();
+  const unseen = names.filter((name) => {
+    const haystack = dateLike.has(name) ? fullText : bodyText;
+    const key = name.split(".").at(-1)!.toLowerCase();
+    return ![...values.get(name)!].some((sample) =>
+      sample === "true" || sample === "false"
+        ? haystack.includes(sample) || bodyLower.includes(key)
+        : haystack.includes(sample),
+    );
+  });
+  return { known: names, unseen };
 }
 
 const plain = (text: string): Input => ({ forms: ["text"], unproven: hash(text) });
