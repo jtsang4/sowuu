@@ -1013,8 +1013,9 @@ test("long program names wrap cleanly, expired cards hide the source offer, and 
   const resume = shown.getByRole("button", { name: enable });
   await resume.waitFor();
   // Right after a card has opened, a key does nothing.
+  // It goes away once the key has worked, which a slow machine can show later than the wait below.
   await eventually(async () => {
-    await resume.press("Enter", { timeout: 500 });
+    if (await resume.isVisible()) await resume.press("Enter", { timeout: 500 });
     await shown
       .getByRole("button", { name: `Do it ${title}`, exact: true })
       .waitFor({ timeout: 1000 });
