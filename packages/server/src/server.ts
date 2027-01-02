@@ -323,6 +323,14 @@ export class SyncServer {
         }
         changes.commits.push(commit);
       }
+      const lastSeq = changes.commits.at(-1)?.seq ?? after;
+      changes.remaining = changes.more
+        ? this.#get<{ n: number }>(
+            "SELECT count(*) AS n FROM commits WHERE space = ? AND latest = 1 AND seq > ?",
+            c.get("space"),
+            lastSeq,
+          )!.n
+        : 0;
       return c.json(changes);
     });
 

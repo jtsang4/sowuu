@@ -1,4 +1,4 @@
-import { execFile } from "node:child_process";
+import { execFile, spawn } from "node:child_process";
 import { mkdirSync } from "node:fs";
 import { homedir, hostname } from "node:os";
 import { dirname, join } from "node:path";
@@ -168,27 +168,105 @@ export class CoreConnection {
   async setUp({ root, name, invite, recovery }: SetUpRequest): Promise<void> {
     const options = ["--root", root, "--name", name];
     // Not as an argument: other users of the computer can see those.
+    const isJoin = recovery !== undefined || invite !== undefined;
     const args = recovery
       ? ["--json", "join", "--server", recovery.server, "--recovery", "-", ...options]
-      : ["--json", invite !== undefined ? "join" : "init", ...options];
-    await this.#cli(args, recovery?.code ?? invite);
+      : ["--json", isJoin ? "join" : "init", ...options];
+    await this.#cli(
+      args,
+      recovery?.code ?? invite,
+      isJoin
+        ? (progress) => this.#onEvent({ type: "progress", space: "personal", ...progress })
+        : undefined,
+    );
     await this.start();
   }
 
-  async #cli(args: string[], input = ""): Promise<string> {
+  async #cli(
+    args: string[],
+    input = "",
+    onProgress?: (progress: { received: number; total?: number }) => void,
+  ): Promise<string> {
     const env = {
       ...process.env,
       SOWUU_HOME: home,
       ELECTRON_RUN_AS_NODE: "1",
+      ...(onProgress && { SOWUU_PROGRESS: "1" }),
     };
-    return new Promise((resolve, reject) => {
-      const options = { env, timeout: 120_000 };
-      const child = execFile(...commandLine(args), options, (error, stdout, stderr) => {
-        if (error) reject(new Error(stderr.trim() || error.message));
-        else resolve(stdout);
+    if (!onProgress) {
+      return new Promise((resolve, reject) => {
+        const options = { env, timeout: 120_000 };
+        const child = execFile(...commandLine(args), options, (error, stdout, stderr) => {
+          if (error) reject(new Error(stderr.trim() || error.message));
+          else resolve(stdout);
+        });
+        // It fails when the program ends without reading it. The exit code tells more than that.
+        child.stdin?.on("error", () => {}).end(input);
       });
-      // It fails when the program ends without reading it. The exit code tells more than that.
-      child.stdin?.on("error", () => {}).end(input);
+    }
+    return new Promise((resolve, reject) => {
+      const [file, argv] = commandLine(args);
+      const child = spawn(file, argv, { env, stdio: ["pipe", "pipe", "pipe"] });
+      let stdout = "";
+      let stderrBuf = "";
+      const errors: string[] = [];
+      let timedOut = false;
+      let timer: NodeJS.Timeout | undefined;
+      const resetTimer = () => {
+        clearTimeout(timer);
+        timer = setTimeout(() => {
+          timedOut = true;
+          child.kill();
+        }, 120_000);
+      };
+      resetTimer();
+      child.stdout.setEncoding("utf8");
+      child.stdout.on("data", (chunk: string) => {
+        stdout += chunk;
+      });
+      child.stderr.setEncoding("utf8");
+      const handleLine = (line: string) => {
+        if (line.startsWith("SOWUU_PROGRESS:")) {
+          resetTimer();
+          try {
+            const parsed = JSON.parse(line.slice("SOWUU_PROGRESS:".length)) as {
+              received: number;
+              total?: number;
+            };
+            onProgress(parsed);
+          } catch {
+            // Ignore malformed progress lines.
+          }
+        } else if (line) {
+          errors.push(line);
+        }
+      };
+      child.stderr.on("data", (chunk: string) => {
+        stderrBuf += chunk;
+        const lines = stderrBuf.split("\n");
+        stderrBuf = lines.pop() ?? "";
+        for (const line of lines) handleLine(line);
+      });
+      child.on("error", (error) => {
+        clearTimeout(timer);
+        reject(error);
+      });
+      child.on("close", (code, signal) => {
+        clearTimeout(timer);
+        if (stderrBuf) handleLine(stderrBuf);
+        if (code === 0) resolve(stdout);
+        else {
+          reject(
+            new Error(
+              errors.join("\n").trim() ||
+                (timedOut
+                  ? "The server did not answer in time"
+                  : `Command exited with ${signal ?? code}`),
+            ),
+          );
+        }
+      });
+      child.stdin.on("error", () => {}).end(input);
     });
   }
 }

@@ -796,6 +796,8 @@ export default {
   "Choose…": "选择…",
   "Name of this device": "本机名称",
   "Setting up…": "正在设置…",
+  "Receiving {received} of {total}…": "正在接收 {received} / {total}…",
+  "Receiving {received}…": "正在接收 {received}…",
   Join: "加入",
   "Sowuu could not start": "Sowuu 无法启动",
   "Try again": "重试",

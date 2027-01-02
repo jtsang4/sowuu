@@ -152,9 +152,9 @@ synced and derived resources keep only the current version because their source 
   saves appear once and reverted edits only count. Callers pass a calendar day or a stateless mark (`changes` refuses
   marks from another device, from before a restored backup, or for a different path). Without a path it round-robins
   top-level folders so bulk collections do not hide small ones; below a path it paginates from one snapshot without
-  dropping items silently. Synced updates that change only Sowuu's own `said.jsonl` keep history but create no new move,
-  so Overview, `changes`, reminders, processors, and routines stay quiet. Diffs and changed-file indexes are bounded and
-  built lazily (`packages/core/src/history.ts`).
+  dropping items silently. Synced updates that change only Sowuu's own `said.jsonl` keep history but create no new
+  move, so Overview, `changes`, reminders, processors, and routines stay quiet. Diffs and changed-file indexes are
+  bounded and built lazily (`packages/core/src/history.ts`).
 
 **Limits.** History belongs to each device: sync sends one coalesced change on top of the server revision, so new
 devices start without old versions, and move-plus-edit or intermediate remote authors collapse between syncs. Recent
@@ -290,9 +290,10 @@ One commit is one complete change of one resource:
   only if that parent is still latest; otherwise the device pulls, merges, and retries. Fixed revision IDs make retries
   idempotent.
 - **Receive:** ask for changes after the last cursor, naming the newest known sequence number and server mark (a
-  mismatch signals a server restored from backup, triggering a full compare and resend). The live event stream only
-  wakes the loop so missed events lose nothing. Clients verify signature, address, and hashes, writing attachments
-  before `index.md`.
+  mismatch signals a server restored from backup, triggering a full compare and resend). The server also reports how
+  many latest commits remain after the page (omitted by older servers), so `sowuu join` and the Welcome page show
+  truthful progress without guessing totals. The live event stream only wakes the loop so missed events lose nothing.
+  Clients verify signature, address, and hashes, writing attachments before `index.md`.
 - **Isolation:** a damaged, unverifiable, or superseded revision is refused and retried later without holding up other
   resources. If an attachment is missing or damaged on the server, the rest of the resource still syncs and the
   attachment is reported.

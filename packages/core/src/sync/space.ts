@@ -128,9 +128,18 @@ export async function joinSpace(
   return { name, server, space, token, device: device.id, signing, keyring };
 }
 
+export interface SyncProgress {
+  /** Changes received in the current sync so far. */
+  received: number;
+  /** Total expected in the current sync, when the server reports how many remain. */
+  total?: number;
+}
+
 export interface SyncStatus {
   cursor: number;
   unsent: number;
+  /** Present while pulling changes from the server. */
+  progress?: SyncProgress;
   /** Changes from the server that this device refused, with the reason. */
   rejected: { resource: string; message: string }[];
 }
@@ -168,10 +177,13 @@ export class SpaceSync {
   readonly membership: SpaceMembership;
   /** Off for devices that only receive. Only pause, resume and confirmations go out then. */
   sends = true;
+  /** Called while pulling changes from the server, and once with `undefined` when done. */
+  onProgress?: (progress: SyncProgress | undefined) => void;
   readonly #store: Store;
   readonly #api: SpaceApi;
   readonly #key: string;
   #retried?: number;
+  #progress?: SyncProgress;
   /** When content that this device wants was last asked for in vain, by resource and revision. */
   readonly #lacking = new Map<string, { revision: string; time: number }>();
   #devices = new Map<string, DeviceRecord & { lastSeen: number }>();
@@ -196,7 +208,10 @@ export class SpaceSync {
   }
 
   status(): SyncStatus {
-    return syncStatus(this.#store, this.membership.name, this.membership.space, this.sends);
+    return {
+      ...syncStatus(this.#store, this.membership.name, this.membership.space, this.sends),
+      ...(this.#progress && { progress: this.#progress }),
+    };
   }
 
   lastSync(): number | null {
@@ -280,63 +295,102 @@ export class SpaceSync {
           .sort((a, b) => a - b)
       : [];
     let next = 0;
+    let received = 0;
+    let lastEmit = 0;
+    const emitProgress = (total: number | undefined, force = false) => {
+      if (total !== undefined ? total <= 0 : received <= 0) return;
+      const now = performance.now();
+      if (!force && now - lastEmit < 150) return;
+      lastEmit = now;
+      this.#progress = total !== undefined ? { received, total } : { received };
+      this.onProgress?.(this.#progress);
+    };
     const reasons = new Set(before.map((r) => r.message));
-    for (;;) {
-      // Each page covers all refusals in its range. Skip the gaps between pages.
-      const seq = next < retry.length ? retry[next]! - 1 : cursor;
-      const { commits, more, isRestored } = await this.#api.changes({
-        seq,
-        newest: this.#position.newest,
-      });
-      if (isRestored) {
-        this.#store.startOver(this.membership.name, this.membership.space);
-        return this.#pull();
-      }
-      const last = commits.at(-1);
-      if (last) this.#remember(last);
-      const start = cursor;
-      let changed = false;
-      let isBehind = more;
-      try {
+    try {
+      for (;;) {
+        // Each page covers all refusals in its range. Skip the gaps between pages.
+        const seq = next < retry.length ? retry[next]! - 1 : cursor;
+        const { commits, more, remaining, isRestored } = await this.#api.changes({
+          seq,
+          newest: this.#position.newest,
+        });
+        if (isRestored) {
+          this.#store.startOver(this.membership.name, this.membership.space);
+          this.#progress = undefined;
+          return this.#pull();
+        }
+        const last = commits.at(-1);
+        if (last) this.#remember(last);
+        const start = cursor;
+        let changed = false;
+        let isBehind = more;
+        let probe = next;
+        let pageCount = 0;
         for (const commit of commits) {
-          const { resource, seq } = commit;
-          // Replaced revisions disappear from the feed. Their successors arrive as new changes.
-          while (next < retry.length && retry[next]! < seq) next++;
-          if (seq <= start) {
-            if (retry[next] !== seq) continue;
-            if (rejected[resource]?.seq !== seq) {
-              next++;
+          while (probe < retry.length && retry[probe]! < commit.seq) probe++;
+          if (commit.seq <= start) {
+            if (retry[probe] !== commit.seq) continue;
+            if (rejected[commit.resource]?.seq !== commit.seq) {
+              probe++;
               continue;
             }
+            probe++;
           }
-          const message = await this.#receive(commit);
-          if (seq <= start) next++;
-          else {
-            cursor = seq;
-            // Its index might already have been replaced. One more page checks all such changes.
-            if (message === PROBLEMS.unavailable) isBehind = true;
-          }
-          if (message === "replaced") {
-            isBehind = true;
-            continue;
-          }
-          const previous = rejected[resource];
-          if (message === null) {
-            if (!previous) continue;
-            delete rejected[resource];
-          } else {
-            if (previous?.seq === seq && previous.message === message) continue;
-            rejected[resource] = { seq, message };
-          }
-          changed = true;
+          pageCount++;
         }
-      } finally {
-        // A failed download leaves the rest of this page for the next attempt.
-        if (changed || cursor !== start)
-          this.#saveProgress(cursor, changed ? rejected : null, reasons);
-        if (due && next === retry.length) this.#retried = Date.now();
+        const total = remaining !== undefined ? received + pageCount + remaining : undefined;
+        emitProgress(total, true);
+        try {
+          for (const commit of commits) {
+            const { resource, seq } = commit;
+            // Replaced revisions disappear from the feed. Their successors arrive as new changes.
+            while (next < retry.length && retry[next]! < seq) next++;
+            if (seq <= start) {
+              if (retry[next] !== seq) continue;
+              if (rejected[resource]?.seq !== seq) {
+                next++;
+                continue;
+              }
+            }
+            const message = await this.#receive(commit);
+            received++;
+            emitProgress(total);
+            if (seq <= start) next++;
+            else {
+              cursor = seq;
+              // Its index might already have been replaced. One more page checks all such changes.
+              if (message === PROBLEMS.unavailable) isBehind = true;
+            }
+            if (message === "replaced") {
+              isBehind = true;
+              continue;
+            }
+            const previous = rejected[resource];
+            if (message === null) {
+              if (!previous) continue;
+              delete rejected[resource];
+            } else {
+              if (previous?.seq === seq && previous.message === message) continue;
+              rejected[resource] = { seq, message };
+            }
+            changed = true;
+          }
+        } finally {
+          // A failed download leaves the rest of this page for the next attempt.
+          if (changed || cursor !== start)
+            this.#saveProgress(cursor, changed ? rejected : null, reasons);
+          if (due && next === retry.length) this.#retried = Date.now();
+        }
+        if (!isBehind) {
+          emitProgress(total, true);
+          return rejected;
+        }
       }
-      if (!isBehind) return rejected;
+    } finally {
+      if (this.#progress !== undefined) {
+        this.#progress = undefined;
+        this.onProgress?.(undefined);
+      }
     }
   }
 

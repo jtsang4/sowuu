@@ -116,6 +116,7 @@ export interface CoreEvents {
   /** Addresses of changed resources. */
   change: [uris: string[]];
   status: [];
+  progress: [progress: { space: string; received: number; total?: number }];
 }
 
 export interface RevisionSummary extends Omit<Version, "seq">, Changes {
@@ -3240,6 +3241,9 @@ export class Core {
   #connect(membership: SpaceMembership): SyncRunner {
     const space = new SpaceSync(this.store, membership);
     space.sends = !this.#config.receiveOnly;
+    space.onProgress = (progress) => {
+      if (progress) this.events.emit("progress", { space: membership.name, ...progress });
+    };
     let nextCheck = 0;
     const runner = new SyncRunner(space, (state) => {
       if (membership.name === "personal" && this.#state === "running" && state !== "syncing") {

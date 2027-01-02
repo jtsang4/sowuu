@@ -183,6 +183,7 @@ const refreshWhere = (test: (method: string) => boolean) => {
 class App {
   state = $state.raw<AppState>({ phase: "starting" });
   preferences = $state.raw<Preferences>(window.sowuu.preferences);
+  setupProgress = $state.raw<{ received: number; total?: number } | null>(null);
 
   /** Starts to listen. Returns a function that stops it. */
   follow(): () => void {
@@ -194,6 +195,11 @@ class App {
         refreshWhere((method) => CONTENT.has(method));
       } else if (event.type === "status") {
         refreshWhere((method) => BOTH.has(method) || !CONTENT.has(method));
+      } else if (event.type === "progress") {
+        this.setupProgress = {
+          received: event.received,
+          ...(event.total !== undefined && { total: event.total }),
+        };
       } else if (event.type === "preferences") {
         this.preferences = event.preferences;
       } else if (event.type === "settings") {
@@ -204,6 +210,7 @@ class App {
         if (only && others.length === 0) navigation.open(only);
         else navigation.go({ name: "home" });
       } else {
+        this.setupProgress = null;
         this.state = event.state;
         if (event.state.phase === "ready") refreshWhere(() => true);
       }

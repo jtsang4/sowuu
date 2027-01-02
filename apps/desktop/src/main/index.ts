@@ -69,7 +69,7 @@ let notify: ReturnType<typeof watchNotifications> | undefined;
 const core = new CoreConnection(
   (event) => {
     send(event);
-    void notify?.();
+    if (event.type !== "progress") void notify?.();
   },
   (state) => send({ type: "state", state }),
 );

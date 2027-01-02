@@ -92,6 +92,8 @@ export interface Changes {
   /** Latest revision of each resource that changed after the cursor, in server order. */
   commits: Commit[];
   more: boolean;
+  /** Latest revisions still on the server after this page. Omitted by older servers. */
+  remaining?: number;
   /** The server lacks the newest commit that the device knows of: it was restored from a backup. */
   isRestored?: boolean;
 }

@@ -26,7 +26,7 @@ import {
 import type { TypeDates } from "@sowuu/core/dates";
 import type { InstallPlan } from "@sowuu/core/extensions/manager";
 import type { Client } from "@sowuu/core/ipc";
-import { createClient } from "@sowuu/core/ipc";
+import { createClient, subscribe } from "@sowuu/core/ipc";
 import type { Reader } from "@sowuu/core/reader";
 import {
   BACKGROUND,
@@ -2624,18 +2624,70 @@ setupOptions(
     if ("invite" in request) parseInvite(request.invite);
     else recoverySecret(request.recoveryCode);
     const undo = readConfig(home) ? null : setupUndo(resolve(flags.root));
+    const stopProgress = new AbortController();
+    const machineProgress = process.env.SOWUU_PROGRESS === "1";
+    const humanProgress = !machineProgress && !program.opts<{ json?: boolean }>().json;
+    const isTty = Boolean(process.stderr.isTTY);
+    let shownTty = false;
+    let lastPrintedAt = 0;
+    let lastPrinted: string | null = null;
+    let latestLine: string | null = null;
+    const formatProgress = (received: number, total?: number) =>
+      total !== undefined && total > 0
+        ? `Receiving ${received.toLocaleString("en-US")} of ${total.toLocaleString("en-US")}…`
+        : `Receiving ${received.toLocaleString("en-US")}…`;
     let client: Client;
     let joined: Awaited<ReturnType<Client["join"]>>;
     try {
       createConfig(home, flags);
       client = await connect(home);
+      void subscribe(
+        home,
+        (event) => {
+          if (event.type !== "progress") return;
+          if (machineProgress) {
+            process.stderr.write(
+              `SOWUU_PROGRESS:${JSON.stringify({
+                received: event.received,
+                ...(event.total !== undefined && { total: event.total }),
+              })}\n`,
+            );
+            return;
+          }
+          if (!humanProgress) return;
+          const line = formatProgress(event.received, event.total);
+          latestLine = line;
+          if (isTty) {
+            process.stderr.write(`\r\x1b[K${line}`);
+            shownTty = true;
+            return;
+          }
+          const now = performance.now();
+          if (lastPrinted !== line && (lastPrinted === null || now - lastPrintedAt >= 1000)) {
+            process.stderr.write(`${line}\n`);
+            lastPrinted = line;
+            lastPrintedAt = now;
+          }
+        },
+        stopProgress.signal,
+      );
       joined = await client.join(request);
     } catch (error) {
+      stopProgress.abort();
+      if (shownTty) process.stderr.write("\r\x1b[K");
       // Whatever this cannot take back, the reason of the failure is what the person needs.
       await undo?.().catch(() => {});
       throw error;
     }
-    await client.sync();
+    try {
+      await client.sync();
+    } finally {
+      stopProgress.abort();
+      if (shownTty) process.stderr.write("\r\x1b[K");
+      else if (humanProgress && latestLine && latestLine !== lastPrinted) {
+        process.stderr.write(`${latestLine}\n`);
+      }
+    }
     const { root, resources } = await client.status();
     print(joined, () => `Joined "${joined.space}". ${amount(resources)} in ${root}`);
   },

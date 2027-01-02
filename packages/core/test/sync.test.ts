@@ -1792,3 +1792,65 @@ test("GET requests retry once on a reset keep-alive connection, while writes nev
   await expect(api.check()).rejects.toThrow("No server answers at this address");
   expect(gets).toBe(2);
 });
+
+test("join sync reports exact progress from server remaining counts and omits totals on older servers", async () => {
+  const world = new World(3);
+  const a = await world.add("laptop");
+  for (let i = 1; i <= 8; i++) {
+    write(a.store, `personal/note/n${i}/index.md`, `# Note ${i}\n`);
+  }
+  await a.cycle();
+
+  // Direct API check: `/changes` reports exact `remaining` after each page.
+  const b = await world.add("desktop");
+  const api = new SpaceApi(new Api("http://server", world.fetch), b.membership);
+  const p1 = await api.changes({ seq: 0 });
+  expect(p1.commits).toHaveLength(3);
+  expect(p1.more).toBe(true);
+  expect(p1.remaining).toBe(5);
+  const p2 = await api.changes({ seq: p1.commits.at(-1)!.seq });
+  expect(p2.commits).toHaveLength(3);
+  expect(p2.more).toBe(true);
+  expect(p2.remaining).toBe(2);
+  const p3 = await api.changes({ seq: p2.commits.at(-1)!.seq });
+  expect(p3.commits).toHaveLength(2);
+  expect(p3.more).toBe(false);
+  expect(p3.remaining).toBe(0);
+
+  // SpaceSync reports `{ received, total }` while pulling and clears progress when done.
+  const seen: ({ received: number; total?: number } | undefined)[] = [];
+  const inFlight: ({ received: number; total?: number } | undefined)[] = [];
+  b.sync.onProgress = (progress) => {
+    seen.push(progress ? { ...progress } : undefined);
+    inFlight.push(b.sync.status().progress);
+  };
+  await b.sync.sync();
+  expect(b.sync.status().progress).toBeUndefined();
+  const defined = seen.filter((p): p is { received: number; total?: number } => p !== undefined);
+  expect(defined.length).toBeGreaterThanOrEqual(4);
+  expect(defined[0]).toEqual({ received: 0, total: 8 });
+  expect(defined.at(-1)).toEqual({ received: 8, total: 8 });
+  expect(defined.every((p) => p.total === 8)).toBe(true);
+  expect(seen.at(-1)).toBeUndefined();
+  expect(inFlight.at(-1)).toBeUndefined();
+
+  // Against an older server that omits `remaining`, progress reports `received` without guessing `total`.
+  const c = await world.add("older-client");
+  const withoutRemaining = async (url: string, init?: RequestInit) => {
+    const response = await world.fetch(url, init);
+    if (!url.includes("/changes?")) return response;
+    const body = (await response.json()) as Record<string, unknown>;
+    delete body.remaining;
+    return Response.json(body);
+  };
+  const olderSync = new SpaceSync(c.store, c.membership, withoutRemaining);
+  const olderSeen: ({ received: number; total?: number } | undefined)[] = [];
+  olderSync.onProgress = (progress) => olderSeen.push(progress ? { ...progress } : undefined);
+  await olderSync.sync();
+  const olderDefined = olderSeen.filter(
+    (p): p is { received: number; total?: number } => p !== undefined,
+  );
+  expect(olderDefined.length).toBeGreaterThanOrEqual(2);
+  expect(olderDefined.every((p) => p.total === undefined && p.received > 0)).toBe(true);
+  expect(olderDefined.at(-1)).toEqual({ received: 8 });
+});

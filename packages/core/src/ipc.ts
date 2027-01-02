@@ -170,7 +170,10 @@ export type Client = {
 
 const isMethod = (name: string): name is Method => Object.hasOwn(METHODS, name);
 
-export type CoreEvent = { type: "change"; uris: string[] } | { type: "status" };
+export type CoreEvent =
+  | { type: "change"; uris: string[] }
+  | { type: "status" }
+  | { type: "progress"; space: string; received: number; total?: number };
 
 export async function serve(
   core: Core,
@@ -226,8 +229,12 @@ async function handle(
     const send = (event: CoreEvent) => response.write(`${JSON.stringify(event)}\n`);
     const onChange = (uris: string[]) => send({ type: "change", uris });
     const onStatus = () => send({ type: "status" });
-    core.events.on("change", onChange).on("status", onStatus);
-    request.on("close", () => core.events.off("change", onChange).off("status", onStatus));
+    const onProgress = (progress: { space: string; received: number; total?: number }) =>
+      send({ type: "progress", ...progress });
+    core.events.on("change", onChange).on("status", onStatus).on("progress", onProgress);
+    request.on("close", () =>
+      core.events.off("change", onChange).off("status", onStatus).off("progress", onProgress),
+    );
     send({ type: "status" });
     return;
   }

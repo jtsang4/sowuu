@@ -1,10 +1,10 @@
 <script lang="ts">
-  import { Button, Labeled, locale, Logo, Problem, t, Tabs } from "@sowuu/ui";
+  import { Button, count, Labeled, locale, Logo, Problem, t, Tabs } from "@sowuu/ui";
   import { untrack } from "svelte";
   import type { AppState } from "../bridge.ts";
   import { PROBLEMS } from "@sowuu/core/messages";
   import { chosen } from "./chosen.svelte.ts";
-  import { Task } from "./core.svelte.ts";
+  import { app, Task } from "./core.svelte.ts";
 
   const { defaults }: { defaults: AppState & { phase: "new" } } = $props();
   let mode = $state<"start" | "join">("start");
@@ -24,15 +24,31 @@
       const join = useRecovery
         ? { recovery: { server: server.trim().replace(/\/+$/, ""), code } }
         : { invite: code };
+      app.setupProgress = null;
       try {
         await window.sowuu.setUp({ root, name, ...(mode === "join" && join) });
       } catch (error) {
         chosen.folder ||= (error as Error).message === PROBLEMS.nonempty;
         throw error;
+      } finally {
+        app.setupProgress = null;
       }
     },
     { inForm: true },
   );
+  const busyLabel = $derived.by(() => {
+    const progress = mode === "join" ? app.setupProgress : null;
+    if (progress?.total !== undefined && progress.total > 0) {
+      return t("Receiving {received} of {total}…", {
+        received: count(progress.received),
+        total: count(progress.total),
+      });
+    }
+    if (progress && progress.received > 0) {
+      return t("Receiving {received}…", { received: count(progress.received) });
+    }
+    return t("Setting up…");
+  });
   const other = locale.startsWith("zh")
     ? ({ id: "en", name: "English" } as const)
     : ({ id: "zh-CN", name: "简体中文" } as const);
@@ -147,8 +163,13 @@
           </Labeled>
         </div>
         <div class="mt-5 empty:hidden"><Problem text={setUp.error} /></div>
-        <Button kind="primary" type="submit" class="mt-7 h-9 w-full" disabled={setUp.busy}>
-          {setUp.busy ? t("Setting up…") : mode === "join" ? t("Join") : t("Create")}
+        <Button
+          kind="primary"
+          type="submit"
+          class="mt-7 h-9 w-full tabular-nums"
+          disabled={setUp.busy}
+        >
+          {setUp.busy ? busyLabel : mode === "join" ? t("Join") : t("Create")}
         </Button>
       </form>
     </div>
